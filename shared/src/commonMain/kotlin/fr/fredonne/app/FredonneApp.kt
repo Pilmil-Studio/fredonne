@@ -94,6 +94,9 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.font.FontFamily
@@ -280,6 +283,7 @@ fun FredonneApp(
     var showConfirmClearDialog by rememberSaveable { mutableStateOf(false) }
     var showOverflowMenu by rememberSaveable { mutableStateOf(false) }
     var readingMode by rememberSaveable { mutableStateOf(false) }
+    var lyricsInputMode by rememberSaveable { mutableStateOf(false) }
     var baseOctave by remember { mutableIntStateOf(4) }
     val latestState by rememberUpdatedState(state)
     val latestIsPlaying by rememberUpdatedState(isPlaying)
@@ -516,19 +520,26 @@ fun FredonneApp(
                     },
                     label = { Text("Fredonner") },
                 )
-                if (state.noteBeforeCursor != null) {
-                    AssistChip(
-                        onClick = { showLyricDialog = true },
-                        label = {
-                            val note = state.noteBeforeCursor
-                            val detail = buildString {
-                                if (!note?.lyric.isNullOrBlank()) append(" : ${note?.lyric}")
-                                if (note?.breathMark == true) append(" '")
-                            }
-                            Text("Paroles$detail")
-                        },
-                    )
-                }
+                FilterChip(
+                    selected = !lyricsInputMode,
+                    onClick = { lyricsInputMode = false },
+                    label = { Text("Notes") },
+                )
+                FilterChip(
+                    selected = lyricsInputMode,
+                    onClick = {
+                        state = state.ensureNoteSelectedForLyrics()
+                        lyricsInputMode = true
+                    },
+                    label = {
+                        val note = state.noteBeforeCursor
+                        val detail = buildString {
+                            if (!note?.lyric.isNullOrBlank()) append(" : ${note?.lyric}")
+                            if (note?.breathMark == true) append(" '")
+                        }
+                        Text("Paroles$detail")
+                    },
+                )
             }
             } else {
                 Row(
@@ -636,42 +647,60 @@ fun FredonneApp(
                 }
             }
 
-            // Barre de durées + silence + point + mesure
-            Box(
-                modifier = Modifier
-                    .widthIn(max = 760.dp)
-                    .fillMaxWidth()
-                    .align(Alignment.CenterHorizontally),
-            ) {
-                DurationToolbar(
-                    selectedDuration = state.selectedDuration,
-                    dotted = state.dotted,
-                    onSelectDuration = { state = state.setDuration(it) },
-                    onToggleDotted = { state = state.toggleDotted() },
-                    onInsertRest = { state = state.insertRest() },
-                    onAddMeasure = { state = state.addMeasure() },
-                )
-            }
+            if (!lyricsInputMode) {
+                // Barre de durées + silence + point + mesure
+                Box(
+                    modifier = Modifier
+                        .widthIn(max = 760.dp)
+                        .fillMaxWidth()
+                        .align(Alignment.CenterHorizontally),
+                ) {
+                    DurationToolbar(
+                        selectedDuration = state.selectedDuration,
+                        dotted = state.dotted,
+                        onSelectDuration = { state = state.setDuration(it) },
+                        onToggleDotted = { state = state.toggleDotted() },
+                        onInsertRest = { state = state.insertRest() },
+                        onAddMeasure = { state = state.addMeasure() },
+                    )
+                }
 
-            // Mini clavier piano pour saisie directe avec retour sonore immédiat
-            Box(
-                modifier = Modifier
-                    .widthIn(max = 760.dp)
-                    .fillMaxWidth()
-                    .align(Alignment.CenterHorizontally),
-            ) {
-                PianoKeyboard(
-                    baseOctave = baseOctave,
-                    onShiftOctave = { delta -> baseOctave = (baseOctave + delta).coerceIn(1, 5) },
-                    onKeyPressed = { pitch ->
-                        player.playSingleNote(
-                            midi = pitch.midi,
-                            timbre = ToneSynthesizer.timbreForInstrument(state.instrument),
-                            referenceA4Hz = state.tunerReferenceA4Hz,
-                        )
-                        state = state.insertNote(pitch)
-                    },
-                )
+                // Mini clavier piano pour saisie directe avec retour sonore immédiat
+                Box(
+                    modifier = Modifier
+                        .widthIn(max = 760.dp)
+                        .fillMaxWidth()
+                        .align(Alignment.CenterHorizontally),
+                ) {
+                    PianoKeyboard(
+                        baseOctave = baseOctave,
+                        onShiftOctave = { delta -> baseOctave = (baseOctave + delta).coerceIn(1, 5) },
+                        onKeyPressed = { pitch ->
+                            player.playSingleNote(
+                                midi = pitch.midi,
+                                timbre = ToneSynthesizer.timbreForInstrument(state.instrument),
+                                referenceA4Hz = state.tunerReferenceA4Hz,
+                            )
+                            state = state.insertNote(pitch)
+                        },
+                    )
+                }
+            } else {
+                Box(
+                    modifier = Modifier
+                        .widthIn(max = 760.dp)
+                        .fillMaxWidth()
+                        .align(Alignment.CenterHorizontally),
+                ) {
+                    LyricsInputBar(
+                        state = state,
+                        onCommitLyric = { lyric -> state = state.setNoteLyricBeforeCursor(lyric) },
+                        onToggleBreath = { state = state.toggleBreathMarkBeforeCursor() },
+                        onPrevNote = { state = state.moveToPreviousNote() },
+                        onNextNote = { state = state.moveToNextNote() },
+                        onSwitchToNotes = { lyricsInputMode = false },
+                    )
+                }
             }
             }
         }
@@ -2682,6 +2711,142 @@ private fun RehearsalDialog(
             TextButton(onClick = onDismiss) { Text("Fermer") }
         },
     )
+}
+
+@Composable
+private fun LyricsInputBar(
+    state: EditorState,
+    onCommitLyric: (String?) -> Unit,
+    onToggleBreath: () -> Unit,
+    onPrevNote: () -> Unit,
+    onNextNote: () -> Unit,
+    onSwitchToNotes: () -> Unit,
+) {
+    val note = state.noteBeforeCursor
+    var draft by remember(state.cursorMeasure, state.cursorEventIndex, note?.lyric) {
+        mutableStateOf(note?.lyric.orEmpty())
+    }
+
+    Surface(
+        shape = RoundedCornerShape(14.dp),
+        color = CardBg,
+        border = BorderStroke(1.dp, AccentSage.copy(alpha = 0.3f)),
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Column(
+            modifier = Modifier.padding(12.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                val noteLabel = if (note != null) {
+                    "${frenchNoteName(note.pitch.step)}${note.pitch.octave} · mes. ${state.cursorMeasure + 1}"
+                } else {
+                    "Aucune note sélectionnée"
+                }
+                Text(
+                    text = noteLabel,
+                    fontWeight = FontWeight.SemiBold,
+                    fontSize = 13.sp,
+                    color = AccentSage,
+                )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    if (note != null) {
+                        FilterChip(
+                            selected = note.breathMark,
+                            onClick = {
+                                onCommitLyric(draft)
+                                onToggleBreath()
+                            },
+                            label = { Text("Resp. (')", fontSize = 12.sp) },
+                        )
+                    }
+                    TextButton(
+                        onClick = {
+                            if (note != null) onCommitLyric(draft)
+                            onSwitchToNotes()
+                        },
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+                    ) {
+                        Text("Clavier", fontSize = 12.sp, color = AccentSage)
+                    }
+                }
+            }
+
+            if (note != null) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    IconButton(
+                        onClick = {
+                            onCommitLyric(draft)
+                            onPrevNote()
+                        },
+                        modifier = Modifier.size(40.dp),
+                    ) {
+                        Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, contentDescription = "Note précédente")
+                    }
+                    OutlinedTextField(
+                        value = draft,
+                        onValueChange = { incoming ->
+                            when {
+                                incoming.endsWith(" ") -> {
+                                    val committed = incoming.dropLast(1).trim()
+                                    draft = committed
+                                    onCommitLyric(committed)
+                                    onNextNote()
+                                }
+                                incoming.endsWith("-") && incoming.length > draft.length -> {
+                                    val committed = incoming.trim()
+                                    draft = committed
+                                    onCommitLyric(committed)
+                                    onNextNote()
+                                }
+                                else -> draft = incoming
+                            }
+                        },
+                        label = { Text("Syllabe (espace ou - pour avancer)") },
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
+                        keyboardActions = KeyboardActions(
+                            onNext = {
+                                onCommitLyric(draft)
+                                onNextNote()
+                            },
+                            onDone = {
+                                onCommitLyric(draft)
+                                onNextNote()
+                            },
+                        ),
+                        modifier = Modifier.weight(1f),
+                    )
+                    IconButton(
+                        onClick = {
+                            onCommitLyric(draft)
+                            onNextNote()
+                        },
+                        modifier = Modifier.size(40.dp),
+                    ) {
+                        Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = "Note suivante")
+                    }
+                }
+            } else {
+                Text(
+                    text = "Ajoutez d'abord des notes en mode Notes, ou touchez une note sur la portée.",
+                    fontSize = 13.sp,
+                    color = MutedInk,
+                )
+            }
+        }
+    }
 }
 
 @Composable

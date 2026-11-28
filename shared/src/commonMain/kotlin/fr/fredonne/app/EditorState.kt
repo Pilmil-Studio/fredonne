@@ -376,6 +376,48 @@ data class EditorState(
         return base.copy(melody = base.melody.copy(measures = updatedMeasures))
     }
 
+    /** Place le curseur juste après la note précédente (en sautant les silences). */
+    fun moveToPreviousNote(): EditorState {
+        if (melody.measures.isEmpty()) return this
+        var m = cursorMeasure.coerceIn(0, melody.measures.lastIndex)
+        var idx = (cursorEventIndex - 2).coerceAtMost(melody.measures[m].events.lastIndex)
+        while (m >= 0) {
+            val events = melody.measures[m].events
+            while (idx >= 0) {
+                if (events[idx] is Note) return copy(cursorMeasure = m, cursorEventIndex = idx + 1)
+                idx--
+            }
+            m--
+            if (m >= 0) idx = melody.measures[m].events.lastIndex
+        }
+        return this
+    }
+
+    /** Place le curseur juste après la note suivante (en sautant les silences). */
+    fun moveToNextNote(): EditorState {
+        if (melody.measures.isEmpty()) return this
+        var m = cursorMeasure.coerceIn(0, melody.measures.lastIndex)
+        var idx = cursorEventIndex.coerceAtLeast(0)
+        while (m <= melody.measures.lastIndex) {
+            val events = melody.measures[m].events
+            while (idx < events.size) {
+                if (events[idx] is Note) return copy(cursorMeasure = m, cursorEventIndex = idx + 1)
+                idx++
+            }
+            m++
+            idx = 0
+        }
+        return this
+    }
+
+    /** Sélectionne une note (la première disponible après ou avant le curseur) si aucune n'est active. */
+    fun ensureNoteSelectedForLyrics(): EditorState {
+        if (noteBeforeCursor != null) return this
+        val next = moveToNextNote()
+        if (next.noteBeforeCursor != null) return next
+        return moveToPreviousNote()
+    }
+
     fun undo(): EditorState {
         if (undoStack.isEmpty()) return this
         val previous = undoStack.last()

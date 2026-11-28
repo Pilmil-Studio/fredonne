@@ -301,4 +301,21 @@ class EditorStateTest {
         assertEquals(base, base.undo())
         assertEquals(base, base.redo())
     }
+
+    @Test
+    fun `lyrics navigation skips rests across measures`() {
+        val s0 = EditorState()
+            .insertNote(Pitch(Step.C, 4))
+            .insertRest()
+            .insertNote(Pitch(Step.D, 4))
+            .setCursor(0, 0)
+            .ensureNoteSelectedForLyrics()
+        assertEquals(Pitch(Step.C, 4), s0.noteBeforeCursor?.pitch)
+
+        val s1 = s0.moveToNextNote()
+        assertEquals(Pitch(Step.D, 4), s1.noteBeforeCursor?.pitch)
+
+        val s2 = s1.moveToPreviousNote()
+        assertEquals(Pitch(Step.C, 4), s2.noteBeforeCursor?.pitch)
+    }
 }
