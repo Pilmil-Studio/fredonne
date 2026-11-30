@@ -3,11 +3,11 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Fredonne : écrire et transposer une mélodie hors-ligne</title>
-<meta name="description" content="Fredonne permet d'écrire une mélodie sur son téléphone, de l'écouter et de la transposer dans une autre tonalité ou pour un instrument transpositeur. Libre, gratuite, sans compte, sans réseau.">
+<title>Fredonne : noter une mélodie et la transposer pour son instrument, sans pub ni compte</title>
+<meta name="description" content="Fredonne est une appli Android gratuite pour noter une mélodie, l'écouter et la transposer pour son instrument (clarinette, saxophone, trompette, cor…). Sans publicité, sans compte, sans Internet.">
 <meta property="og:type" content="website">
-<meta property="og:title" content="Fredonne : écrire et transposer une mélodie hors-ligne">
-<meta property="og:description" content="Écrire, vérifier et transposer une mélodie en quelques secondes, 100 % hors-ligne, libre et gratuite.">
+<meta property="og:title" content="Fredonne : noter une mélodie et la transposer pour son instrument, sans pub ni compte">
+<meta property="og:description" content="Notez une mélodie, écoutez-la et jouez-la dans le bon ton. Gratuit, sans publicité, sans compte, sans Internet.">
 <meta property="og:url" content="https://pilmil-studio.github.io/fredonne/">
 <meta property="og:image" content="https://pilmil-studio.github.io/fredonne/store/feature-1024x500.png">
 <link rel="icon" type="image/png" sizes="512x512" href="store/icon-512.png">
@@ -137,7 +137,7 @@ h2 { font-size: var(--step-3); line-height: 1.12; letter-spacing: -0.015em; marg
 .sim-status { margin: 0; color: var(--muted); font-size: var(--step--1); }
 
 /* Cartes de lecture : deux colonnes pour garder 55 à 75 caractères par ligne */
-@media (min-width: 700px) { #fonctions .cards, #recherche .cards { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (min-width: 700px) { #fonctions .cards { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 
 /* En-tête et pied de page : liens espacés, zone de clic de 44 px */
 .nav a { display: inline-block; padding-block: 10px; }
@@ -182,9 +182,33 @@ h2 { font-size: var(--step-3); line-height: 1.12; letter-spacing: -0.015em; marg
 .foot { border-top: 1px solid var(--line); padding-block: var(--space-4) var(--space-5); color: var(--muted); font-size: var(--step--1); display: grid; gap: var(--space-2); }
 .foot p { margin: 0; }
 .foot a { color: var(--fg); }
+
+/* Besoins, étapes, questions */
+.need { display: grid; gap: var(--space-3) var(--space-5); padding-block: var(--space-5); border-top: 1px solid var(--line); align-items: start; }
+@media (min-width: 760px) { .need { grid-template-columns: 1fr 1.25fr; } }
+.need .num { color: var(--accent); font-weight: 700; letter-spacing: 0.08em; font-size: var(--step--1); text-transform: uppercase; margin: 0 0 var(--space-1); }
+.need h3 { font-size: var(--step-3); line-height: 1.15; margin: 0; }
+.need .body p { margin: 0 0 var(--space-3); }
+.need .body ul { margin: 0; padding-left: 1.2em; color: var(--muted); }
+.need .body li { margin-bottom: 0.4rem; }
+.need .body li strong { color: var(--fg); }
+.need .body .more { margin: var(--space-3) 0 0; font-size: var(--step--1); }
+.steps { counter-reset: s; list-style: none; padding: 0; margin: 0; display: grid; gap: var(--space-3); grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); }
+.steps li { counter-increment: s; padding: var(--space-4); border-radius: var(--radius-l); border: 1px solid var(--line); background: linear-gradient(150deg, color-mix(in srgb, var(--accent-solid) 8%, var(--bg)), var(--panel)); }
+.steps li::before { content: counter(s); display: inline-flex; align-items: center; justify-content: center; width: 2rem; height: 2rem; border-radius: 50%; background: var(--accent-solid); color: var(--on-accent); font-weight: 700; margin-bottom: var(--space-2); }
+.steps strong { display: block; font-size: var(--step-1); }
+.steps span { color: var(--muted); font-size: var(--step--1); }
+.soon { margin: 0; padding-left: 1.2em; color: var(--muted); max-width: 60ch; }
+.soon li { margin-bottom: 0.5rem; }
+details { border-top: 1px solid var(--line); padding-block: var(--space-2); max-width: 70ch; }
+details:last-of-type { border-bottom: 1px solid var(--line); }
+summary { cursor: pointer; font-weight: 700; min-height: 44px; display: flex; align-items: center; }
+details p { margin: 0 0 var(--space-2); color: var(--muted); }
+.doc-link { color: var(--muted); font-size: var(--step--1); }
+.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 </style>
 <link rel="canonical" href="https://pilmil-studio.github.io/fredonne/">
-<script type="application/ld+json" data-ref="app">{"@context": "https://schema.org", "@type": "MobileApplication", "name": "Fredonne", "operatingSystem": "Android", "applicationCategory": "MultimediaApplication", "description": "Fredonne permet d'écrire une mélodie sur son téléphone, de l'écouter et de la transposer dans une autre tonalité ou pour un instrument transpositeur. Libre, gratuite, sans compte, sans réseau.", "url": "https://pilmil-studio.github.io/fredonne/", "inLanguage": "fr", "installUrl": "https://play.google.com/store/apps/details?id=fr.fredonne.app", "offers": {"@type": "Offer", "price": "0", "priceCurrency": "EUR"}, "isAccessibleForFree": true, "license": "https://www.mozilla.org/MPL/2.0/", "author": {"@type": "Organization", "name": "Pilmil Studio", "url": "https://pilmil-studio.github.io/"}}</script>
+<script type="application/ld+json" data-ref="app">{"@context": "https://schema.org", "@type": "MobileApplication", "name": "Fredonne", "operatingSystem": "Android", "applicationCategory": "MultimediaApplication", "description": "Application Android gratuite pour noter une mélodie, l'écouter et la transposer pour son instrument. Sans publicité, sans compte, sans Internet.", "url": "https://pilmil-studio.github.io/fredonne/", "inLanguage": "fr", "installUrl": "https://play.google.com/store/apps/details?id=fr.fredonne.app", "offers": {"@type": "Offer", "price": "0", "priceCurrency": "EUR"}, "isAccessibleForFree": true, "license": "https://www.mozilla.org/MPL/2.0/", "author": {"@type": "Organization", "name": "Pilmil Studio", "url": "https://pilmil-studio.github.io/"}}</script>
 </head>
 <body>
 <a class="skip" href="#contenu">Aller au contenu</a>
@@ -199,29 +223,29 @@ h2 { font-size: var(--step-3); line-height: 1.12; letter-spacing: -0.015em; marg
     Fredonne
   </a>
   <nav class="nav" aria-label="Navigation">
-    <a href="#fonctions">Fonctions</a>
+    <a href="#besoins">Ce que vous y trouvez</a>
+    <a href="#simulateur">Essayer</a>
     <a href="guides.html">Guides</a>
-    <a href="#recherche">Fondements</a>
-    <a href="#confidentialite">Vie privée</a>
-    <a href="#atelier">Pilmil Studio</a>
+    <a href="#questions">Questions</a>
     <a href="confidentialite.html">Confidentialité</a>
     <a href="sources.html">Sources</a>
     <a href="https://github.com/Pilmil-Studio/fredonne">Code source</a>
   </nav>
 </header>
 
+
 <main id="contenu">
 <div class="wrap hero">
   <div>
-    <p class="kicker">Notation mélodique · Libre &amp; hors-ligne</p>
-    <h1>Écris, vérifie et transpose une mélodie en quelques secondes.</h1>
-    <p class="lead">Fredonne est une application libre pour noter une mélodie à une voix au clavier, l'écouter tout de suite et la transposer dans une autre tonalité ou pour un instrument transpositeur (Si&#9837;, Mi&#9837;, Fa). Tout reste sur votre téléphone.</p>
+    <p class="kicker">Appli de musique pour Android</p>
+    <h1>Notez une mélodie, écoutez-la, jouez-la dans le bon ton.</h1>
+    <p class="lead">Fredonne est un carnet de mélodies pour téléphone Android. Vous écrivez une mélodie à une voix, vous l'écoutez tout de suite, puis vous la transposez pour votre instrument (clarinette, saxophone, trompette, cor…) ou pour votre voix. Elle est gratuite, sans publicité, sans compte et sans Internet.</p>
     <div class="cta">
-      <a class="btn primary" href="https://github.com/Pilmil-Studio/fredonne/releases/latest/download/Fredonne.apk">Télécharger l'APK</a>
+      <a class="btn primary" href="https://github.com/Pilmil-Studio/fredonne/releases/latest/download/Fredonne.apk">Télécharger (fichier APK)</a>
       <a class="btn" href="https://play.google.com/store/apps/details?id=fr.fredonne.app">Google Play</a>
-      <a class="btn" href="https://github.com/Pilmil-Studio/fredonne">Code source</a>
+      <a class="btn" href="#simulateur">Essayer dans la page</a>
     </div>
-    <p class="sub" style="margin-top:12px;margin-bottom:0;font-size:.92rem">APK sur GitHub · En test sur Google Play (<a href="https://groups.google.com/g/testeurs-pilmil">rejoindre le groupe de testeurs</a> puis <a href="https://play.google.com/apps/testing/fr.fredonne.app">accepter le test</a>). Version iPhone en développement.</p>
+    <p class="sub" style="margin-top:12px;margin-bottom:0;font-size:.92rem">Le fichier APK est un fichier d'installation Android, à télécharger depuis GitHub. Sur Google Play, l'appli est en test (<a href="https://groups.google.com/g/testeurs-pilmil">rejoindre le groupe de testeurs</a> puis <a href="https://play.google.com/apps/testing/fr.fredonne.app">accepter le test</a>). Version iPhone en préparation.</p>
   </div>
   <div class="staff-card" aria-hidden="true">
     <svg viewBox="0 0 360 170">
@@ -250,20 +274,110 @@ h2 { font-size: var(--step-3); line-height: 1.12; letter-spacing: -0.015em; marg
   </div>
 </div>
 
-<section class="wrap" id="fonctions">
-  <h2>Pensée pour les répétitions et le quotidien</h2>
-  <p class="sub">Sans viser de minuscules lignes de portée avec le doigt, sans abonnement et sans filigrane.</p>
-  <div class="cards">
-    <article class="card"><h3>Saisie au clavier, à la voix &amp; paroles</h3><p>Clavier virtuel avec synthèse 44,1 kHz (piano feutré, flûte, anche, cuivre, cordes), dictée mélodique en fredonnant au micro, paroles sous les notes et repères de respiration.</p></article>
-    <article class="card"><h3>Transposition &amp; vérificateur</h3><p>Changement de tonalité, détection tonale (Krumhansl–Schmuckler), 20 instruments transpositeurs (Si&#9837;, Mi&#9837;, Fa), orthographe contextuelle (PS13) et contrôle de tessiture et de contrepoint.</p></article>
-    <article class="card"><h3>Métronome, boucle A–B &amp; accordeur</h3><p>Métronome avec tap tempo, boucle sur une plage de mesures (A–B) à vitesse réglable et accordeur chromatique (440 / 442 Hz) pour travailler en autonomie.</p></article>
-    <article class="card"><h3>MusicXML 4.0, MIDI, PDF &amp; QR Code</h3><p>Import/export MusicXML 4.0 (avec <code>&lt;transpose&gt;</code>), MIDI (<code>.mid</code>), ABC et PDF A4 vectoriel sans filigrane, plus partage local d'une mélodie par QR Code (écran ou PDF), 100 % hors-ligne.</p></article>
-  </div>
+<section class="wrap" aria-labelledby="promesses">
+  <h2 id="promesses" class="sr">En bref</h2>
+  <ul class="rules">
+    <li><strong>Gratuit</strong><span>Pas d'abonnement, pas de filigrane sur les partitions.</span></li>
+    <li><strong>Sans publicité</strong><span>Rien ne vient interrompre la musique.</span></li>
+    <li><strong>Sans compte</strong><span>Vous ouvrez, vous écrivez.</span></li>
+    <li><strong>Sans Internet</strong><span>Tout reste sur votre téléphone.</span></li>
+  </ul>
+</section>
+
+<section class="wrap" id="besoins">
+  <h2>Ce dont vous avez besoin, Fredonne s'en occupe</h2>
+  <p class="sub">Voici ce que se disent le plus souvent les musiciens, les choristes et leurs profs, et ce que fait Fredonne pour y répondre.</p>
+
+  <article class="need">
+    <div><p class="num">Besoin n° 1</p><h3>Ma clarinette, mon saxophone ou mon cor ne lit pas les mêmes notes que le piano.</h3></div>
+    <div class="body">
+      <p>Certains instruments s'écrivent plus haut ou plus bas que ce qu'on entend : on les appelle « instruments transpositeurs ». Fredonne fait le changement de notes à votre place.</p>
+      <ul>
+        <li><strong>20 instruments au choix</strong>, dont les instruments en si bémol, en mi bémol et en fa, deux harpes, la guitare et les quatre voix de chœur.</li>
+        <li><strong>Changer de ton</strong> : vous décalez la mélodie d'un nombre de demi-tons, ou vous choisissez directement la tonalité d'arrivée.</li>
+        <li><strong>Les bons dièses et bémols</strong> : Fredonne choisit une écriture lisible et évite les armures trop chargées.</li>
+        <li><strong>Une alerte douce</strong> si une note est trop haute ou trop basse pour l'instrument. Elle ne vous bloque jamais.</li>
+      </ul>
+      <p class="more">Pour comprendre le principe : <a href="transposer.html">l'aide-mémoire de transposition</a>, <a href="armure.html">les armures</a> et <a href="guides.html">tous les guides</a>.</p>
+    </div>
+  </article>
+
+  <article class="need">
+    <div><p class="num">Besoin n° 2</p><h3>J'ai une mélodie en tête et je veux la noter avant de l'oublier.</h3></div>
+    <div class="body">
+      <p>Vous écrivez sur un clavier de piano affiché à l'écran, et la portée se dessine au fur et à mesure.</p>
+      <ul>
+        <li><strong>Notes, silences, notes pointées, dièses et bémols</strong>, tonalité, mesure et tempo.</li>
+        <li><strong>Paroles sous les notes</strong> et repères de respiration, pour les chanteurs.</li>
+        <li><strong>Annuler et rétablir</strong>, jusqu'à 50 étapes.</li>
+        <li><strong>En fredonnant</strong> : vous chantez une courte phrase dans le micro, et Fredonne la transcrit en notes. Le micro est une demande facultative : l'appli fonctionne sans.</li>
+      </ul>
+    </div>
+  </article>
+
+  <article class="need">
+    <div><p class="num">Besoin n° 3</p><h3>Je veux entendre ce que j'écris, et le travailler.</h3></div>
+    <div class="body">
+      <p>La mélodie se joue dès que vous le demandez, avec le son de l'instrument que vous avez choisi (piano, flûte, instruments à anche, cuivres, cordes).</p>
+      <ul>
+        <li><strong>Une boucle sur quelques mesures</strong>, à la vitesse que vous réglez, pour répéter un passage difficile.</li>
+        <li><strong>Un métronome</strong>, avec la possibilité de donner le tempo en tapotant.</li>
+        <li><strong>Un accordeur</strong> pour accorder votre instrument (diapason à 440 ou 442 Hz).</li>
+      </ul>
+    </div>
+  </article>
+
+  <article class="need">
+    <div><p class="num">Besoin n° 4</p><h3>Je veux donner la partition à quelqu'un, ou la reprendre ailleurs.</h3></div>
+    <div class="body">
+      <p>Fredonne sait fabriquer un fichier que d'autres logiciels et d'autres personnes peuvent lire, sans passer par un site.</p>
+      <ul>
+        <li><strong>Un PDF au format A4</strong>, sans filigrane, prêt à imprimer ou à envoyer.</li>
+        <li><strong>Des fichiers pour les logiciels de partition</strong> (MusicXML, MIDI, ABC), que vous pouvez aussi rouvrir dans Fredonne.</li>
+        <li><strong>Un QR Code</strong> : une courte mélodie passe d'un téléphone à l'autre en montrant l'écran ou la feuille imprimée, lue avec l'appareil photo. L'appareil photo n'est utilisé que pour cela.</li>
+        <li><strong>Le menu de partage d'Android</strong> pour l'envoyer par l'appli de votre choix.</li>
+      </ul>
+    </div>
+  </article>
+
+  <article class="need">
+    <div><p class="num">Besoin n° 5</p><h3>Je veux retrouver mes mélodies, sans rien perdre.</h3></div>
+    <div class="body">
+      <p>La partition en cours s'enregistre toute seule peu après chaque modification, et se rouvre telle quelle au prochain lancement.</p>
+      <ul>
+        <li><strong>Une liste de partitions</strong> : donnez un titre, enregistrez, retrouvez-la plus tard.</li>
+        <li><strong>Si un fichier est abîmé</strong>, il est mis de côté (pas supprimé) et l'appli repart d'une partition vide.</li>
+      </ul>
+    </div>
+  </article>
+
+  <article class="need">
+    <div><p class="num">Besoin n° 6</p><h3>Je ne veux ni compte, ni pub, ni abonnement.</h3></div>
+    <div class="body">
+      <p>Fredonne ne déclare aucun accès à Internet : elle ne peut rien envoyer, ni vous suivre, ni afficher de publicité. Vos mélodies restent sur votre téléphone.</p>
+      <ul>
+        <li>Pas de création de compte.</li>
+        <li>Pas de fonction verrouillée derrière un paiement.</li>
+        <li>Le code est ouvert : chacun peut vérifier ce que fait l'appli.</li>
+      </ul>
+    </div>
+  </article>
+</section>
+
+<section class="wrap" id="demarrer">
+  <h2>Comment ça se passe</h2>
+  <p class="sub">Rien à configurer avant de commencer.</p>
+  <ol class="steps">
+    <li><strong>Choisissez</strong><span>Votre instrument, ou votre voix.</span></li>
+    <li><strong>Écrivez</strong><span>Au clavier à l'écran, ou en fredonnant.</span></li>
+    <li><strong>Écoutez et transposez</strong><span>Vérifiez à l'oreille, changez de ton si besoin.</span></li>
+    <li><strong>Partagez</strong><span>PDF, fichier ou QR Code, quand vous le décidez.</span></li>
+  </ol>
 </section>
 
 <section class="wrap" id="captures">
   <h2>Aperçu de l'application</h2>
-  <p class="sub">Captures générées directement depuis l'interface Android.</p>
+  <p class="sub">Captures prises directement sur Android.</p>
   <div class="shots">
     <figure>
       <img src="captures/bienvenue.png" width="461" height="1000" alt="Écran d'accueil et choix d'instrument dans Fredonne" loading="lazy">
@@ -275,14 +389,14 @@ h2 { font-size: var(--step-3); line-height: 1.12; letter-spacing: -0.015em; marg
     </figure>
     <figure>
       <img src="captures/transpositeur.png" width="461" height="1000" alt="Affichage transposé pour clarinette en Si bémol dans Fredonne" loading="lazy">
-      <figcaption>Transposition instrumentale (Clarinette Si&#9837;)</figcaption>
+      <figcaption>Transposition pour clarinette en si bémol</figcaption>
     </figure>
   </div>
 </section>
 
 <section class="wrap" id="simulateur">
-  <h2>Essayer l'application en direct</h2>
-  <p class="sub">Projetez-vous dans l'interface mobile de Fredonne : choisissez un instrument (timbre acoustique et transposition), la durée rythmique, tapez des notes sur le clavier et écoutez le rendu synthétisé à 44,1 kHz.</p>
+  <h2>Essayez, ici même</h2>
+  <p class="sub">Un petit aperçu dans votre navigateur : choisissez un instrument, tapez quelques notes sur le clavier et écoutez. La portée montre les notes telles que le musicien les lit. Ce n'est qu'un avant-goût, l'appli offre bien davantage.</p>
   <div style="display:flex;justify-content:center">
     <div class="sim-frame" style="width:min(400px,100%);border:8px solid #1e1d1a;border-radius:32px;background:#faf8f4;color:#1e1d1a;overflow:hidden;box-shadow:0 18px 44px rgba(0,0,0,.22);padding:14px;display:grid;gap:10px">
       <div style="display:flex;justify-content:space-between;align-items:center">
@@ -958,49 +1072,40 @@ h2 { font-size: var(--step-3); line-height: 1.12; letter-spacing: -0.015em; marg
 })();
 </script>
 
-<section class="wrap" id="recherche">
-  <h2>Fondements acoustiques et musicologiques</h2>
-  <p class="sub">Pour offrir un rendu sonore naturel, une gravure lisible et une vérification théorique rigoureuse sans aucune bibliothèque propriétaire ni banque d'échantillons lourde, le moteur de Fredonne s'appuie sur la littérature scientifique en acoustique musicale et en musicologie computationnelle.</p>
-  <div class="cards">
-    <article class="card">
-      <h3>1. Synthèse spectrale, inharmonicité &amp; réverbération</h3>
-      <p>Plutôt qu'un oscillateur sinusoïdal sec, chaque note est synthétisée à 44,1 kHz selon la famille acoustique de l'instrument choisi (claviers feutrés à double corde désaccordée de +0,12 %, flûte à colonne d'air ouverte, tuyau à anche à harmoniques impairs 1, 3, 5, cuivres à ouverture spectrale dynamique, cordes). La raideur des cordes suit la loi de dispersion partielle <i>f<sub>n</sub></i> = <i>n&thinsp;f</i><sub>0</sub>&thinsp;&radic;(1 + <i>B&thinsp;n</i><sup>2</sup>), pondérée par les courbes d'isosonie <strong>ISO 226:2023</strong> et diffusée par un réverbérateur de <strong>Schroeder–Moorer</strong> (4 filtres en peigne passe-bas parallèles et 2 diffuseurs passe-tout en série).</p>
-      <p style="margin-top:10px;font-size:0.84rem;color:var(--muted)"><em>Réf. :</em> M. R. Schroeder (1962), « Natural Sounding Artificial Reverberation », <em>JAES</em> ; J. A. Moorer (1979), « About This Reverberation Business », <em>Computer Music Journal</em> ; H. Fletcher (1964), « Normal Vibration Frequencies of a Stiff Piano String », <em>JASA</em> ; J. O. Smith (2010), <em>Physical Audio Signal Processing</em> (CCRMA, Stanford).</p>
-    </article>
-    <article class="card">
-      <h3>2. Orthographe enharmonique &amp; cognition tonale</h3>
-      <p>Un clavier MIDI ignore la différence orthographique entre un <code>Fa&#9839;</code> et un <code>Sol&#9837;</code>. Fredonne résout automatiquement l'enharmonie selon l'armure active et la direction mélodique locale en s'inspirant de l'algorithme <strong>PS13</strong> de David Meredith, simplifie automatiquement les tonalités théoriques dépassant 6 altérations après transposition instrumentale, et estime la tonalité par corrélation de Pearson sur les profils cognitifs de <strong>Krumhansl &amp; Schmuckler</strong>.</p>
-      <p style="margin-top:10px;font-size:0.84rem;color:var(--muted)"><em>Réf. :</em> D. Meredith (2006), « The PS13 Pitch Spelling Algorithm », <em>Journal of New Music Research</em>, 35(2) ; C. L. Krumhansl (1990), <em>Cognitive Foundations of Musical Pitch</em>, Oxford University Press ; D. Temperley (2001), <em>The Cognition of Basic Musical Structures</em>, MIT Press.</p>
-    </article>
-    <article class="card">
-      <h3>3. Gravure &amp; espacement logarithmique des durées</h3>
-      <p>En gravure typographique, une ronde n'occupe pas quatre fois la largeur horizontale d'une noire, et quatre doubles-croches ne s'écrasent pas dans l'espace d'un seul temps. La portée interactive applique le modèle d'espacement optique non linéaire de <strong>John S. Gourlay</strong> (<i>w</i>(<i>d</i>) = <i>w</i><sub>noire</sub> &middot; [1 + <i>k</i>&thinsp;log<sub>2</sub>(<i>d</i> / <i>d</i><sub>noire</sub>)]) ainsi que les règles de direction de hampes d'<strong>Elaine Gould</strong>.</p>
-      <p style="margin-top:10px;font-size:0.84rem;color:var(--muted)"><em>Réf. :</em> J. S. Gourlay (1987), « Spacing a Line of Music », Tech. Report OSU-CISRC-10/87-TR35, Ohio State University ; D. Byrd (1984), <em>Music Notation by Computer</em>, Indiana University ; E. Gould (2011), <em>Behind Bars: The Definitive Guide to Music Notation</em>, Faber Music.</p>
-    </article>
-    <article class="card">
-      <h3>4. Contrepoint &amp; rugosité psychoacoustique</h3>
-      <p>Outre le contrôle des durées de mesure et de la tessiture réelle de chaque instrument, le moteur théorique intègre un vérificateur polyphonique détectant les quintes et octaves parallèles par mouvement semblable, les croisements de voix (formalisés géométriquement par <strong>Dmitri Tymoczko</strong> à la suite du <em>Gradus ad Parnassum</em> de <strong>Fux</strong>) et la rugosité sensorielle en bande critique de <strong>Plomp, Levelt &amp; Sethares</strong>.</p>
-      <p style="margin-top:10px;font-size:0.84rem;color:var(--muted)"><em>Réf. :</em> R. Plomp &amp; W. J. M. Levelt (1965), « Tonal Consonance and Critical Bandwidth », <em>JASA</em>, 38(4) ; W. A. Sethares (1993), « Local Consonance and the Relationship Between Timbre and Scale », <em>JASA</em>, 94(3) ; D. Tymoczko (2011), <em>A Geometry of Music</em>, Oxford University Press.</p>
-    </article>
-    <article class="card">
-      <h3>5. Représentation symbolique &amp; interopérabilité MusicXML 4.0</h3>
-      <p>Pour garantir la pérennité des partitions sans enfermement propriétaire, le modèle interne sépare strictement la hauteur entendue (sons réels) de la hauteur écrite et représente chaque durée par un nombre rationnel exact (PPCM des divisions et modificateurs <code>&lt;time-modification&gt;</code> pour les tuplets). L'export <strong>MusicXML 4.0</strong> encode explicitement l'intervalle diatonique et chromatique dans <code>&lt;transpose&gt;</code>, permettant l'échange direct avec MuseScore, LilyPond ou Dorico.</p>
-      <p style="margin-top:10px;font-size:0.84rem;color:var(--muted)"><em>Réf. :</em> M. Good (2001), « MusicXML for Notation and Analysis », in <em>The Virtual Score: Representation, Retrieval, Restoration</em>, MIT Press, p. 113–124 ; W3C Music Notation Community Group (2021), <em>MusicXML 4.0 Specification</em>.</p>
-    </article>
-  </div>
+<section class="wrap" id="confidentialite">
+  <h2>Ce que Fredonne ne fait jamais</h2>
+  <ul class="rules" style="margin-top:20px">
+    <li><strong>Pas de compte</strong><span>Ouverture directe sur vos partitions.</span></li>
+    <li><strong>Pas de publicité</strong><span>Ni bannière, ni abonnement.</span></li>
+    <li><strong>Pas de suivi</strong><span>Aucune mesure de ce que vous faites.</span></li>
+    <li><strong>Pas de connexion</strong><span>L'appli ne déclare aucun accès à Internet.</span></li>
+    <li><strong>Pas de boîte noire</strong><span>Code ouvert, sous licence libre (MPL-2.0).</span></li>
+  </ul>
+  <p class="sub" style="margin-top:16px">Le micro (accordeur et saisie en fredonnant) et l'appareil photo (lecture d'un QR Code) ne sont demandés que pour ces usages. Le son et l'image sont analysés sur le téléphone, jamais enregistrés. <a href="confidentialite.html">Lire la page de confidentialité</a>.</p>
 </section>
 
-<section class="wrap" id="confidentialite">
-  <h2>Rien ne sort du téléphone</h2>
-  <ul class="rules" style="margin-top:20px">
-    <li><strong>Aucun compte</strong><span>Ouverture directe sur vos partitions.</span></li>
-    <li><strong>Aucune publicité</strong><span>Ni bannière, ni abonnement.</span></li>
-    <li><strong>Aucun traceur</strong><span>Aucune mesure d'usage.</span></li>
-    <li><strong>Aucun accès à Internet</strong><span>Zéro permission réseau dans le manifeste.</span></li>
-    <li><strong>Libre (MPL-2.0)</strong><span>Code auditable sur GitHub.</span></li>
+<section class="wrap" id="bientot">
+  <h2>Bientôt</h2>
+  <p class="sub">Fredonne est un prototype qui évolue. Voici ce qui se prépare, sans date annoncée.</p>
+  <ul class="soon">
+    <li>Écrire à deux voix en même temps.</li>
+    <li>Ouvrir les fichiers MusicXML compressés (.mxl).</li>
+    <li>Une police de notes plus élégante et une saisie directement sur la portée.</li>
+    <li>Une version pour iPhone.</li>
   </ul>
 </section>
 
+<section class="wrap" id="questions">
+  <h2>Questions fréquentes</h2>
+  <p class="sub">Les réponses courtes.</p>
+  <details><summary>Est-ce vraiment gratuit ?</summary><p>Oui. Il n'y a ni abonnement, ni achat dans l'appli, ni publicité, ni filigrane sur les PDF.</p></details>
+  <details><summary>Faut-il savoir lire la musique ?</summary><p>Fredonne s'adresse à des gens qui lisent un peu la musique : choristes, musiciens d'harmonie ou d'orchestre, élèves et profs. Les guides du site expliquent la transposition pas à pas.</p></details>
+  <details><summary>Peut-on écrire un morceau à plusieurs instruments ?</summary><p>Pas encore : Fredonne note une mélodie à une seule voix. L'écriture à deux voix fait partie de ce qui est prévu.</p></details>
+  <details><summary>Que deviennent mes mélodies ?</summary><p>Elles restent sur votre téléphone. Rien n'est envoyé, puisque l'appli n'a pas accès à Internet. Pour en garder une copie ou la passer à un autre appareil, exportez-la en fichier ou en PDF.</p></details>
+  <details><summary>Quels fichiers peut-on ouvrir ?</summary><p>Les fichiers .musicxml, .mid et .abc, ou du texte collé (MusicXML, ABC ou code Fredonne).</p></details>
+  <details><summary>Qui est derrière Fredonne ?</summary><p>Fredonne est conçue par Pilmil Studio, en France, qui publie des applis libres qui fonctionnent hors ligne.</p></details>
+  <p class="doc-link" style="margin-top:var(--space-3)">Pour les curieux : <a href="https://github.com/Pilmil-Studio/fredonne#fondements">les références scientifiques et la partie technique</a>, <a href="sources.html">les sources des transpositions</a> et <a href="guides.html">les guides</a>.</p>
+</section>
 <section class="wrap" id="atelier">
   <h2>Du même atelier (Pilmil Studio)</h2>
   <p class="sub">Des applications libres, gratuites et sans accès à Internet.</p>
@@ -1024,7 +1129,7 @@ h2 { font-size: var(--step-3); line-height: 1.12; letter-spacing: -0.015em; marg
 
 <footer class="wrap foot">
   <p><img src="pilmil-logo.svg" alt="" width="20" height="20" style="vertical-align:-4px;margin-right:6px">Fredonne fait partie des applis de <a href="https://pilmil-studio.github.io/">Pilmil Studio</a> (France).</p>
-  <p>Contact : <a href="mailto:pilmil.studio@proton.me">pilmil.studio@proton.me</a> · <a href="confidentialite.html">Confidentialité</a> · <a href="transposer.html">Aide-mémoire de transposition</a> · <a href="sources.html">Sources des transpositions</a> · <a href="https://github.com/Pilmil-Studio/fredonne/blob/main/LICENSE">Licence MPL-2.0</a></p>
+  <p>Contact : <a href="mailto:pilmil.studio@proton.me">pilmil.studio@proton.me</a> · <a href="confidentialite.html">Confidentialité</a> · <a href="transposer.html">Aide-mémoire de transposition</a> · <a href="guides.html">Guides</a> · <a href="armure.html">Armures</a> · <a href="sources.html">Sources des transpositions</a> · <a href="https://github.com/Pilmil-Studio/fredonne/blob/main/LICENSE">Licence MPL-2.0</a></p>
 </footer>
 </body>
 </html>
