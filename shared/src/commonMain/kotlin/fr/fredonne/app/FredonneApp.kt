@@ -7,8 +7,12 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.waitForUpOrCancellation
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
@@ -18,15 +22,22 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.exclude
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -69,10 +80,13 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -81,6 +95,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -93,11 +108,18 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.role
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.text.input.ImeAction
@@ -151,33 +173,176 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlin.math.abs
 import kotlin.math.roundToInt
 import kotlin.time.TimeSource
 
-private val PaperBg = Color(0xFFFAF8F4)
-private val CardBg = Color(0xFFFFFFFF)
-private val InkColor = Color(0xFF1E1D1A)
-private val MutedInk = Color(0xFF6B675E)
-private val AccentSage = Color(0xFF285D4D)
-private val WarnRed = Color(0xFFB33A3A)
-private val WarnAmber = Color(0xFFB87018)
-private val CursorTeal = Color(0xFF1F6E8C)
+/** Couleurs propres à Fredonne, en clair et en sombre (pupitre de nuit). */
+private data class FredonnePalette(
+    val paper: Color,
+    val paperShade: Color,
+    val card: Color,
+    val ink: Color,
+    val mutedInk: Color,
+    val accent: Color,
+    val warnRed: Color,
+    val warnAmber: Color,
+    val cursor: Color,
+    val cardBorder: Color,
+    val divider: Color,
+    val controlBorder: Color,
+    val whiteKey: List<Color>,
+    val whiteKeyPressed: Color,
+    val whiteKeyBorder: Color,
+    val whiteKeyLabel: Color,
+    val blackKey: List<Color>,
+    val blackKeyPressed: Color,
+)
 
-private val FredonneColorScheme = lightColorScheme(
-    primary = AccentSage,
+private val LightPalette = FredonnePalette(
+    paper = Color(0xFFFAF8F4),
+    paperShade = Color(0xFFF3EFE6),
+    card = Color(0xFFFFFFFF),
+    ink = Color(0xFF1E1D1A),
+    mutedInk = Color(0xFF6B675E),
+    accent = Color(0xFF285D4D),
+    warnRed = Color(0xFFB33A3A),
+    warnAmber = Color(0xFF99590D),
+    cursor = Color(0xFF1F6E8C),
+    cardBorder = Color(0xFFE0DDD5),
+    divider = Color(0xFFECE9E2),
+    controlBorder = Color(0xFFD5D1C7),
+    whiteKey = listOf(Color(0xFFF6F4EE), Color.White, Color(0xFFEDEAE2)),
+    whiteKeyPressed = Color(0xFFDCEBE5),
+    whiteKeyBorder = Color(0xFFD8D5CC),
+    whiteKeyLabel = Color(0xFF6B675E),
+    blackKey = listOf(Color(0xFF34322D), Color(0xFF1A1916)),
+    blackKeyPressed = Color(0xFF4F7F6F),
+)
+
+private val DarkPalette = FredonnePalette(
+    paper = Color(0xFF151412),
+    paperShade = Color(0xFF121110),
+    card = Color(0xFF1F1E1B),
+    ink = Color(0xFFECE9E1),
+    mutedInk = Color(0xFFB3AEA3),
+    accent = Color(0xFF86C5B0),
+    warnRed = Color(0xFFF28F89),
+    warnAmber = Color(0xFFE8A857),
+    cursor = Color(0xFF6CC4E3),
+    cardBorder = Color(0xFF3A3833),
+    divider = Color(0xFF33312C),
+    controlBorder = Color(0xFF4A4740),
+    // Ivoire atténué : le clavier reste lisible comme un piano sans éblouir.
+    whiteKey = listOf(Color(0xFFB8B4AA), Color(0xFFC4C0B6), Color(0xFFACA89E)),
+    whiteKeyPressed = Color(0xFF86C5B0),
+    whiteKeyBorder = Color(0xFF6E6A62),
+    whiteKeyLabel = Color(0xFF24221F),
+    blackKey = listOf(Color(0xFF2A2925), Color(0xFF0E0D0C)),
+    blackKeyPressed = Color(0xFF3F6E5F),
+)
+
+private val LocalFredonnePalette = staticCompositionLocalOf { LightPalette }
+
+private val PaperBg: Color
+    @Composable @ReadOnlyComposable get() = LocalFredonnePalette.current.paper
+private val PaperShade: Color
+    @Composable @ReadOnlyComposable get() = LocalFredonnePalette.current.paperShade
+private val CardBg: Color
+    @Composable @ReadOnlyComposable get() = LocalFredonnePalette.current.card
+private val InkColor: Color
+    @Composable @ReadOnlyComposable get() = LocalFredonnePalette.current.ink
+private val MutedInk: Color
+    @Composable @ReadOnlyComposable get() = LocalFredonnePalette.current.mutedInk
+private val AccentSage: Color
+    @Composable @ReadOnlyComposable get() = LocalFredonnePalette.current.accent
+private val WarnRed: Color
+    @Composable @ReadOnlyComposable get() = LocalFredonnePalette.current.warnRed
+private val WarnAmber: Color
+    @Composable @ReadOnlyComposable get() = LocalFredonnePalette.current.warnAmber
+private val CursorTeal: Color
+    @Composable @ReadOnlyComposable get() = LocalFredonnePalette.current.cursor
+private val CardBorder: Color
+    @Composable @ReadOnlyComposable get() = LocalFredonnePalette.current.cardBorder
+private val DividerColor: Color
+    @Composable @ReadOnlyComposable get() = LocalFredonnePalette.current.divider
+private val ControlBorder: Color
+    @Composable @ReadOnlyComposable get() = LocalFredonnePalette.current.controlBorder
+
+// Un QR code se lit en noir sur blanc, quel que soit le thème.
+private val QrInk = Color(0xFF1E1D1A)
+private val QrPaper = Color.White
+private val QrBorder = Color(0xFFD8D5CC)
+
+private val FredonneLightColorScheme = lightColorScheme(
+    primary = LightPalette.accent,
     onPrimary = Color.White,
-    background = PaperBg,
-    surface = CardBg,
-    onBackground = InkColor,
-    onSurface = InkColor,
+    background = LightPalette.paper,
+    surface = LightPalette.card,
+    onBackground = LightPalette.ink,
+    onSurface = LightPalette.ink,
     surfaceVariant = Color(0xFFEEECE6),
-    onSurfaceVariant = MutedInk,
+    onSurfaceVariant = LightPalette.mutedInk,
+)
+
+// En sombre, tous les rôles sont définis : les valeurs Material par défaut sont violacées.
+private val FredonneDarkColorScheme = darkColorScheme(
+    primary = DarkPalette.accent,
+    onPrimary = Color(0xFF0F2A22),
+    primaryContainer = Color(0xFF1F4638),
+    onPrimaryContainer = Color(0xFFC4E9DA),
+    inversePrimary = LightPalette.accent,
+    secondary = Color(0xFFA9CCC0),
+    onSecondary = Color(0xFF14352B),
+    secondaryContainer = Color(0xFF2F4A41),
+    onSecondaryContainer = Color(0xFFD6EDE4),
+    tertiary = DarkPalette.cursor,
+    onTertiary = Color(0xFF06303E),
+    tertiaryContainer = Color(0xFF1D4A5A),
+    onTertiaryContainer = Color(0xFFC5EAF7),
+    background = DarkPalette.paper,
+    onBackground = DarkPalette.ink,
+    surface = DarkPalette.card,
+    onSurface = DarkPalette.ink,
+    surfaceVariant = Color(0xFF2B2A26),
+    onSurfaceVariant = DarkPalette.mutedInk,
+    surfaceTint = DarkPalette.accent,
+    inverseSurface = DarkPalette.ink,
+    inverseOnSurface = Color(0xFF2B2A26),
+    error = DarkPalette.warnRed,
+    onError = Color(0xFF3F0F0D),
+    errorContainer = Color(0xFF5C2320),
+    onErrorContainer = Color(0xFFFFDAD6),
+    outline = Color(0xFF8F8A80),
+    outlineVariant = Color(0xFF45423C),
+    surfaceBright = Color(0xFF3A3833),
+    surfaceDim = DarkPalette.paper,
+    surfaceContainerLowest = Color(0xFF100F0D),
+    surfaceContainerLow = Color(0xFF1B1A18),
+    surfaceContainer = Color(0xFF201F1C),
+    surfaceContainerHigh = Color(0xFF282622),
+    surfaceContainerHighest = Color(0xFF33312C),
 )
 
 @Composable
-fun FredonneTheme(content: @Composable () -> Unit) {
-    MaterialTheme(colorScheme = FredonneColorScheme, content = content)
+fun FredonneTheme(
+    darkTheme: Boolean = isSystemInDarkTheme(),
+    content: @Composable () -> Unit,
+) {
+    CompositionLocalProvider(LocalFredonnePalette provides if (darkTheme) DarkPalette else LightPalette) {
+        MaterialTheme(
+            colorScheme = if (darkTheme) FredonneDarkColorScheme else FredonneLightColorScheme,
+            content = content,
+        )
+    }
 }
+
+/** Zones occupées par le système (barres, encoche) ; le clavier est traité par la fenêtre hôte. */
+private val ScreenInsets: WindowInsets
+    @Composable get() = WindowInsets.safeDrawing.exclude(WindowInsets.ime)
+
+/** Largeur minimale d'une touche blanche au doigt : en dessous, le clavier n'affiche qu'une octave. */
+private val MIN_WHITE_KEY_WIDTH = 48.dp
 
 private const val AUTOSAVE_DELAY_MS = 700L
 
@@ -346,7 +511,11 @@ fun FredonneApp(
     var windowSize by remember { mutableStateOf(IntSize.Zero) }
     var lyricsFieldFocused by remember { mutableStateOf(false) }
     val windowWidth = with(LocalDensity.current) { windowSize.width.toDp() }
-    val windowHeight = with(LocalDensity.current) { windowSize.height.toDp() }
+    // Hauteur utile : la fenêtre va de bord à bord, on retire les barres système.
+    val screenInsets = ScreenInsets
+    val windowHeight = with(LocalDensity.current) {
+        (windowSize.height - screenInsets.getTop(this) - screenInsets.getBottom(this)).toDp()
+    }
     val compactLyrics = lyricsInputMode && !readingMode && lyricsFieldFocused &&
         windowSize.height > 0 && windowHeight < COMPACT_LYRICS_MAX_HEIGHT
     val hideTitle = compactLyrics && windowHeight < COMPACT_LYRICS_HIDE_TITLE_HEIGHT
@@ -354,8 +523,10 @@ fun FredonneApp(
     Scaffold(
         modifier = Modifier.onSizeChanged { windowSize = it },
         containerColor = PaperBg,
+        contentWindowInsets = screenInsets,
         topBar = {
             if (!hideTitle) TopAppBar(
+                windowInsets = screenInsets.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Top),
                 colors = TopAppBarDefaults.topAppBarColors(
                     containerColor = PaperBg,
                     titleContentColor = InkColor,
@@ -485,7 +656,7 @@ fun FredonneApp(
                         colors = listOf(
                             AccentSage.copy(alpha = 0.08f),
                             PaperBg,
-                            Color(0xFFF3EFE6),
+                            PaperShade,
                         ),
                     )
                 )
@@ -598,7 +769,7 @@ fun FredonneApp(
                 shape = RoundedCornerShape(14.dp),
                 color = CardBg,
                 shadowElevation = 2.dp,
-                border = BorderStroke(1.dp, Color(0xFFE0DDD5)),
+                border = BorderStroke(1.dp, CardBorder),
             ) {
                 Column(modifier = Modifier.fillMaxSize()) {
                     StaffCanvas(
@@ -610,7 +781,7 @@ fun FredonneApp(
                             .weight(1f),
                     )
                     if (!compactLyrics) {
-                        HorizontalDivider(color = Color(0xFFECE9E2))
+                        HorizontalDivider(color = DividerColor)
                         VerifierBar(issues = state.issues, tempoBpm = state.tempoBpm)
                     }
                 }
@@ -710,15 +881,15 @@ fun FredonneApp(
                 ) {
                     PianoKeyboard(
                         baseOctave = baseOctave,
-                        onShiftOctave = { delta -> baseOctave = (baseOctave + delta).coerceIn(1, 5) },
-                        onKeyPressed = { pitch ->
+                        onOctaveChange = { baseOctave = it },
+                        onKeyDown = { pitch ->
                             player.playSingleNote(
                                 midi = pitch.midi,
                                 timbre = ToneSynthesizer.timbreForInstrument(state.instrument),
                                 referenceA4Hz = state.tunerReferenceA4Hz,
                             )
-                            state = state.insertNote(pitch)
                         },
+                        onKeyReleased = { pitch -> state = state.insertNote(pitch) },
                     )
                 }
             } else {
@@ -951,10 +1122,13 @@ private fun ScoreLibraryScreen(
         modifier = Modifier.fillMaxSize(),
         color = PaperBg,
     ) {
+        val screenInsets = ScreenInsets
         Scaffold(
             containerColor = PaperBg,
+            contentWindowInsets = screenInsets,
             topBar = {
                 TopAppBar(
+                    windowInsets = screenInsets.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Top),
                     colors = TopAppBarDefaults.topAppBarColors(
                         containerColor = PaperBg,
                         titleContentColor = InkColor,
@@ -1190,6 +1364,13 @@ private fun StaffCanvas(
 ) {
     val melody = state.displayedMelody
     val issues = state.issues
+    // Lues ici : le dessin du Canvas n'a pas accès au thème.
+    val ink = InkColor
+    val mutedInk = MutedInk
+    val accent = AccentSage
+    val warnRed = WarnRed
+    val warnAmber = WarnAmber
+    val cursorColor = CursorTeal
     val textMeasurer = rememberTextMeasurer()
     val verticalScrollState = rememberScrollState()
     val density = LocalDensity.current
@@ -1231,7 +1412,7 @@ private fun StaffCanvas(
                 Clef.BASS -> 2.6f
                 else -> 2.4f
             },
-            color = AccentSage,
+            color = accent,
             family = FontFamily.Serif,
         ),
     )
@@ -1242,9 +1423,9 @@ private fun StaffCanvas(
         Clef.ALTO -> 2.9f
         Clef.TENOR -> 1.9f
     }
-    val keyLayout = if (accLabel.isEmpty()) null else measureText(accLabel, labelStyle(1.2f, MutedInk))
-    val beatsLayout = measureText("${melody.time.beats}", glyphStyle(2.6f, InkColor))
-    val unitLayout = measureText("${melody.time.unit}", glyphStyle(2.6f, InkColor))
+    val keyLayout = if (accLabel.isEmpty()) null else measureText(accLabel, labelStyle(1.2f, mutedInk))
+    val beatsLayout = measureText("${melody.time.beats}", glyphStyle(2.6f, ink))
+    val unitLayout = measureText("${melody.time.unit}", glyphStyle(2.6f, ink))
     val timeWidth = maxOf(beatsLayout.size.width, unitLayout.size.width).toFloat()
     val staffStartX = lineSpacing * 0.8f
     val clefX = staffStartX + lineSpacing * 0.35f
@@ -1252,8 +1433,8 @@ private fun StaffCanvas(
     val clefAreaPx = timeX + timeWidth + lineSpacing * 0.5f
 
     // Hauteur d'une ligne : place réservée aux notes réellement présentes, puis aux paroles sous la portée.
-    val lyricStyle = labelStyle(1.2f, InkColor)
-    val pedalStyle = labelStyle(1.1f, WarnAmber, FontWeight.Bold)
+    val lyricStyle = labelStyle(1.2f, ink)
+    val pedalStyle = labelStyle(1.1f, warnAmber, FontWeight.Bold)
     val notePositions = melody.measures.flatMap { it.events }
         .filterIsInstance<Note>()
         .map { it.pitch.diatonic - clef.bottomLinePitch.diatonic }
@@ -1446,7 +1627,7 @@ private fun StaffCanvas(
                     for (line in 0..4) {
                         val y = staffTop + line * lineSpacing
                         drawLine(
-                            color = InkColor.copy(alpha = 0.78f),
+                            color = ink.copy(alpha = 0.78f),
                             start = Offset(staffStartX, y),
                             end = Offset(systemEndX, y),
                             strokeWidth = thinStroke,
@@ -1455,7 +1636,7 @@ private fun StaffCanvas(
 
                     // Barre de début de système
                     drawLine(
-                        color = AccentSage.copy(alpha = 0.85f),
+                        color = accent.copy(alpha = 0.85f),
                         start = Offset(staffStartX, staffTop),
                         end = Offset(staffStartX, bottomLineY),
                         strokeWidth = lineSpacing * 0.13f,
@@ -1480,7 +1661,7 @@ private fun StaffCanvas(
 
                         if (hasLengthIssue && measure.events.isNotEmpty()) {
                             drawLine(
-                                color = WarnAmber.copy(alpha = 0.75f),
+                                color = warnAmber.copy(alpha = 0.75f),
                                 start = Offset(layout.startX + lineSpacing * 0.2f, bottomLineY + warningOffset),
                                 end = Offset(layout.endX - lineSpacing * 0.2f, bottomLineY + warningOffset),
                                 strokeWidth = lineSpacing * 0.18f,
@@ -1489,7 +1670,7 @@ private fun StaffCanvas(
 
                         // Barre de mesure à droite
                         drawLine(
-                            color = InkColor.copy(alpha = 0.7f),
+                            color = ink.copy(alpha = 0.7f),
                             start = Offset(layout.endX, staffTop),
                             end = Offset(layout.endX, bottomLineY),
                             strokeWidth = if (layout.index == melody.measures.lastIndex) lineSpacing * 0.18f else thinStroke,
@@ -1497,7 +1678,7 @@ private fun StaffCanvas(
 
                         // Numéro de mesure
                         drawTextOnBaseline(
-                            measureText("${layout.index + 1}", labelStyle(1f, MutedInk, FontWeight.Normal)),
+                            measureText("${layout.index + 1}", labelStyle(1f, mutedInk, FontWeight.Normal)),
                             layout.startX + lineSpacing * 0.3f,
                             staffTop - lineSpacing * 0.35f,
                         )
@@ -1516,10 +1697,10 @@ private fun StaffCanvas(
                                 is Note -> {
                                     val cy = yForPitch(event.pitch)
                                     val noteColor = when {
-                                        isPlayingNow -> CursorTeal
-                                        isOutOfRange -> WarnRed
-                                        isLeverChange || pedalIssue != null -> WarnAmber
-                                        else -> InkColor
+                                        isPlayingNow -> cursorColor
+                                        isOutOfRange -> warnRed
+                                        isLeverChange || pedalIssue != null -> warnAmber
+                                        else -> ink
                                     }
                                     val d = event.pitch.diatonic
                                     val rx = lineSpacing * 0.62f
@@ -1533,7 +1714,7 @@ private fun StaffCanvas(
                                         while (ld >= d) {
                                             val ly = bottomLineY - (ld - bottomLineDiatonic) * stepHalf
                                             drawLine(
-                                                color = InkColor,
+                                                color = ink,
                                                 start = Offset(cx - ledgerHalfW, ly),
                                                 end = Offset(cx + ledgerHalfW, ly),
                                                 strokeWidth = thinStroke,
@@ -1545,7 +1726,7 @@ private fun StaffCanvas(
                                         while (ld <= d) {
                                             val ly = bottomLineY - (ld - bottomLineDiatonic) * stepHalf
                                             drawLine(
-                                                color = InkColor,
+                                                color = ink,
                                                 start = Offset(cx - ledgerHalfW, ly),
                                                 end = Offset(cx + ledgerHalfW, ly),
                                                 strokeWidth = thinStroke,
@@ -1629,7 +1810,7 @@ private fun StaffCanvas(
 
                                     if (event.breathMark) {
                                         drawText(
-                                            textLayoutResult = measureText("'", glyphStyle(2.1f, AccentSage)),
+                                            textLayoutResult = measureText("'", glyphStyle(2.1f, accent)),
                                             topLeft = Offset(cx + rx + lineSpacing * 0.2f, staffTop - lineSpacing * 1.4f),
                                         )
                                     }
@@ -1644,7 +1825,7 @@ private fun StaffCanvas(
                                     }
                                 }
                                 is Rest -> {
-                                    val restColor = if (isPlayingNow) CursorTeal else MutedInk
+                                    val restColor = if (isPlayingNow) cursorColor else mutedInk
                                     drawRect(
                                         color = restColor,
                                         topLeft = Offset(cx - lineSpacing * 0.45f, staffTop + lineSpacing * 1.5f),
@@ -1666,18 +1847,18 @@ private fun StaffCanvas(
                                 val playX = layout.eventXs[playIdx]
                                 val bandHalfW = (eventStepPx * 0.36f).coerceIn(lineSpacing * 0.5f, lineSpacing * 0.9f)
                                 drawRect(
-                                    color = CursorTeal.copy(alpha = 0.14f),
+                                    color = cursorColor.copy(alpha = 0.14f),
                                     topLeft = Offset(playX - bandHalfW, staffTop - lineSpacing * 0.85f),
                                     size = Size(bandHalfW * 2f, (bottomLineY - staffTop) + lineSpacing * 1.7f),
                                 )
                                 drawLine(
-                                    color = CursorTeal,
+                                    color = cursorColor,
                                     start = Offset(playX, staffTop - lineSpacing * 0.9f),
                                     end = Offset(playX, bottomLineY + lineSpacing * 0.9f),
                                     strokeWidth = lineSpacing * 0.15f,
                                 )
                                 drawCircle(
-                                    color = CursorTeal,
+                                    color = cursorColor,
                                     radius = lineSpacing * 0.22f,
                                     center = Offset(playX, staffTop - lineSpacing * 0.95f),
                                 )
@@ -1690,7 +1871,7 @@ private fun StaffCanvas(
                                 else -> (layout.eventXs[state.cursorEventIndex - 1] + layout.eventXs[state.cursorEventIndex]) / 2f
                             }
                             drawLine(
-                                color = CursorTeal,
+                                color = cursorColor,
                                 start = Offset(cursorX, staffTop - lineSpacing * 0.85f),
                                 end = Offset(cursorX, bottomLineY + lineSpacing * 0.85f),
                                 strokeWidth = lineSpacing * 0.15f,
@@ -1822,109 +2003,163 @@ private fun DurationToolbar(
 @Composable
 private fun PianoKeyboard(
     baseOctave: Int,
-    onShiftOctave: (Int) -> Unit,
-    onKeyPressed: (Pitch) -> Unit,
+    onOctaveChange: (Int) -> Unit,
+    onKeyDown: (Pitch) -> Unit,
+    onKeyReleased: (Pitch) -> Unit,
 ) {
-    val whiteSteps = listOf(Step.C, Step.D, Step.E, Step.F, Step.G, Step.A, Step.B)
-    val whiteKeys = (0..1).flatMap { octOffset ->
-        whiteSteps.map { step -> Pitch(step, baseOctave + octOffset) }
-    }
-    // Touches noires positionnées entre les touches blanches (index de la touche blanche à gauche)
-    val blackKeyDefs = listOf(
-        0 to Pitch(Step.C, baseOctave, 1),
-        1 to Pitch(Step.D, baseOctave, 1),
-        3 to Pitch(Step.F, baseOctave, 1),
-        4 to Pitch(Step.G, baseOctave, 1),
-        5 to Pitch(Step.A, baseOctave, 1),
-        7 to Pitch(Step.C, baseOctave + 1, 1),
-        8 to Pitch(Step.D, baseOctave + 1, 1),
-        10 to Pitch(Step.F, baseOctave + 1, 1),
-        11 to Pitch(Step.G, baseOctave + 1, 1),
-        12 to Pitch(Step.A, baseOctave + 1, 1),
-    )
-
-    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text(
-                text = "Clavier (Do$baseOctave – Si${baseOctave + 1})",
-                fontSize = 12.sp,
-                color = MutedInk,
-            )
-            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                TextButton(
-                    onClick = { onShiftOctave(-1) },
-                    enabled = baseOctave > 1,
-                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
-                ) {
-                    Text("-1 oct", fontSize = 12.sp)
-                }
-                TextButton(
-                    onClick = { onShiftOctave(+1) },
-                    enabled = baseOctave < 5,
-                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
-                ) {
-                    Text("+1 oct", fontSize = 12.sp)
-                }
+    val palette = LocalFredonnePalette.current
+    BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+        val whiteSteps = listOf(Step.C, Step.D, Step.E, Step.F, Step.G, Step.A, Step.B)
+        val octaveCount = if (maxWidth >= MIN_WHITE_KEY_WIDTH * (whiteSteps.size * 2)) 2 else 1
+        // Les octaves 1 à 6 restent atteignables dans les deux dispositions.
+        val maxFirstOctave = 7 - octaveCount
+        val firstOctave = baseOctave.coerceIn(1, maxFirstOctave)
+        val lastOctave = firstOctave + octaveCount - 1
+        val whiteKeys = (firstOctave..lastOctave).flatMap { octave ->
+            whiteSteps.map { step -> Pitch(step, octave) }
+        }
+        // Touches noires positionnées entre les touches blanches (index de la touche blanche à gauche)
+        val blackKeyDefs = (0 until octaveCount).flatMap { octOffset ->
+            listOf(0, 1, 3, 4, 5).map { idx ->
+                (octOffset * whiteSteps.size + idx) to Pitch(whiteSteps[idx], firstOctave + octOffset, 1)
             }
         }
+        val whiteWidth: Dp = maxWidth / whiteKeys.size
 
-        BoxWithConstraints(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(126.dp)
-                .shadow(3.dp, RoundedCornerShape(10.dp))
-                .clip(RoundedCornerShape(10.dp))
-                .border(1.dp, Color(0xFFD5D1C7), RoundedCornerShape(10.dp)),
-        ) {
-            val whiteWidth: Dp = maxWidth / whiteKeys.size
-            Row(modifier = Modifier.fillMaxSize()) {
-                whiteKeys.forEach { pitch ->
-                    Box(
-                        modifier = Modifier
-                            .width(whiteWidth)
-                            .fillMaxHeight()
-                            .background(
-                                Brush.verticalGradient(
-                                    colors = listOf(Color(0xFFF6F4EE), Color.White, Color(0xFFEDEAE2)),
-                                )
-                            )
-                            .border(0.5.dp, Color(0xFFD8D5CC))
-                            .clickable { onKeyPressed(pitch) }
-                            .padding(bottom = 6.dp),
-                        contentAlignment = Alignment.BottomCenter,
+        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = "Clavier (Do$firstOctave – Si$lastOctave)",
+                    fontSize = 12.sp,
+                    color = MutedInk,
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    TextButton(
+                        onClick = { onOctaveChange(firstOctave - 1) },
+                        enabled = firstOctave > 1,
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
                     ) {
-                        Text(
-                            text = frenchNoteName(pitch.step) + if (pitch.step == Step.C) "${pitch.octave}" else "",
-                            fontSize = 10.sp,
-                            color = MutedInk,
-                        )
+                        Text("-1 oct", fontSize = 12.sp)
+                    }
+                    TextButton(
+                        onClick = { onOctaveChange(firstOctave + 1) },
+                        enabled = firstOctave < maxFirstOctave,
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
+                    ) {
+                        Text("+1 oct", fontSize = 12.sp)
                     }
                 }
             }
 
-            val blackWidth = whiteWidth * 0.62f
-            blackKeyDefs.forEach { (leftWhiteIdx, pitch) ->
-                val leftOffset = whiteWidth * (leftWhiteIdx + 1) - blackWidth / 2
-                Box(
-                    modifier = Modifier
-                        .offset(x = leftOffset)
-                        .width(blackWidth)
-                        .fillMaxHeight(0.58f)
-                        .shadow(2.dp, RoundedCornerShape(bottomStart = 5.dp, bottomEnd = 5.dp))
-                        .clip(RoundedCornerShape(bottomStart = 5.dp, bottomEnd = 5.dp))
-                        .background(
-                            Brush.verticalGradient(
-                                colors = listOf(Color(0xFF34322D), Color(0xFF1A1916)),
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(126.dp)
+                    .shadow(3.dp, RoundedCornerShape(10.dp))
+                    .clip(RoundedCornerShape(10.dp))
+                    .border(1.dp, ControlBorder, RoundedCornerShape(10.dp)),
+            ) {
+                Row(modifier = Modifier.fillMaxSize()) {
+                    whiteKeys.forEach { pitch ->
+                        PianoKey(
+                            pitch = pitch,
+                            idleBrush = Brush.verticalGradient(colors = palette.whiteKey),
+                            pressedColor = palette.whiteKeyPressed,
+                            onKeyDown = onKeyDown,
+                            onKeyReleased = onKeyReleased,
+                            modifier = Modifier
+                                .width(whiteWidth)
+                                .fillMaxHeight()
+                                .border(0.5.dp, palette.whiteKeyBorder),
+                        ) {
+                            Text(
+                                text = frenchNoteName(pitch.step) + if (pitch.step == Step.C) "${pitch.octave}" else "",
+                                fontSize = 10.sp,
+                                color = palette.whiteKeyLabel,
+                                modifier = Modifier.padding(bottom = 6.dp),
                             )
-                        )
-                        .clickable { onKeyPressed(pitch) },
-                )
+                        }
+                    }
+                }
+
+                val blackWidth = whiteWidth * 0.62f
+                blackKeyDefs.forEach { (leftWhiteIdx, pitch) ->
+                    val leftOffset = whiteWidth * (leftWhiteIdx + 1) - blackWidth / 2
+                    PianoKey(
+                        pitch = pitch,
+                        idleBrush = Brush.verticalGradient(colors = palette.blackKey),
+                        pressedColor = palette.blackKeyPressed,
+                        onKeyDown = onKeyDown,
+                        onKeyReleased = onKeyReleased,
+                        modifier = Modifier
+                            .offset(x = leftOffset)
+                            .width(blackWidth)
+                            .fillMaxHeight(0.58f)
+                            .shadow(2.dp, RoundedCornerShape(bottomStart = 5.dp, bottomEnd = 5.dp))
+                            .clip(RoundedCornerShape(bottomStart = 5.dp, bottomEnd = 5.dp)),
+                    )
+                }
             }
         }
+    }
+}
+
+/**
+ * Touche du clavier : le son part dès l'appui, la note n'est insérée qu'au relâchement.
+ * Un geste annulé (sortie de la touche, glissement vertical, défilement) n'insère rien.
+ */
+@Composable
+private fun PianoKey(
+    pitch: Pitch,
+    idleBrush: Brush,
+    pressedColor: Color,
+    onKeyDown: (Pitch) -> Unit,
+    onKeyReleased: (Pitch) -> Unit,
+    modifier: Modifier = Modifier,
+    label: @Composable () -> Unit = {},
+) {
+    val haptic = LocalHapticFeedback.current
+    var pressed by remember(pitch) { mutableStateOf(false) }
+    val latestKeyDown by rememberUpdatedState(onKeyDown)
+    val latestKeyReleased by rememberUpdatedState(onKeyReleased)
+    val description = frenchNoteName(pitch.step) + (if (pitch.alter > 0) " dièse " else " ") + pitch.octave
+    Box(
+        modifier = modifier
+            .background(if (pressed) SolidColor(pressedColor) else idleBrush)
+            .pointerInput(pitch) {
+                awaitEachGesture {
+                    val down = awaitFirstDown()
+                    pressed = true
+                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    latestKeyDown(pitch)
+                    try {
+                        val up = waitForUpOrCancellation()
+                        if (up != null && abs(up.position.y - down.position.y) <= viewConfiguration.touchSlop) {
+                            up.consume()
+                            latestKeyReleased(pitch)
+                        }
+                    } finally {
+                        pressed = false
+                    }
+                }
+            }
+            .clearAndSetSemantics {
+                contentDescription = description
+                role = Role.Button
+                // Activation TalkBack : l'appui et le relâchement en une seule action.
+                onClick {
+                    latestKeyDown(pitch)
+                    latestKeyReleased(pitch)
+                    true
+                }
+            },
+        contentAlignment = Alignment.BottomCenter,
+    ) {
+        label()
     }
 }
 
@@ -2026,7 +2261,7 @@ private fun KeyAndTransposeDialog(
                     OutlinedButton(
                         onClick = { onUpdateState(state.transposeToKey(step, alter, selectedDirection)) },
                         modifier = Modifier.fillMaxWidth(),
-                        border = BorderStroke(1.dp, if (isCurrent) AccentSage else Color(0xFFD5D1C7)),
+                        border = BorderStroke(1.dp, if (isCurrent) AccentSage else ControlBorder),
                     ) {
                         Text(label, color = if (isCurrent) AccentSage else InkColor)
                     }
@@ -2081,7 +2316,7 @@ private fun InstrumentDialog(
                     OutlinedButton(
                         onClick = { onSelect(inst) },
                         modifier = Modifier.fillMaxWidth(),
-                        border = BorderStroke(1.dp, if (selected) AccentSage else Color(0xFFD5D1C7)),
+                        border = BorderStroke(1.dp, if (selected) AccentSage else ControlBorder),
                     ) {
                         Text(
                             text = inst?.let { instrumentLabel(it) } ?: "Concert (Ut, sons réels)",
@@ -2128,10 +2363,11 @@ private fun OnboardingScreen(
                     colors = listOf(
                         AccentSage.copy(alpha = 0.12f),
                         PaperBg,
-                        Color(0xFFF3EFE6),
+                        PaperShade,
                     ),
                 )
             )
+            .windowInsetsPadding(ScreenInsets)
             .padding(24.dp),
         contentAlignment = Alignment.Center,
     ) {
@@ -2142,7 +2378,7 @@ private fun OnboardingScreen(
             shape = RoundedCornerShape(18.dp),
             color = CardBg,
             shadowElevation = 3.dp,
-            border = BorderStroke(1.dp, Color(0xFFE0DDD5)),
+            border = BorderStroke(1.dp, CardBorder),
         ) {
             Column(
                 modifier = Modifier.padding(24.dp),
@@ -2198,7 +2434,7 @@ private fun OnboardingScreen(
                             OutlinedButton(
                                 onClick = { chosenInstrumentId = inst?.id },
                                 modifier = Modifier.fillMaxWidth(),
-                                border = BorderStroke(1.dp, if (selected) AccentSage else Color(0xFFD5D1C7)),
+                                border = BorderStroke(1.dp, if (selected) AccentSage else ControlBorder),
                             ) {
                                 Text(
                                     text = inst?.let { instrumentLabel(it) } ?: "Concert (Ut, sons réels)",
@@ -2468,12 +2704,14 @@ private fun ExportTabContent(
             modifier = Modifier.fillMaxWidth(),
             contentAlignment = Alignment.Center,
         ) {
+            // Sur fond sombre, la marge blanche doit porter à elle seule la zone de silence du code.
+            val quietZone = if (LocalFredonnePalette.current == DarkPalette) 20.dp else 8.dp
             Canvas(
                 modifier = Modifier
-                    .size(144.dp)
-                    .background(Color.White, RoundedCornerShape(8.dp))
-                    .border(1.dp, Color(0xFFD8D5CC), RoundedCornerShape(8.dp))
-                    .padding(8.dp),
+                    .size(128.dp + quietZone * 2)
+                    .background(QrPaper, RoundedCornerShape(8.dp))
+                    .border(1.dp, QrBorder, RoundedCornerShape(8.dp))
+                    .padding(quietZone),
             ) {
                 val cellW = size.width / qrMatrix.size
                 val cellH = size.height / qrMatrix.size
@@ -2481,7 +2719,7 @@ private fun ExportTabContent(
                     for (x in 0 until qrMatrix.size) {
                         if (qrMatrix[x, y]) {
                             drawRect(
-                                color = InkColor,
+                                color = QrInk,
                                 topLeft = Offset(x * cellW, y * cellH),
                                 size = Size(cellW + 0.5f, cellH + 0.5f),
                             )
@@ -2717,7 +2955,7 @@ private fun RehearsalDialog(
                             val color = when {
                                 active && b == 0 -> AccentSage
                                 active -> CursorTeal
-                                else -> Color(0xFFE0DDD5)
+                                else -> CardBorder
                             }
                             Box(
                                 modifier = Modifier
@@ -3213,7 +3451,7 @@ private fun SettingsDialog(
                         }
                     }
                 }
-                HorizontalDivider(color = Color(0xFFECE9E2))
+                HorizontalDivider(color = DividerColor)
                 Text("Diapason (La)", fontWeight = FontWeight.SemiBold, fontSize = 15.sp, color = InkColor)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     listOf(440.0, 442.0).forEach { hz ->

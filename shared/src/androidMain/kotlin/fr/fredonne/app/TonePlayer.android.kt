@@ -7,6 +7,7 @@ import android.os.Handler
 import android.os.Looper
 import fr.fredonne.core.music.Melody
 import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicLong
 
@@ -21,11 +22,17 @@ actual class TonePlayer {
     @Volatile
     private var activeMelodyTrack: AudioTrack? = null
 
+    // Empêche stop() d'agir sur la piste de la mélodie pendant sa libération.
+    private val melodyTrackLock = Any()
+
+    // Note isolée en cours : créée, remplacée et libérée uniquement sur singleNoteExecutor.
+    private var activeNoteTrack: AudioTrack? = null
+
     private val melodyExecutor = Executors.newSingleThreadExecutor { runnable ->
         Thread(runnable, "fredonne-melody").apply { isDaemon = true }
     }
 
-    private val singleNoteExecutor = Executors.newSingleThreadExecutor { runnable ->
+    private val singleNoteExecutor = Executors.newSingleThreadScheduledExecutor { runnable ->
         Thread(runnable, "fredonne-note").apply { isDaemon = true }
     }
 
@@ -34,13 +41,17 @@ actual class TonePlayer {
     actual fun stop() {
         melodyGeneration.incrementAndGet()
         playing.set(false)
-        runCatching {
-            activeMelodyTrack?.let { track ->
-                track.pause()
-                track.flush()
-                track.stop()
+        synchronized(melodyTrackLock) {
+            runCatching {
+                activeMelodyTrack?.let { track ->
+                    track.pause()
+                    track.flush()
+                    track.stop()
+                }
             }
         }
+        singleNoteGeneration.incrementAndGet()
+        singleNoteExecutor.execute { releaseNoteTrack() }
     }
 
     actual fun playSingleNote(
@@ -184,8 +195,10 @@ actual class TonePlayer {
             } catch (_: Throwable) {
                 // Ignorer proprement sur périphérique audio indisponible ou interruption
             } finally {
-                activeMelodyTrack = null
-                runCatching { track?.release() }
+                synchronized(melodyTrackLock) {
+                    activeMelodyTrack = null
+                    runCatching { track?.release() }
+                }
                 if (melodyGeneration.get() == myGen) {
                     playing.set(false)
                     mainHandler.post {
@@ -198,7 +211,12 @@ actual class TonePlayer {
         }
     }
 
+    /**
+     * Coupe la note précédente et lance la suivante sans attendre sa fin : la piste est libérée
+     * par une tâche différée, ou plus tôt par la note suivante ou stop().
+     */
     private fun playPcm(samples: ShortArray) {
+        releaseNoteTrack()
         if (samples.isEmpty()) return
         var track: AudioTrack? = null
         try {
@@ -228,13 +246,30 @@ actual class TonePlayer {
 
             track.write(samples, 0, samples.size)
             track.play()
+            activeNoteTrack = track
+            val started: AudioTrack = track
             val totalMs = (samples.size * 1000L) / sampleRate
-            Thread.sleep(totalMs)
-            track.stop()
+            singleNoteExecutor.schedule(
+                Runnable { if (activeNoteTrack === started) releaseNoteTrack() },
+                totalMs + NOTE_RELEASE_MARGIN_MS,
+                TimeUnit.MILLISECONDS,
+            )
         } catch (_: Throwable) {
             // Ignorer proprement sur périphérique audio indisponible
-        } finally {
+            if (activeNoteTrack === track) activeNoteTrack = null
             runCatching { track?.release() }
         }
+    }
+
+    private fun releaseNoteTrack() {
+        val track = activeNoteTrack ?: return
+        activeNoteTrack = null
+        runCatching { track.stop() }
+        runCatching { track.release() }
+    }
+
+    private companion object {
+        /** Laisse le tampon matériel finir la queue de réverbération avant de libérer la piste. */
+        const val NOTE_RELEASE_MARGIN_MS = 100L
     }
 }

@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Fond de démarrage identique au fond sombre de l'interface Compose. -->
+    <color name="window_background">#151412</color>
+
+    <style name="Theme.Fredonne" parent="android:Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@color/window_background</item>
+    </style>
+</resources>
