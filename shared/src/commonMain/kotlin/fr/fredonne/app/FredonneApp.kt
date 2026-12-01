@@ -81,22 +81,27 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.font.FontFamily
@@ -104,6 +109,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import fr.fredonne.core.music.AudioMelodyTranscriber
@@ -178,6 +184,12 @@ private const val AUTOSAVE_DELAY_MS = 700L
 private const val MIC_TOOL_TUNER = "tuner"
 private const val MIC_TOOL_HUM = "hum"
 
+/** Sous cette hauteur, la saisie des paroles clavier ouvert passe en disposition compacte. */
+private val COMPACT_LYRICS_MAX_HEIGHT = 520.dp
+
+/** Sous cette hauteur, la barre de titre est masquée elle aussi. */
+private val COMPACT_LYRICS_HIDE_TITLE_HEIGHT = 360.dp
+
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
 @Composable
 fun FredonneApp(
@@ -188,14 +200,18 @@ fun FredonneApp(
     val sessionStoreHolder = rememberSessionStore()
     val libraryStoreHolder = rememberScoreLibraryStore()
     var onboarded by remember { mutableStateOf(initialOnboarded ?: prefs.onboarded) }
-    var finishOnboardingAfterMic by remember { mutableStateOf(false) }
-    var pendingOnboardingInstrument by remember { mutableStateOf<Instrument?>(null) }
-    var pendingOnboardingSample by remember { mutableStateOf(false) }
+    // Conservés à la rotation : la demande d'autorisation micro peut survivre à l'activité.
+    var finishOnboardingAfterMic by rememberSaveable { mutableStateOf(false) }
+    var pendingOnboardingInstrumentId by rememberSaveable { mutableStateOf<String?>(null) }
+    var pendingOnboardingSample by rememberSaveable { mutableStateOf(false) }
     val sessionRepository = remember { SessionRepository(sessionStoreHolder) }
     val libraryRepository = remember { ScoreLibraryRepository(libraryStoreHolder) }
     var currentScoreId by rememberSaveable { mutableStateOf<String?>(null) }
     var showLibraryScreen by rememberSaveable { mutableStateOf(false) }
-    var libraryEntries by remember { mutableStateOf(emptyList<SavedScoreEntry>()) }
+    // Relue d'emblée si la bibliothèque était ouverte avant une rotation.
+    var libraryEntries by remember {
+        mutableStateOf(if (showLibraryScreen) libraryRepository.list() else emptyList())
+    }
     var state by remember {
         mutableStateOf(
             initialEditorState
@@ -247,7 +263,7 @@ fun FredonneApp(
         }
         if (finishOnboardingAfterMic) {
             finishOnboardingAfterMic = false
-            completeOnboarding(pendingOnboardingInstrument, pendingOnboardingSample)
+            completeOnboarding(pendingOnboardingInstrumentId?.let(Instruments::byId), pendingOnboardingSample)
         }
     }
 
@@ -256,7 +272,7 @@ fun FredonneApp(
             initialInstrument = state.instrument,
             micGranted = micPermission.granted,
             onRequestMicAndFinish = { instrument, withSample ->
-                pendingOnboardingInstrument = instrument
+                pendingOnboardingInstrumentId = instrument?.id
                 pendingOnboardingSample = withSample
                 finishOnboardingAfterMic = true
                 micPermission.request()
@@ -322,10 +338,24 @@ fun FredonneApp(
         onDispose { player.stop() }
     }
 
+    // La bibliothèque est déclarée après le pupitre : elle est prioritaire si les deux sont actifs.
+    SystemBackHandler(enabled = readingMode) { readingMode = false }
+    SystemBackHandler(enabled = showLibraryScreen) { showLibraryScreen = false }
+
+    // Clavier système ouvert pendant la saisie des paroles : on libère de la hauteur pour la portée.
+    var windowSize by remember { mutableStateOf(IntSize.Zero) }
+    var lyricsFieldFocused by remember { mutableStateOf(false) }
+    val windowWidth = with(LocalDensity.current) { windowSize.width.toDp() }
+    val windowHeight = with(LocalDensity.current) { windowSize.height.toDp() }
+    val compactLyrics = lyricsInputMode && !readingMode && lyricsFieldFocused &&
+        windowSize.height > 0 && windowHeight < COMPACT_LYRICS_MAX_HEIGHT
+    val hideTitle = compactLyrics && windowHeight < COMPACT_LYRICS_HIDE_TITLE_HEIGHT
+
     Scaffold(
+        modifier = Modifier.onSizeChanged { windowSize = it },
         containerColor = PaperBg,
         topBar = {
-            TopAppBar(
+            if (!hideTitle) TopAppBar(
                 colors = TopAppBarDefaults.topAppBarColors(
                     containerColor = PaperBg,
                     titleContentColor = InkColor,
@@ -461,9 +491,11 @@ fun FredonneApp(
                 )
                 .padding(padding)
                 .padding(horizontal = 12.dp, vertical = 4.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(if (compactLyrics) 6.dp else 8.dp),
         ) {
-            if (!readingMode) {
+            if (compactLyrics) {
+                // Barre de réglages masquée au profit de la portée.
+            } else if (!readingMode) {
             // Barre de réglages : Tonalité / Transposition, Instrument, Exemple / Vider
             Row(
                 modifier = Modifier
@@ -577,73 +609,77 @@ fun FredonneApp(
                             .fillMaxWidth()
                             .weight(1f),
                     )
-                    HorizontalDivider(color = Color(0xFFECE9E2))
-                    VerifierBar(issues = state.issues, tempoBpm = state.tempoBpm)
+                    if (!compactLyrics) {
+                        HorizontalDivider(color = Color(0xFFECE9E2))
+                        VerifierBar(issues = state.issues, tempoBpm = state.tempoBpm)
+                    }
                 }
             }
 
             if (!readingMode) {
-            // Barre de tempo compacte + déplacement du curseur
-            Row(
-                modifier = Modifier
-                    .widthIn(max = 760.dp)
-                    .fillMaxWidth()
-                    .align(Alignment.CenterHorizontally),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
-                Text("Tempo ${state.tempoBpm}", fontSize = 12.sp, color = MutedInk, modifier = Modifier.width(72.dp))
-                Slider(
-                    value = state.tempoBpm.toFloat(),
-                    onValueChange = { state = state.setTempo(it.roundToInt()) },
-                    valueRange = 50f..160f,
-                    modifier = Modifier.weight(1f),
-                )
-                IconButton(
-                    onClick = { state = state.moveCursorLeft() },
-                    modifier = Modifier.size(34.dp),
+            if (!compactLyrics) {
+                // Barre de tempo compacte + déplacement du curseur
+                Row(
+                    modifier = Modifier
+                        .widthIn(max = 760.dp)
+                        .fillMaxWidth()
+                        .align(Alignment.CenterHorizontally),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
-                    Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, contentDescription = "Curseur gauche")
-                }
-                IconButton(
-                    onClick = { state = state.moveCursorRight() },
-                    modifier = Modifier.size(34.dp),
-                ) {
-                    Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = "Curseur droit")
-                }
-                val backspaceInteraction = remember { MutableInteractionSource() }
-                val isBackspacePressed by backspaceInteraction.collectIsPressedAsState()
-                val latestDelete by rememberUpdatedState { state = state.deleteAtCursor() }
-                // Appui simple : une note (action TalkBack nommée) ; appui maintenu : effacement en continu.
-                LaunchedEffect(isBackspacePressed) {
-                    if (isBackspacePressed) {
-                        delay(360L)
-                        while (isBackspacePressed) {
-                            latestDelete()
-                            delay(90L)
+                    Text("Tempo ${state.tempoBpm}", fontSize = 12.sp, color = MutedInk, modifier = Modifier.width(72.dp))
+                    Slider(
+                        value = state.tempoBpm.toFloat(),
+                        onValueChange = { state = state.setTempo(it.roundToInt()) },
+                        valueRange = 50f..160f,
+                        modifier = Modifier.weight(1f),
+                    )
+                    IconButton(
+                        onClick = { state = state.moveCursorLeft() },
+                        modifier = Modifier.size(34.dp),
+                    ) {
+                        Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, contentDescription = "Curseur gauche")
+                    }
+                    IconButton(
+                        onClick = { state = state.moveCursorRight() },
+                        modifier = Modifier.size(34.dp),
+                    ) {
+                        Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = "Curseur droit")
+                    }
+                    val backspaceInteraction = remember { MutableInteractionSource() }
+                    val isBackspacePressed by backspaceInteraction.collectIsPressedAsState()
+                    val latestDelete by rememberUpdatedState { state = state.deleteAtCursor() }
+                    // Appui simple : une note (action TalkBack nommée) ; appui maintenu : effacement en continu.
+                    LaunchedEffect(isBackspacePressed) {
+                        if (isBackspacePressed) {
+                            delay(360L)
+                            while (isBackspacePressed) {
+                                latestDelete()
+                                delay(90L)
+                            }
                         }
                     }
-                }
-                Box(
-                    modifier = Modifier
-                        .size(48.dp)
-                        .clip(CircleShape)
-                        .combinedClickable(
-                            interactionSource = backspaceInteraction,
-                            indication = null,
-                            role = Role.Button,
-                            onClickLabel = "Supprimer la note avant le curseur",
-                            onLongClickLabel = "Effacer en continu",
-                            // Au toucher, la boucle ci-dessus gère l'appui long ; l'action d'accessibilité supprime une note.
-                            onLongClick = { if (!isBackspacePressed) latestDelete() },
-                            onClick = { latestDelete() },
-                        ),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Icon(
-                        Icons.AutoMirrored.Filled.Backspace,
-                        contentDescription = "Supprimer la note. Maintenir l'appui pour effacer en continu.",
-                    )
+                    Box(
+                        modifier = Modifier
+                            .size(48.dp)
+                            .clip(CircleShape)
+                            .combinedClickable(
+                                interactionSource = backspaceInteraction,
+                                indication = null,
+                                role = Role.Button,
+                                onClickLabel = "Supprimer la note avant le curseur",
+                                onLongClickLabel = "Effacer en continu",
+                                // Au toucher, la boucle ci-dessus gère l'appui long ; l'action d'accessibilité supprime une note.
+                                onLongClick = { if (!isBackspacePressed) latestDelete() },
+                                onClick = { latestDelete() },
+                            ),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            Icons.AutoMirrored.Filled.Backspace,
+                            contentDescription = "Supprimer la note. Maintenir l'appui pour effacer en continu.",
+                        )
+                    }
                 }
             }
 
@@ -699,6 +735,9 @@ fun FredonneApp(
                         onPrevNote = { state = state.moveToPreviousNote() },
                         onNextNote = { state = state.moveToNextNote() },
                         onSwitchToNotes = { lyricsInputMode = false },
+                        onFieldFocusChange = { lyricsFieldFocused = it },
+                        compact = compactLyrics,
+                        singleRow = compactLyrics && windowWidth >= 600.dp,
                     )
                 }
             }
@@ -1155,16 +1194,92 @@ private fun StaffCanvas(
     val verticalScrollState = rememberScrollState()
     val density = LocalDensity.current
 
+    // Interligne : toutes les cotes de la portée en dérivent.
+    val lineSpacingDp = if (isLargeScreen()) 14.dp else 10.dp
+    val lineSpacing = with(density) { lineSpacingDp.toPx() }
+    val staffScale = lineSpacingDp / 10.dp
+    val clef = Clef.resolveFor(melody, state.instrument)
+    val keyFifths = melody.key.fifths
+    val accLabel = when {
+        keyFifths > 0 -> "${keyFifths}#"
+        keyFifths < 0 -> "${-keyFifths}b"
+        else -> ""
+    }
+
+    // Les signes musicaux suivent la portée ; les textes suivent aussi la taille de police du système.
+    fun glyphStyle(em: Float, color: Color, family: FontFamily = FontFamily.Default) = TextStyle(
+        color = color,
+        fontSize = with(density) { (lineSpacing * em).toSp() },
+        fontFamily = family,
+        fontWeight = FontWeight.Bold,
+    )
+    fun labelStyle(em: Float, color: Color, weight: FontWeight = FontWeight.Medium) = TextStyle(
+        color = color,
+        fontSize = (lineSpacingDp.value * em).sp,
+        fontWeight = weight,
+    )
+    fun measureText(text: String, style: TextStyle) =
+        textMeasurer.measure(text = text, style = style, softWrap = false, maxLines = 1)
+
+    // En-tête de ligne : clé (armure au-dessus), puis chiffrage dans sa propre colonne.
+    val clefLayout = measureText(
+        clef.displaySymbol,
+        glyphStyle(
+            em = when (clef) {
+                Clef.TREBLE -> 3.4f
+                Clef.TREBLE_8VB -> 2.6f
+                Clef.BASS -> 2.6f
+                else -> 2.4f
+            },
+            color = AccentSage,
+            family = FontFamily.Serif,
+        ),
+    )
+    val clefBaseline = lineSpacing * when (clef) {
+        Clef.TREBLE -> 3.8f
+        Clef.TREBLE_8VB -> 3.5f
+        Clef.BASS -> 2.5f
+        Clef.ALTO -> 2.9f
+        Clef.TENOR -> 1.9f
+    }
+    val keyLayout = if (accLabel.isEmpty()) null else measureText(accLabel, labelStyle(1.2f, MutedInk))
+    val beatsLayout = measureText("${melody.time.beats}", glyphStyle(2.6f, InkColor))
+    val unitLayout = measureText("${melody.time.unit}", glyphStyle(2.6f, InkColor))
+    val timeWidth = maxOf(beatsLayout.size.width, unitLayout.size.width).toFloat()
+    val staffStartX = lineSpacing * 0.8f
+    val clefX = staffStartX + lineSpacing * 0.35f
+    val timeX = clefX + maxOf(clefLayout.size.width, keyLayout?.size?.width ?: 0) + lineSpacing * 0.4f
+    val clefAreaPx = timeX + timeWidth + lineSpacing * 0.5f
+
+    // Hauteur d'une ligne : place réservée aux notes réellement présentes, puis aux paroles sous la portée.
+    val lyricStyle = labelStyle(1.2f, InkColor)
+    val pedalStyle = labelStyle(1.1f, WarnAmber, FontWeight.Bold)
+    val notePositions = melody.measures.flatMap { it.events }
+        .filterIsInstance<Note>()
+        .map { it.pitch.diatonic - clef.bottomLinePitch.diatonic }
+    val highestPosition = notePositions.maxOrNull() ?: 0
+    val lowestPosition = notePositions.minOrNull() ?: 0
+    // Distances mesurées depuis la ligne supérieure (au-dessus) et la ligne inférieure (en dessous).
+    val spaceAbove = lineSpacing * maxOf(3f, (highestPosition - 8) * 0.5f + 1.4f)
+    val lyricOffset = lineSpacing * maxOf(1.45f, -lowestPosition * 0.5f + 0.8f)
+    val pedalOffset = lyricOffset + measureText("Ag", lyricStyle).size.height
+    val textBottomOffset = if (issues.any { it is PedalChangeRequired }) {
+        pedalOffset + measureText("Ag", pedalStyle).size.height
+    } else {
+        pedalOffset
+    }
+    val warningOffset = textBottomOffset + lineSpacing * 0.35f
+    val spaceBelow = maxOf(lineSpacing * 3f, warningOffset + lineSpacing * 0.5f)
+    val systemHeightPx = spaceAbove + lineSpacing * 4f + spaceBelow
+
     BoxWithConstraints(modifier = modifier.fillMaxSize()) {
         val viewportWidthPx = with(density) { maxWidth.toPx() }.coerceAtLeast(320f)
-        val viewportHeightPx = with(density) { maxHeight.toPx() }.coerceAtLeast(150f)
+        val viewportHeightPx = with(density) { maxHeight.toPx() }.coerceAtLeast(1f)
 
-        val clefAreaPx = with(density) { 82.dp.toPx() }
-        val eventStepPx = with(density) { 42.dp.toPx() }
-        val measurePadPx = with(density) { 20.dp.toPx() }
-        val minMeasureWidthPx = with(density) { 112.dp.toPx() }
+        val eventStepPx = with(density) { 42.dp.toPx() } * staffScale
+        val measurePadPx = with(density) { 20.dp.toPx() } * staffScale
+        val minMeasureWidthPx = with(density) { 112.dp.toPx() } * staffScale
         val rightMarginPx = with(density) { 16.dp.toPx() }
-        val baseSystemHeightPx = with(density) { 142.dp.toPx() }
 
         // Découpage automatique en lignes de portée (systèmes) dès qu'une mesure dépasse la largeur de l'écran
         val systemLayouts = remember(
@@ -1212,7 +1327,8 @@ private fun StaffCanvas(
                 val rawSum = rowSpecs.sumOf { it.naturalWidth.toDouble() }.toFloat().coerceAtLeast(1f)
                 // Si la ligne comporte plusieurs mesures ou remplit plus de 75 % de la largeur, on l'étire jusqu'à la marge droite
                 val stretch = if (rowSpecs.size > 1 || rawSum > usableLineWidth * 0.75f) {
-                    (usableLineWidth / rawSum).coerceIn(0.85f, 1.35f)
+                    // Sur grand écran, une mesure trop large peut se resserrer jusqu'aux espacements du téléphone.
+                    (usableLineWidth / rawSum).coerceIn(0.85f / staffScale, 1.35f)
                 } else {
                     1.0f
                 }
@@ -1237,31 +1353,46 @@ private fun StaffCanvas(
             }
         }
 
-        val systemHeightPx = if (systemLayouts.size <= 1) {
-            maxOf(baseSystemHeightPx, viewportHeightPx)
-        } else {
-            baseSystemHeightPx
-        }
+        // Une mélodie courte est centrée (un peu au-dessus du milieu) plutôt que collée en haut.
+        val systemsHeightPx = systemLayouts.size * systemHeightPx
+        val bottomPadPx = lineSpacing * 0.6f
+        val contentTopPx = ((viewportHeightPx - systemsHeightPx - bottomPadPx) * 0.4f).coerceAtLeast(0f)
         val totalCanvasHeightDp = with(density) {
-            (systemLayouts.size * systemHeightPx + 12f).toDp()
+            (contentTopPx + systemsHeightPx + bottomPadPx).toDp()
         }
 
-        // Autoscroll vertical vers la ligne de portée active lors de la saisie ou de la lecture
+        // Autoscroll vertical vers la ligne de portée active lors de la saisie, de la lecture
+        // ou quand la hauteur visible change (clavier système).
         val activeMeasureIndex = playingPosition?.first ?: state.cursorMeasure
         val activeEventIndex = playingPosition?.second ?: state.cursorEventIndex
-        LaunchedEffect(activeMeasureIndex, activeEventIndex, systemLayouts.size) {
+        LaunchedEffect(
+            activeMeasureIndex,
+            activeEventIndex,
+            systemLayouts.size,
+            systemHeightPx,
+            viewportHeightPx,
+        ) {
             val activeSystemIdx = systemLayouts.indexOfFirst { sys ->
                 sys.measures.any { it.index == activeMeasureIndex }
             }
-            if (activeSystemIdx >= 0 && systemLayouts.size > 1) {
-                val sysTop = (activeSystemIdx * systemHeightPx).roundToInt()
-                val sysBottom = ((activeSystemIdx + 1) * systemHeightPx).roundToInt()
+            if (activeSystemIdx >= 0) {
+                // Attend la mise en page : la course de défilement dépend de la nouvelle hauteur.
+                withFrameNanos { }
+                val sysTop = contentTopPx + activeSystemIdx * systemHeightPx
+                var top = sysTop
+                var bottom = sysTop + systemHeightPx
+                if (systemHeightPx > viewportHeightPx) {
+                    // Ligne plus haute que la zone visible : portée et paroles en priorité.
+                    top = sysTop + spaceAbove - lineSpacing
+                    bottom = sysTop + spaceAbove + lineSpacing * 4f + textBottomOffset
+                    if (bottom - top > viewportHeightPx) top = bottom - viewportHeightPx
+                }
                 val viewTop = verticalScrollState.value
                 val viewBottom = viewTop + viewportHeightPx.roundToInt()
-                if (sysBottom > viewBottom) {
-                    verticalScrollState.animateScrollTo((sysBottom - viewportHeightPx.roundToInt()).coerceAtLeast(0))
-                } else if (sysTop < viewTop) {
-                    verticalScrollState.animateScrollTo(sysTop)
+                if (bottom.roundToInt() > viewBottom) {
+                    verticalScrollState.animateScrollTo((bottom - viewportHeightPx).roundToInt().coerceAtLeast(0))
+                } else if (top.roundToInt() < viewTop) {
+                    verticalScrollState.animateScrollTo(top.roundToInt().coerceAtLeast(0))
                 }
             }
         }
@@ -1275,9 +1406,10 @@ private fun StaffCanvas(
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(totalCanvasHeightDp)
-                    .pointerInput(systemLayouts, melody, systemHeightPx) {
+                    .pointerInput(systemLayouts, melody, systemHeightPx, contentTopPx) {
                         detectTapGestures { offset ->
-                            val sysIdx = (offset.y / systemHeightPx).toInt().coerceIn(0, (systemLayouts.size - 1).coerceAtLeast(0))
+                            val sysIdx = ((offset.y - contentTopPx) / systemHeightPx).toInt()
+                                .coerceIn(0, (systemLayouts.size - 1).coerceAtLeast(0))
                             val system = systemLayouts.getOrNull(sysIdx)
                             val clickedMeasure = system?.measures?.firstOrNull { offset.x in it.startX..it.endX }
                                 ?: system?.measures?.lastOrNull()
@@ -1295,16 +1427,15 @@ private fun StaffCanvas(
                         }
                     },
             ) {
-                val lineSpacing = (systemHeightPx * 0.095f).coerceIn(12f, 20f)
                 val stepHalf = lineSpacing / 2f
-                val clef = Clef.resolveFor(melody, state.instrument)
+                val thinStroke = lineSpacing * 0.1f
                 val bottomLineDiatonic = clef.bottomLinePitch.diatonic
 
                 systemLayouts.forEach { system ->
-                    val sysTopOffset = system.systemIndex * systemHeightPx
-                    val staffTop = sysTopOffset + systemHeightPx * 0.28f
+                    val sysTopOffset = contentTopPx + system.systemIndex * systemHeightPx
+                    val staffTop = sysTopOffset + spaceAbove
                     val bottomLineY = staffTop + 4 * lineSpacing
-                    val systemEndX = system.measures.lastOrNull()?.endX ?: (size.width - 16f)
+                    val systemEndX = system.measures.lastOrNull()?.endX ?: (size.width - staffStartX)
 
                     fun yForPitch(pitch: Pitch): Float {
                         val delta = pitch.diatonic - bottomLineDiatonic
@@ -1316,65 +1447,29 @@ private fun StaffCanvas(
                         val y = staffTop + line * lineSpacing
                         drawLine(
                             color = InkColor.copy(alpha = 0.78f),
-                            start = Offset(16f, y),
+                            start = Offset(staffStartX, y),
                             end = Offset(systemEndX, y),
-                            strokeWidth = 2f,
+                            strokeWidth = thinStroke,
                         )
                     }
 
                     // Barre de début de système
                     drawLine(
                         color = AccentSage.copy(alpha = 0.85f),
-                        start = Offset(16f, staffTop),
-                        end = Offset(16f, bottomLineY),
-                        strokeWidth = 2.6f,
+                        start = Offset(staffStartX, staffTop),
+                        end = Offset(staffStartX, bottomLineY),
+                        strokeWidth = lineSpacing * 0.13f,
                     )
 
                     // Clé (Sol, Sol 8vb, Fa, Ut 3 ou Ut 4) + armure + chiffrage
-                    drawText(
-                        textMeasurer = textMeasurer,
-                        text = clef.displaySymbol,
-                        topLeft = Offset(
-                            20f,
-                            staffTop + lineSpacing * when (clef) {
-                                Clef.BASS -> 0.15f
-                                Clef.ALTO, Clef.TENOR -> 0.35f
-                                else -> 0.55f
-                            },
-                        ),
-                        style = TextStyle(
-                            color = AccentSage,
-                            fontSize = if (clef == Clef.TREBLE) 25.sp else 18.sp,
-                            fontFamily = FontFamily.Serif,
-                            fontWeight = FontWeight.Bold,
-                        ),
-                    )
-                    val keyFifths = melody.key.fifths
-                    val accLabel = when {
-                        keyFifths > 0 -> "${keyFifths}#"
-                        keyFifths < 0 -> "${-keyFifths}b"
-                        else -> ""
-                    }
-                    if (accLabel.isNotEmpty()) {
-                        drawText(
-                            textMeasurer = textMeasurer,
-                            text = accLabel,
-                            topLeft = Offset(44f, staffTop - lineSpacing * 0.7f),
-                            style = TextStyle(color = MutedInk, fontSize = 11.sp, fontWeight = FontWeight.Medium),
-                        )
+                    drawTextOnBaseline(clefLayout, clefX, staffTop + clefBaseline)
+                    if (keyLayout != null) {
+                        drawTextOnBaseline(keyLayout, clefX, staffTop - lineSpacing * 0.35f)
                     }
                     if (system.systemIndex == 0) {
-                        drawText(
-                            textMeasurer = textMeasurer,
-                            text = "${melody.time.beats}\n${melody.time.unit}",
-                            topLeft = Offset(58f, staffTop + lineSpacing * 0.25f),
-                            style = TextStyle(
-                                color = InkColor,
-                                fontSize = 13.sp,
-                                fontWeight = FontWeight.Bold,
-                                lineHeight = 13.sp,
-                            ),
-                        )
+                        val timeCenterX = timeX + timeWidth / 2f
+                        drawTextOnBaseline(beatsLayout, timeCenterX - beatsLayout.size.width / 2f, staffTop + lineSpacing * 1.95f)
+                        drawTextOnBaseline(unitLayout, timeCenterX - unitLayout.size.width / 2f, staffTop + lineSpacing * 3.95f)
                     }
 
                     // Mesures, barres, notes, silences et curseur
@@ -1386,9 +1481,9 @@ private fun StaffCanvas(
                         if (hasLengthIssue && measure.events.isNotEmpty()) {
                             drawLine(
                                 color = WarnAmber.copy(alpha = 0.75f),
-                                start = Offset(layout.startX + 4f, bottomLineY + lineSpacing * 2.1f),
-                                end = Offset(layout.endX - 4f, bottomLineY + lineSpacing * 2.1f),
-                                strokeWidth = 3.5f,
+                                start = Offset(layout.startX + lineSpacing * 0.2f, bottomLineY + warningOffset),
+                                end = Offset(layout.endX - lineSpacing * 0.2f, bottomLineY + warningOffset),
+                                strokeWidth = lineSpacing * 0.18f,
                             )
                         }
 
@@ -1397,15 +1492,14 @@ private fun StaffCanvas(
                             color = InkColor.copy(alpha = 0.7f),
                             start = Offset(layout.endX, staffTop),
                             end = Offset(layout.endX, bottomLineY),
-                            strokeWidth = if (layout.index == melody.measures.lastIndex) 3.5f else 2f,
+                            strokeWidth = if (layout.index == melody.measures.lastIndex) lineSpacing * 0.18f else thinStroke,
                         )
 
                         // Numéro de mesure
-                        drawText(
-                            textMeasurer = textMeasurer,
-                            text = "${layout.index + 1}",
-                            topLeft = Offset(layout.startX + 6f, staffTop - lineSpacing * 1.35f),
-                            style = TextStyle(color = MutedInk, fontSize = 10.sp),
+                        drawTextOnBaseline(
+                            measureText("${layout.index + 1}", labelStyle(1f, MutedInk, FontWeight.Normal)),
+                            layout.startX + lineSpacing * 0.3f,
+                            staffTop - lineSpacing * 0.35f,
                         )
 
                         measure.events.forEachIndexed { eIdx, event ->
@@ -1428,45 +1522,57 @@ private fun StaffCanvas(
                                         else -> InkColor
                                     }
                                     val d = event.pitch.diatonic
+                                    val rx = lineSpacing * 0.62f
+                                    val ry = lineSpacing * 0.44f
+                                    // Les lignes supplémentaires dépassent de part et d'autre de la tête.
+                                    val ledgerHalfW = rx * 1.55f
                                     val lowLineD = bottomLineDiatonic
                                     val highLineD = bottomLineDiatonic + 8
                                     if (d <= lowLineD - 2) {
                                         var ld = lowLineD - 2
                                         while (ld >= d) {
                                             val ly = bottomLineY - (ld - bottomLineDiatonic) * stepHalf
-                                            drawLine(InkColor, Offset(cx - 12f, ly), Offset(cx + 12f, ly), strokeWidth = 2f)
+                                            drawLine(
+                                                color = InkColor,
+                                                start = Offset(cx - ledgerHalfW, ly),
+                                                end = Offset(cx + ledgerHalfW, ly),
+                                                strokeWidth = thinStroke,
+                                            )
                                             ld -= 2
                                         }
                                     } else if (d >= highLineD + 2) {
                                         var ld = highLineD + 2
                                         while (ld <= d) {
                                             val ly = bottomLineY - (ld - bottomLineDiatonic) * stepHalf
-                                            drawLine(InkColor, Offset(cx - 12f, ly), Offset(cx + 12f, ly), strokeWidth = 2f)
+                                            drawLine(
+                                                color = InkColor,
+                                                start = Offset(cx - ledgerHalfW, ly),
+                                                end = Offset(cx + ledgerHalfW, ly),
+                                                strokeWidth = thinStroke,
+                                            )
                                             ld += 2
                                         }
                                     }
 
                                     if (event.pitch.alter != 0) {
                                         val symbol = if (event.pitch.alter > 0) "#" else "b"
-                                        drawText(
-                                            textMeasurer = textMeasurer,
-                                            text = symbol,
-                                            topLeft = Offset(cx - 20f, cy - 11f),
-                                            style = TextStyle(color = noteColor, fontSize = 12.sp, fontWeight = FontWeight.Bold),
+                                        val accidental = measureText(symbol, glyphStyle(1.7f, noteColor))
+                                        drawTextOnBaseline(
+                                            accidental,
+                                            cx - rx - lineSpacing * 0.15f - accidental.size.width,
+                                            cy + lineSpacing * if (event.pitch.alter > 0) 0.6f else 0.45f,
                                         )
                                     }
 
                                     val isWhole = event.written >= Durations.WHOLE
                                     val isHalf = event.written >= Durations.HALF && event.written < Durations.WHOLE
-                                    val rx = lineSpacing * 0.62f
-                                    val ry = lineSpacing * 0.44f
 
                                     if (isWhole || isHalf) {
                                         drawOval(
                                             color = noteColor,
                                             topLeft = Offset(cx - rx, cy - ry),
                                             size = Size(rx * 2, ry * 2),
-                                            style = Stroke(width = 2.8f),
+                                            style = Stroke(width = lineSpacing * 0.14f),
                                         )
                                     } else {
                                         drawOval(
@@ -1478,9 +1584,10 @@ private fun StaffCanvas(
 
                                     if (!isWhole) {
                                         val stemUp = d < bottomLineDiatonic + 4
-                                        val stemX = if (stemUp) cx + rx - 1.5f else cx - rx + 1.5f
+                                        val stemInset = lineSpacing * 0.07f
+                                        val stemX = if (stemUp) cx + rx - stemInset else cx - rx + stemInset
                                         val stemEndY = if (stemUp) cy - lineSpacing * 2.75f else cy + lineSpacing * 2.75f
-                                        drawLine(noteColor, Offset(stemX, cy), Offset(stemX, stemEndY), strokeWidth = 2.3f)
+                                        drawLine(noteColor, Offset(stemX, cy), Offset(stemX, stemEndY), strokeWidth = lineSpacing * 0.115f)
 
                                         val flags = when {
                                             event.written <= Durations.SIXTEENTH -> 2
@@ -1488,44 +1595,51 @@ private fun StaffCanvas(
                                             else -> 0
                                         }
                                         repeat(flags) { f ->
-                                            val fy = if (stemUp) stemEndY + f * 6.5f else stemEndY - f * 6.5f
+                                            val flagStep = f * lineSpacing * 0.45f
+                                            val fy = if (stemUp) stemEndY + flagStep else stemEndY - flagStep
+                                            val flagDir = if (stemUp) lineSpacing else -lineSpacing
                                             val path = Path().apply {
                                                 moveTo(stemX, fy)
-                                                quadraticTo(stemX + 11f, fy + if (stemUp) 7f else -7f, stemX + 7f, fy + if (stemUp) 15f else -15f)
+                                                quadraticTo(
+                                                    stemX + lineSpacing * 0.65f,
+                                                    fy + flagDir * 0.4f,
+                                                    stemX + lineSpacing * 0.4f,
+                                                    fy + flagDir * 0.9f,
+                                                )
                                             }
-                                            drawPath(path, color = noteColor, style = Stroke(width = 2.1f))
+                                            drawPath(path, color = noteColor, style = Stroke(width = lineSpacing * 0.11f))
                                         }
                                     }
 
                                     if (event.written.numerator == 3L && event.written.denominator >= 4L) {
-                                        drawCircle(noteColor, radius = 3.0f, center = Offset(cx + rx + 5.5f, cy - 2f))
+                                        drawCircle(
+                                            noteColor,
+                                            radius = lineSpacing * 0.16f,
+                                            center = Offset(cx + rx + lineSpacing * 0.35f, cy - lineSpacing * 0.12f),
+                                        )
                                     }
 
                                     if (pedalIssue != null) {
+                                        val pedal = measureText(pedalIssue.pedalLabel, pedalStyle)
                                         drawText(
-                                            textMeasurer = textMeasurer,
-                                            text = pedalIssue.pedalLabel,
-                                            topLeft = Offset(cx - 12f, bottomLineY + lineSpacing * 0.55f),
-                                            style = TextStyle(color = WarnAmber, fontSize = 10.sp, fontWeight = FontWeight.Bold),
+                                            textLayoutResult = pedal,
+                                            topLeft = Offset(cx - pedal.size.width / 2f, bottomLineY + pedalOffset),
                                         )
                                     }
 
                                     if (event.breathMark) {
                                         drawText(
-                                            textMeasurer = textMeasurer,
-                                            text = "'",
-                                            topLeft = Offset(cx + rx + 4f, staffTop - lineSpacing * 1.15f),
-                                            style = TextStyle(color = AccentSage, fontSize = 15.sp, fontWeight = FontWeight.Bold),
+                                            textLayoutResult = measureText("'", glyphStyle(2.1f, AccentSage)),
+                                            topLeft = Offset(cx + rx + lineSpacing * 0.2f, staffTop - lineSpacing * 1.4f),
                                         )
                                     }
 
                                     val lyricText = event.lyric?.trim().orEmpty()
                                     if (lyricText.isNotEmpty()) {
+                                        val lyric = measureText(lyricText, lyricStyle)
                                         drawText(
-                                            textMeasurer = textMeasurer,
-                                            text = lyricText,
-                                            topLeft = Offset(cx - (lyricText.length * 3.1f), bottomLineY + lineSpacing * 1.45f),
-                                            style = TextStyle(color = InkColor, fontSize = 10.sp, fontWeight = FontWeight.Medium),
+                                            textLayoutResult = lyric,
+                                            topLeft = Offset(cx - lyric.size.width / 2f, bottomLineY + lyricOffset),
                                         )
                                     }
                                 }
@@ -1533,14 +1647,13 @@ private fun StaffCanvas(
                                     val restColor = if (isPlayingNow) CursorTeal else MutedInk
                                     drawRect(
                                         color = restColor,
-                                        topLeft = Offset(cx - 6.5f, staffTop + lineSpacing * 1.5f),
-                                        size = Size(13f, 5.5f),
+                                        topLeft = Offset(cx - lineSpacing * 0.45f, staffTop + lineSpacing * 1.5f),
+                                        size = Size(lineSpacing * 0.9f, lineSpacing * 0.38f),
                                     )
+                                    val restMark = measureText("z", glyphStyle(1.4f, restColor))
                                     drawText(
-                                        textMeasurer = textMeasurer,
-                                        text = "z",
-                                        topLeft = Offset(cx - 4.5f, staffTop + lineSpacing * 2.2f),
-                                        style = TextStyle(color = restColor, fontSize = 10.sp, fontWeight = FontWeight.Bold),
+                                        textLayoutResult = restMark,
+                                        topLeft = Offset(cx - restMark.size.width / 2f, staffTop + lineSpacing * 2.1f),
                                     )
                                 }
                             }
@@ -1551,7 +1664,7 @@ private fun StaffCanvas(
                             if (playingPosition.first == layout.index && layout.eventXs.isNotEmpty()) {
                                 val playIdx = playingPosition.second.coerceIn(0, layout.eventXs.lastIndex)
                                 val playX = layout.eventXs[playIdx]
-                                val bandHalfW = (eventStepPx * 0.36f).coerceIn(10f, 18f)
+                                val bandHalfW = (eventStepPx * 0.36f).coerceIn(lineSpacing * 0.5f, lineSpacing * 0.9f)
                                 drawRect(
                                     color = CursorTeal.copy(alpha = 0.14f),
                                     topLeft = Offset(playX - bandHalfW, staffTop - lineSpacing * 0.85f),
@@ -1561,11 +1674,11 @@ private fun StaffCanvas(
                                     color = CursorTeal,
                                     start = Offset(playX, staffTop - lineSpacing * 0.9f),
                                     end = Offset(playX, bottomLineY + lineSpacing * 0.9f),
-                                    strokeWidth = 3f,
+                                    strokeWidth = lineSpacing * 0.15f,
                                 )
                                 drawCircle(
                                     color = CursorTeal,
-                                    radius = 4.2f,
+                                    radius = lineSpacing * 0.22f,
                                     center = Offset(playX, staffTop - lineSpacing * 0.95f),
                                 )
                             }
@@ -1580,7 +1693,7 @@ private fun StaffCanvas(
                                 color = CursorTeal,
                                 start = Offset(cursorX, staffTop - lineSpacing * 0.85f),
                                 end = Offset(cursorX, bottomLineY + lineSpacing * 0.85f),
-                                strokeWidth = 3f,
+                                strokeWidth = lineSpacing * 0.15f,
                             )
                         }
                     }
@@ -1588,6 +1701,10 @@ private fun StaffCanvas(
             }
         }
     }
+}
+
+private fun DrawScope.drawTextOnBaseline(layout: TextLayoutResult, x: Float, baselineY: Float) {
+    drawText(textLayoutResult = layout, topLeft = Offset(x, baselineY - layout.firstBaseline))
 }
 
 private data class MeasureLayout(
@@ -1987,9 +2104,12 @@ private fun OnboardingScreen(
     onRequestMicAndFinish: (Instrument?, withSample: Boolean) -> Unit,
     onFinish: (Instrument?, withSample: Boolean) -> Unit,
 ) {
-    var step by remember { mutableIntStateOf(0) }
-    var chosenInstrument by remember { mutableStateOf(initialInstrument) }
-    var chosenWithSample by remember { mutableStateOf(false) }
+    // Conservés à la rotation ; l'instrument est mémorisé par son identifiant (null = concert).
+    var step by rememberSaveable { mutableIntStateOf(0) }
+    var chosenInstrumentId by rememberSaveable { mutableStateOf(initialInstrument?.id) }
+    val chosenInstrument = chosenInstrumentId?.let(Instruments::byId)
+    var chosenWithSample by rememberSaveable { mutableStateOf(false) }
+    SystemBackHandler(enabled = step > 0) { step -= 1 }
     val quickInstruments: List<Instrument?> = listOf(
         null,
         Instruments.FLUTE,
@@ -2016,7 +2136,9 @@ private fun OnboardingScreen(
         contentAlignment = Alignment.Center,
     ) {
         Surface(
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier
+                .widthIn(max = 560.dp)
+                .fillMaxWidth(),
             shape = RoundedCornerShape(18.dp),
             color = CardBg,
             shadowElevation = 3.dp,
@@ -2074,7 +2196,7 @@ private fun OnboardingScreen(
                         quickInstruments.forEach { inst ->
                             val selected = chosenInstrument?.id == inst?.id
                             OutlinedButton(
-                                onClick = { chosenInstrument = inst },
+                                onClick = { chosenInstrumentId = inst?.id },
                                 modifier = Modifier.fillMaxWidth(),
                                 border = BorderStroke(1.dp, if (selected) AccentSage else Color(0xFFD5D1C7)),
                             ) {
@@ -2721,6 +2843,9 @@ private fun LyricsInputBar(
     onPrevNote: () -> Unit,
     onNextNote: () -> Unit,
     onSwitchToNotes: () -> Unit,
+    onFieldFocusChange: (Boolean) -> Unit,
+    compact: Boolean,
+    singleRow: Boolean,
 ) {
     val note = state.noteBeforeCursor
     var draft by remember(state.cursorMeasure, state.cursorEventIndex, note?.lyric) {
@@ -2734,25 +2859,16 @@ private fun LyricsInputBar(
         modifier = Modifier.fillMaxWidth(),
     ) {
         Column(
-            modifier = Modifier.padding(12.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = if (compact) 4.dp else 12.dp),
+            verticalArrangement = Arrangement.spacedBy(if (compact) 0.dp else 8.dp),
         ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
-            ) {
-                val noteLabel = if (note != null) {
-                    "${frenchNoteName(note.pitch.step)}${note.pitch.octave} · mes. ${state.cursorMeasure + 1}"
-                } else {
-                    "Aucune note sélectionnée"
-                }
-                Text(
-                    text = noteLabel,
-                    fontWeight = FontWeight.SemiBold,
-                    fontSize = 13.sp,
-                    color = AccentSage,
-                )
+            val noteLabel = if (note != null) {
+                "${frenchNoteName(note.pitch.step)}${note.pitch.octave} · mes. ${state.cursorMeasure + 1}"
+            } else {
+                "Aucune note sélectionnée"
+            }
+            // Respiration et retour au clavier : en-tête, ou fin de la ligne de saisie en mode compact large.
+            val actions: @Composable () -> Unit = {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(4.dp),
@@ -2778,8 +2894,27 @@ private fun LyricsInputBar(
                     }
                 }
             }
+            if (!singleRow) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Text(
+                        text = noteLabel,
+                        fontWeight = FontWeight.SemiBold,
+                        fontSize = 13.sp,
+                        color = AccentSage,
+                    )
+                    actions()
+                }
+            }
 
             if (note != null) {
+                // Le champ disparaît avec la barre ou la note : il ne signale alors plus de focus.
+                DisposableEffect(Unit) {
+                    onDispose { onFieldFocusChange(false) }
+                }
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
@@ -2813,7 +2948,7 @@ private fun LyricsInputBar(
                                 else -> draft = incoming
                             }
                         },
-                        label = { Text("Syllabe (espace ou - pour avancer)") },
+                        label = { Text(if (singleRow) noteLabel else "Syllabe (espace ou - pour avancer)") },
                         singleLine = true,
                         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
                         keyboardActions = KeyboardActions(
@@ -2826,7 +2961,9 @@ private fun LyricsInputBar(
                                 onNextNote()
                             },
                         ),
-                        modifier = Modifier.weight(1f),
+                        modifier = Modifier
+                            .weight(1f)
+                            .onFocusChanged { onFieldFocusChange(it.isFocused) },
                     )
                     IconButton(
                         onClick = {
@@ -2837,6 +2974,7 @@ private fun LyricsInputBar(
                     ) {
                         Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = "Note suivante")
                     }
+                    if (singleRow) actions()
                 }
             } else {
                 Text(
