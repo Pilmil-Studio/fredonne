@@ -56,7 +56,7 @@ def main():
                 "operatingSystem": "Android", "applicationCategory": category,
                 "description": html.unescape(desc.group(1)) if desc else app,
                 "url": url, "inLanguage": lang.group(1) if lang else "fr",
-                "installUrl": f"https://play.google.com/store/apps/details?id={package}",
+                "installUrl": base + "testeur.html",
                 "offers": {"@type": "Offer", "price": "0", "priceCurrency": "EUR"},
                 "isAccessibleForFree": True,
                 "license": "https://www.mozilla.org/MPL/2.0/",

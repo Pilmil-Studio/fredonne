@@ -94,7 +94,7 @@ def page(i, tpl):
   <h2>Transposer d'un geste</h2>
   <p>Fredonne transpose une mélodie pour {e(pour)}, la fait écouter et signale les notes hors tessiture. Gratuite, sans compte et sans réseau.</p>
   <div class="cta" style="margin-top:0">
-    <a class="btn" href="https://play.google.com/store/apps/details?id=fr.fredonne.app&amp;referrer=utm_source%3Dsite%26utm_content%3Dtransposer-{slug}">Google Play</a>
+    <a class="btn" href="testeur.html#installer">Installer Fredonne</a>
     <a class="btn ghost" href="transposer.html">L'aide-mémoire complet</a>
   </div>
 </aside>

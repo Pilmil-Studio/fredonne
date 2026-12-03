@@ -1,0 +1,22 @@
+/* Identité Fredonne, commune à toutes les pages : polices, variables du socle et bandeau de marque.
+   Chargé après pilmil.css et après les styles propres à la page. */
+@font-face { font-family: 'Atkinson Hyperlegible'; src: url('fonts/atkinson-400.woff2') format('woff2'); font-weight: 400; font-display: swap; }
+@font-face { font-family: 'Atkinson Hyperlegible'; src: url('fonts/atkinson-700.woff2') format('woff2'); font-weight: 700; font-display: swap; }
+@font-face { font-family: 'Atkinson Hyperlegible'; src: url('fonts/atkinson-800.woff2') format('woff2'); font-weight: 800; font-display: swap; }
+
+:root {
+  --font: 'Atkinson Hyperlegible', system-ui, sans-serif;
+  --pm-bg: #111318; --pm-surface: #1D212A; --pm-fg: #F3F4F6; --pm-muted: #A3AAB8; --pm-line: #2C323F;
+  --pm-accent: #F59E0B; --pm-on-accent: #111318;
+}
+@media (prefers-color-scheme: light) {
+  :root {
+    --pm-bg: #FAF8F4; --pm-surface: #FFFFFF; --pm-fg: #181A1F; --pm-muted: #58606E; --pm-line: #DDD6C8;
+    --pm-accent: #A04B08; --pm-on-accent: #FFFFFF;
+  }
+}
+body { font-family: var(--font); }
+h1, h2, h3 { font-family: var(--pm-display); }
+main > h1 { line-height: 1.15; }
+.pm-brand { color: var(--pm-muted); margin-top: .5rem; }
+.pm-brand a { padding-block: 0; }
