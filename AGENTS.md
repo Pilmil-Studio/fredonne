@@ -26,6 +26,7 @@ iOS : `:core:music:iosSimulatorArm64Test` (CI macOS seulement). Publication : é
 
 - Régénérer les pages d'instruments par le script, ne pas les éditer à la main.
 - La logique musicale va dans `core/music`, pas dans l'interface.
+- `core/music/src/main/kotlin` est compilé comme `commonMain` : pas de `java.*`, `Math.` ni `System.` (contrôlé par `PlatformNeutralSourceTest`).
 
 ## Règles du dépôt
 
