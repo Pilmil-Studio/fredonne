@@ -1,0 +1,1 @@
+Notez une mélodie sur portée, écoutez-la, transposez-la et exportez-la en MusicXML ou MIDI.

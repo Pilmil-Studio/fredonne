@@ -1,0 +1,1 @@
+Write down a melody on a staff, play it back, transpose keys and export MusicXML or MIDI.

@@ -1,0 +1,1 @@
+musique,solfège,mélodie,partition,transposition,midi,musicxml,chorale,portée
