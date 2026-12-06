@@ -4,7 +4,7 @@ POURQUOI FREDONNE
 - Notez un thème à une voix : un air entendu en répétition, une partie à apprendre, une idée à garder.
 - Écoutez-le tout de suite, à la vitesse que vous voulez.
 - Transposez-le pour un instrument en si bémol, en mi bémol ou en fa : la partition s'affiche dans la tonalité écrite de l'instrument et les notes jouées restent les bonnes.
-- Exportez-le pour le donner à quelqu'un ou l'ouvrir dans un logiciel de notation.
+- Exportez-le en MusicXML, MIDI, ABC ou PDF vectoriel A4 sans filigrane, ou partagez-le en répétition sans réseau par QR Code.
 
 FONCTIONS
 - Éditeur de mélodie à une voix : notes, silences, altérations, notes pointées, tonalité, chiffrage de mesure, tempo, paroles sous les notes et repères de respiration.

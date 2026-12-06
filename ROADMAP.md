@@ -25,7 +25,7 @@
 
 ## 2. Prochaines étapes (v2.0)
 - **Modulation métrique** (rapports de tempo exacts en fractions à la Elliott Carter) et interface dédiée aux chiffrages irréguliers / tuplets imbriqués.
-- **Éditeur graphique à deux portées / deux voix simultanées** branché sur `Verifier.checkTwoVoices`, chiffrages d'accords et paroles.
+- **Éditeur graphique à deux portées / deux voix simultanées** branché sur `Verifier.checkTwoVoices` et chiffrages d'accords. (Les paroles à une voix sont déjà implémentées.)
 - **Lecture de fichiers `.mxl` compressés (ZIP)**. Le format n'est pas encore lu : seul le MusicXML non compressé l'est.
 - **Police musicale SMuFL Bravura** embarquée et saisie directe par glissement vertical sur la portée avec loupe.
 
