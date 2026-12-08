@@ -87,6 +87,80 @@
         }
       ],
       "feature_capture": "docs/marketing/captures/fr/editeur.png"
+    },
+    "en": {
+      "tagline": "Your melodies in your pocket, offline",
+      "social_line": "Free, open-source pocket sheet music editor: keyboard entry, tuner, PDF, MusicXML and MIDI export.",
+      "chips": [
+        "Offline",
+        "No account"
+      ],
+      "screens": [
+        {
+          "slug": "bienvenue",
+          "capture": "docs/marketing/captures/fr/bienvenue.png",
+          "layout": "solo",
+          "tilt": -3,
+          "title": "Sheet music in your pocket",
+          "subtitle": "Pick your instrument and start writing, with no account or internet connection.",
+          "chips": [
+            "Offline",
+            "No account"
+          ],
+          "side_title": "Ready in a moment",
+          "side_subtitle": "Pick your instrument and start writing, with no account or internet connection.",
+          "side": "left"
+        },
+        {
+          "slug": "editeur",
+          "capture": "docs/marketing/captures/fr/editeur.png",
+          "layout": "solo",
+          "tilt": 3,
+          "title": "Write on the staff",
+          "subtitle": "Notes land right on the staff, with lyrics under each note.",
+          "chips": [],
+          "side_title": "Write on the staff",
+          "side_subtitle": "Notes and lyrics appear on the staff, measure by measure.",
+          "side": "right"
+        },
+        {
+          "slug": "saisie",
+          "capture": "docs/marketing/captures/fr/saisie.png",
+          "layout": "solo",
+          "tilt": -3,
+          "title": "Keyboard entry",
+          "subtitle": "Pick durations, dots, and rests with a tap; the keyboard plays each note.",
+          "chips": [],
+          "side_title": "Keyboard entry",
+          "side_subtitle": "Durations, dots, and rests in one tap; the keyboard plays every note.",
+          "side": "left"
+        },
+        {
+          "slug": "transposition",
+          "capture": "docs/marketing/captures/fr/transposition.png",
+          "layout": "solo",
+          "tilt": 3,
+          "title": "Written for your instrument",
+          "subtitle": "Scores transpose automatically for clarinet, saxophone, horn, and more.",
+          "chips": [],
+          "side_title": "For your instrument",
+          "side_subtitle": "Scores display transposed for clarinet, horn, and more.",
+          "side": "right"
+        },
+        {
+          "slug": "repetition",
+          "capture": "docs/marketing/captures/fr/repetition.png",
+          "layout": "solo",
+          "tilt": -3,
+          "title": "Practice a passage",
+          "subtitle": "Loop a few measures and slow down the tempo to work through tricky parts.",
+          "chips": [],
+          "side_title": "Practice at your pace",
+          "side_subtitle": "Loop a few measures and slow down to work through a passage.",
+          "side": "left"
+        }
+      ],
+      "feature_capture": "docs/marketing/captures/fr/editeur.png"
     }
   }
 }
