@@ -121,9 +121,7 @@ fun PilmilLegalSection(
                 "Confidentialité : 100 % hors-ligne, aucune permission réseau, aucun traceur, aucun compte. " +
                 "Toutes vos données restent sur votre appareil.\n" +
                 "Licence : logiciel libre sous licence MPL-2.0.\n" +
-                "Contact : pilmil.studio@proton.me\n" +
-                "Site : https://pilmil-studio.github.io\n\n" +
-                "Un besoin d'outil hors-ligne sans pub ni suivi ? Écrivez-nous à pilmil.studio@proton.me.",
+                "Contact : contact@pilmil.org · pilmil.org",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )

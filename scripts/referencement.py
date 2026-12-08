@@ -3,7 +3,7 @@
 Le robots.txt, lu seulement à la racine du domaine, est dans le dépôt Pilmil-Studio.github.io.
 
 Usage : python3 scripts/referencement.py URL_DU_SITE NOM_APPLI PAQUET CATEGORIE
-Exemple : python3 scripts/referencement.py https://pilmil-studio.github.io/sillon/ Sillon fr.pilmil.sillon LifestyleApplication
+Exemple : python3 scripts/referencement.py https://sillon.pilmil.org/ Sillon fr.pilmil.sillon LifestyleApplication
 Relançable sans risque : chaque ajout est remplacé, jamais dupliqué.
 """
 import datetime, html, json, pathlib, re, subprocess, sys
@@ -60,7 +60,7 @@ def main():
                 "offers": {"@type": "Offer", "price": "0", "priceCurrency": "EUR"},
                 "isAccessibleForFree": True,
                 "license": "https://www.mozilla.org/MPL/2.0/",
-                "author": {"@type": "Organization", "name": "Pilmil Studio", "url": "https://pilmil-studio.github.io/"},
+                "author": {"@type": "Organization", "name": "Pilmil Studio", "url": "https://pilmil.org/"},
             }
             block = f'<script type="application/ld+json" data-ref="app">{json.dumps(ld, ensure_ascii=False)}</script>'
             s = re.sub(r'<script type="application/ld\+json" data-ref="app">.*?</script>\n?', "", s, flags=re.S)

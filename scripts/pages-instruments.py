@@ -8,7 +8,7 @@ import html, json, pathlib, re, sys
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 DOCS = ROOT / "docs"
-SITE = "https://pilmil-studio.github.io/fredonne/"
+SITE = "https://fredonne.pilmil.org/"
 e = lambda s: html.escape(s, quote=False)
 
 # (fichier, nom, article « pour la/le/l' », degrés diatoniques, demi-tons, intervalle en toutes lettres, note sonore d'un do écrit, octave à préciser)
