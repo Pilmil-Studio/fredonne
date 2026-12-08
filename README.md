@@ -8,7 +8,7 @@ Fredonne is a free, open-source, offline melody editor for Android. Write a sing
 
 Version 1.0 (`v1.0.8`) is published for Android; the iOS shell is incomplete. The interface is currently in French.
 
-- **Website:** https://pilmil-studio.github.io/fredonne/
+- **Website:** https://fredonne.pilmil.org/
 - **Download:** [Latest Android APK](https://github.com/Pilmil-Studio/fredonne/releases/latest)
 - **Design notes:** [docs/conception.md](docs/conception.md)
 - **Documentation:** [documentation/](documentation/)
