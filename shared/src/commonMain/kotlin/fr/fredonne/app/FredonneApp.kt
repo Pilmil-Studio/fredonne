@@ -111,6 +111,7 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
@@ -377,20 +378,29 @@ fun FredonneApp(
     var libraryEntries by remember {
         mutableStateOf(if (showLibraryScreen) libraryRepository.list() else emptyList())
     }
+    var sessionLoaded by remember { mutableStateOf(initialEditorState != null) }
     var state by remember {
         mutableStateOf(
             initialEditorState
-                ?: sessionRepository.load()
                 ?: EditorState(instrument = prefs.preferredInstrumentId?.let(Instruments::byId))
         )
+    }
+    LaunchedEffect(Unit) {
+        if (initialEditorState == null) {
+            val loaded = withContext(Dispatchers.Default) { sessionRepository.load() }
+            if (loaded != null && onboarded) {
+                state = loaded
+            }
+            sessionLoaded = true
+        }
     }
 
     // Enregistrement automatique : regroupé sur un court délai, forcé à la mise en arrière-plan.
     // Désactivé quand l'état initial est imposé (captures d'écran, tests).
     val autosave = remember { AutosaveScheduler(sessionRepository) }
     val persistable = state.copy(undoStack = emptyList(), redoStack = emptyList())
-    LaunchedEffect(persistable, onboarded) {
-        if (initialEditorState != null || !onboarded) return@LaunchedEffect
+    LaunchedEffect(persistable, onboarded, sessionLoaded) {
+        if (initialEditorState != null || !onboarded || !sessionLoaded) return@LaunchedEffect
         val token = autosave.schedule(persistable)
         delay(AUTOSAVE_DELAY_MS)
         autosave.commit(token)
@@ -400,6 +410,7 @@ fun FredonneApp(
     fun completeOnboarding(instrument: Instrument?, withSample: Boolean) {
         prefs.preferredInstrumentId = instrument?.id
         prefs.onboarded = true
+        sessionLoaded = true
         state = EditorState(
             melody = if (withSample) EditorState.sampleMelody() else EditorState.defaultMelody(),
             instrument = instrument,
@@ -481,7 +492,6 @@ fun FredonneApp(
                     if (!latestIsPlaying) return@launch
                     val globalMeasure = m + loopOffset
                     playingPosition = globalMeasure to e
-                    state = latestState.setCursor(globalMeasure, e + 1)
                 }
             },
             onFinished = {
@@ -1362,8 +1372,9 @@ private fun StaffCanvas(
     onSelectCursor: (Int, Int) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val melody = state.displayedMelody
-    val issues = state.issues
+    val melody = remember(state.melody, state.instrument) { state.displayedMelody }
+    val issues = remember(state.melody, state.instrument) { state.issues }
+    val issuesByMeasure = remember(issues) { issues.groupBy { it.measure } }
     // Lues ici : le dessin du Canvas n'a pas accès au thème.
     val ink = InkColor
     val mutedInk = MutedInk
@@ -1379,7 +1390,7 @@ private fun StaffCanvas(
     val lineSpacingDp = if (isLargeScreen()) 14.dp else 10.dp
     val lineSpacing = with(density) { lineSpacingDp.toPx() }
     val staffScale = lineSpacingDp / 10.dp
-    val clef = Clef.resolveFor(melody, state.instrument)
+    val clef = remember(melody, state.instrument) { Clef.resolveFor(melody, state.instrument) }
     val keyFifths = melody.key.fifths
     val accLabel = when {
         keyFifths > 0 -> "${keyFifths}#"
@@ -1403,19 +1414,21 @@ private fun StaffCanvas(
         textMeasurer.measure(text = text, style = style, softWrap = false, maxLines = 1)
 
     // En-tête de ligne : clé (armure au-dessus), puis chiffrage dans sa propre colonne.
-    val clefLayout = measureText(
-        clef.displaySymbol,
-        glyphStyle(
-            em = when (clef) {
-                Clef.TREBLE -> 3.4f
-                Clef.TREBLE_8VB -> 2.6f
-                Clef.BASS -> 2.6f
-                else -> 2.4f
-            },
-            color = accent,
-            family = FontFamily.Serif,
-        ),
-    )
+    val clefLayout = remember(clef, lineSpacing, accent, density) {
+        measureText(
+            clef.displaySymbol,
+            glyphStyle(
+                em = when (clef) {
+                    Clef.TREBLE -> 3.4f
+                    Clef.TREBLE_8VB -> 2.6f
+                    Clef.BASS -> 2.6f
+                    else -> 2.4f
+                },
+                color = accent,
+                family = FontFamily.Serif,
+            ),
+        )
+    }
     val clefBaseline = lineSpacing * when (clef) {
         Clef.TREBLE -> 3.8f
         Clef.TREBLE_8VB -> 3.5f
@@ -1423,9 +1436,15 @@ private fun StaffCanvas(
         Clef.ALTO -> 2.9f
         Clef.TENOR -> 1.9f
     }
-    val keyLayout = if (accLabel.isEmpty()) null else measureText(accLabel, labelStyle(1.2f, mutedInk))
-    val beatsLayout = measureText("${melody.time.beats}", glyphStyle(2.6f, ink))
-    val unitLayout = measureText("${melody.time.unit}", glyphStyle(2.6f, ink))
+    val keyLayout = remember(accLabel, lineSpacing, mutedInk, density) {
+        if (accLabel.isEmpty()) null else measureText(accLabel, labelStyle(1.2f, mutedInk))
+    }
+    val beatsLayout = remember(melody.time.beats, lineSpacing, ink, density) {
+        measureText("${melody.time.beats}", glyphStyle(2.6f, ink))
+    }
+    val unitLayout = remember(melody.time.unit, lineSpacing, ink, density) {
+        measureText("${melody.time.unit}", glyphStyle(2.6f, ink))
+    }
     val timeWidth = maxOf(beatsLayout.size.width, unitLayout.size.width).toFloat()
     val staffStartX = lineSpacing * 0.8f
     val clefX = staffStartX + lineSpacing * 0.35f
@@ -1433,25 +1452,89 @@ private fun StaffCanvas(
     val clefAreaPx = timeX + timeWidth + lineSpacing * 0.5f
 
     // Hauteur d'une ligne : place réservée aux notes réellement présentes, puis aux paroles sous la portée.
-    val lyricStyle = labelStyle(1.2f, ink)
-    val pedalStyle = labelStyle(1.1f, warnAmber, FontWeight.Bold)
-    val notePositions = melody.measures.flatMap { it.events }
-        .filterIsInstance<Note>()
-        .map { it.pitch.diatonic - clef.bottomLinePitch.diatonic }
-    val highestPosition = notePositions.maxOrNull() ?: 0
-    val lowestPosition = notePositions.minOrNull() ?: 0
-    // Distances mesurées depuis la ligne supérieure (au-dessus) et la ligne inférieure (en dessous).
-    val spaceAbove = lineSpacing * maxOf(3f, (highestPosition - 8) * 0.5f + 1.4f)
-    val lyricOffset = lineSpacing * maxOf(1.45f, -lowestPosition * 0.5f + 0.8f)
-    val pedalOffset = lyricOffset + measureText("Ag", lyricStyle).size.height
-    val textBottomOffset = if (issues.any { it is PedalChangeRequired }) {
-        pedalOffset + measureText("Ag", pedalStyle).size.height
-    } else {
-        pedalOffset
+    val lyricStyle = remember(lineSpacingDp, ink) { labelStyle(1.2f, ink) }
+    val pedalStyle = remember(lineSpacingDp, warnAmber) { labelStyle(1.1f, warnAmber, FontWeight.Bold) }
+    val verticalMetrics = remember(
+        melody,
+        clef,
+        issues,
+        lineSpacing,
+        lyricStyle,
+        pedalStyle,
+        density,
+    ) {
+        val notePositions = melody.measures.flatMap { it.events }
+            .filterIsInstance<Note>()
+            .map { it.pitch.diatonic - clef.bottomLinePitch.diatonic }
+        val highestPosition = notePositions.maxOrNull() ?: 0
+        val lowestPosition = notePositions.minOrNull() ?: 0
+        // Distances mesurées depuis la ligne supérieure (au-dessus) et la ligne inférieure (en dessous).
+        val above = lineSpacing * maxOf(3f, (highestPosition - 8) * 0.5f + 1.4f)
+        val lyricOff = lineSpacing * maxOf(1.45f, -lowestPosition * 0.5f + 0.8f)
+        val pedalOff = lyricOff + measureText("Ag", lyricStyle).size.height
+        val textBottomOff = if (issues.any { it is PedalChangeRequired }) {
+            pedalOff + measureText("Ag", pedalStyle).size.height
+        } else {
+            pedalOff
+        }
+        val warnOff = textBottomOff + lineSpacing * 0.35f
+        val below = maxOf(lineSpacing * 3f, warnOff + lineSpacing * 0.5f)
+        val sysHeight = above + lineSpacing * 4f + below
+        StaffVerticalMetrics(above, lyricOff, pedalOff, textBottomOff, warnOff, sysHeight)
     }
-    val warningOffset = textBottomOffset + lineSpacing * 0.35f
-    val spaceBelow = maxOf(lineSpacing * 3f, warningOffset + lineSpacing * 0.5f)
-    val systemHeightPx = spaceAbove + lineSpacing * 4f + spaceBelow
+    val spaceAbove = verticalMetrics.spaceAbove
+    val lyricOffset = verticalMetrics.lyricOffset
+    val pedalOffset = verticalMetrics.pedalOffset
+    val textBottomOffset = verticalMetrics.textBottomOffset
+    val warningOffset = verticalMetrics.warningOffset
+    val systemHeightPx = verticalMetrics.systemHeightPx
+
+    val flagUpPath = remember(lineSpacing) {
+        Path().apply {
+            moveTo(0f, 0f)
+            quadraticTo(
+                lineSpacing * 0.65f,
+                lineSpacing * 0.4f,
+                lineSpacing * 0.4f,
+                lineSpacing * 0.9f,
+            )
+        }
+    }
+    val flagDownPath = remember(lineSpacing) {
+        Path().apply {
+            moveTo(0f, 0f)
+            quadraticTo(
+                lineSpacing * 0.65f,
+                -lineSpacing * 0.4f,
+                lineSpacing * 0.4f,
+                -lineSpacing * 0.9f,
+            )
+        }
+    }
+    val flagStroke = remember(lineSpacing) { Stroke(width = lineSpacing * 0.11f) }
+    val hollowStroke = remember(lineSpacing) { Stroke(width = lineSpacing * 0.14f) }
+    val measureNumberLayouts = remember(melody.measures.size, lineSpacingDp, mutedInk, density) {
+        val style = labelStyle(1f, mutedInk, FontWeight.Normal)
+        List(melody.measures.size) { idx -> measureText("${idx + 1}", style) }
+    }
+    val breathLayout = remember(lineSpacing, accent, density) {
+        measureText("'", glyphStyle(2.1f, accent))
+    }
+    val restMarkDefault = remember(lineSpacing, mutedInk, density) {
+        measureText("z", glyphStyle(1.4f, mutedInk))
+    }
+    val restMarkPlaying = remember(lineSpacing, cursorColor, density) {
+        measureText("z", glyphStyle(1.4f, cursorColor))
+    }
+    val accidentalLayouts = remember(lineSpacing, ink, cursorColor, warnRed, warnAmber, density) {
+        buildMap {
+            for (color in listOf(ink, cursorColor, warnRed, warnAmber)) {
+                val style = glyphStyle(1.7f, color)
+                put("#" to color, measureText("#", style))
+                put("b" to color, measureText("b", style))
+            }
+        }
+    }
 
     BoxWithConstraints(modifier = modifier.fillMaxSize()) {
         val viewportWidthPx = with(density) { maxWidth.toPx() }.coerceAtLeast(320f)
@@ -1656,7 +1739,7 @@ private fun StaffCanvas(
                     // Mesures, barres, notes, silences et curseur
                     system.measures.forEach { layout ->
                         val measure = melody.measures[layout.index]
-                        val measureIssues = issues.filter { it.measure == layout.index }
+                        val measureIssues = issuesByMeasure[layout.index].orEmpty()
                         val hasLengthIssue = measureIssues.any { it is MeasureTooShort || it is MeasureTooLong }
 
                         if (hasLengthIssue && measure.events.isNotEmpty()) {
@@ -1678,7 +1761,7 @@ private fun StaffCanvas(
 
                         // Numéro de mesure
                         drawTextOnBaseline(
-                            measureText("${layout.index + 1}", labelStyle(1f, mutedInk, FontWeight.Normal)),
+                            measureNumberLayouts[layout.index],
                             layout.startX + lineSpacing * 0.3f,
                             staffTop - lineSpacing * 0.35f,
                         )
@@ -1737,7 +1820,7 @@ private fun StaffCanvas(
 
                                     if (event.pitch.alter != 0) {
                                         val symbol = if (event.pitch.alter > 0) "#" else "b"
-                                        val accidental = measureText(symbol, glyphStyle(1.7f, noteColor))
+                                        val accidental = accidentalLayouts.getValue(symbol to noteColor)
                                         drawTextOnBaseline(
                                             accidental,
                                             cx - rx - lineSpacing * 0.15f - accidental.size.width,
@@ -1753,7 +1836,7 @@ private fun StaffCanvas(
                                             color = noteColor,
                                             topLeft = Offset(cx - rx, cy - ry),
                                             size = Size(rx * 2, ry * 2),
-                                            style = Stroke(width = lineSpacing * 0.14f),
+                                            style = hollowStroke,
                                         )
                                     } else {
                                         drawOval(
@@ -1778,17 +1861,13 @@ private fun StaffCanvas(
                                         repeat(flags) { f ->
                                             val flagStep = f * lineSpacing * 0.45f
                                             val fy = if (stemUp) stemEndY + flagStep else stemEndY - flagStep
-                                            val flagDir = if (stemUp) lineSpacing else -lineSpacing
-                                            val path = Path().apply {
-                                                moveTo(stemX, fy)
-                                                quadraticTo(
-                                                    stemX + lineSpacing * 0.65f,
-                                                    fy + flagDir * 0.4f,
-                                                    stemX + lineSpacing * 0.4f,
-                                                    fy + flagDir * 0.9f,
+                                            translate(left = stemX, top = fy) {
+                                                drawPath(
+                                                    if (stemUp) flagUpPath else flagDownPath,
+                                                    color = noteColor,
+                                                    style = flagStroke,
                                                 )
                                             }
-                                            drawPath(path, color = noteColor, style = Stroke(width = lineSpacing * 0.11f))
                                         }
                                     }
 
@@ -1810,7 +1889,7 @@ private fun StaffCanvas(
 
                                     if (event.breathMark) {
                                         drawText(
-                                            textLayoutResult = measureText("'", glyphStyle(2.1f, accent)),
+                                            textLayoutResult = breathLayout,
                                             topLeft = Offset(cx + rx + lineSpacing * 0.2f, staffTop - lineSpacing * 1.4f),
                                         )
                                     }
@@ -1831,7 +1910,7 @@ private fun StaffCanvas(
                                         topLeft = Offset(cx - lineSpacing * 0.45f, staffTop + lineSpacing * 1.5f),
                                         size = Size(lineSpacing * 0.9f, lineSpacing * 0.38f),
                                     )
-                                    val restMark = measureText("z", glyphStyle(1.4f, restColor))
+                                    val restMark = if (isPlayingNow) restMarkPlaying else restMarkDefault
                                     drawText(
                                         textLayoutResult = restMark,
                                         topLeft = Offset(cx - restMark.size.width / 2f, staffTop + lineSpacing * 2.1f),
@@ -1887,6 +1966,15 @@ private fun StaffCanvas(
 private fun DrawScope.drawTextOnBaseline(layout: TextLayoutResult, x: Float, baselineY: Float) {
     drawText(textLayoutResult = layout, topLeft = Offset(x, baselineY - layout.firstBaseline))
 }
+
+private data class StaffVerticalMetrics(
+    val spaceAbove: Float,
+    val lyricOffset: Float,
+    val pedalOffset: Float,
+    val textBottomOffset: Float,
+    val warningOffset: Float,
+    val systemHeightPx: Float,
+)
 
 private data class MeasureLayout(
     val index: Int,
