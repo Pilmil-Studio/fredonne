@@ -1,3 +1,5 @@
+import java.util.Properties
+
 plugins {
     id("com.android.application")
     kotlin("android")
@@ -5,16 +7,25 @@ plugins {
     id("app.cash.paparazzi")
 }
 
+// Version de référence (version.properties) ; la CI la remplace à partir de l'étiquette.
+val versionProps = Properties().apply { rootProject.file("version.properties").inputStream().use { load(it) } }
+
 android {
     namespace = "fr.fredonne.app"
     compileSdk = 35
+
+    // Pas de bloc de dépendances chiffré dans la signature de l'APK (illisible hors Google, refusé par F-Droid).
+    dependenciesInfo {
+        includeInApk = false
+        includeInBundle = false
+    }
 
     defaultConfig {
         applicationId = "fr.fredonne.app"
         minSdk = 26
         targetSdk = 36
-        versionCode = System.getenv("FREDONNE_VERSION_CODE")?.toIntOrNull() ?: 10008
-        versionName = System.getenv("FREDONNE_VERSION_NAME") ?: "1.0.8"
+        versionCode = System.getenv("FREDONNE_VERSION_CODE")?.toIntOrNull() ?: versionProps.getProperty("versionCode").toInt()
+        versionName = System.getenv("FREDONNE_VERSION_NAME") ?: versionProps.getProperty("versionName")
         manifestPlaceholders["allowAutoBackup"] =
             providers.gradleProperty("pilmil.allowAutoBackup").getOrElse("false")
     }

@@ -52,6 +52,9 @@ jobs:
           fi
           echo "RELEASE_TAG=$tag" >> "$GITHUB_ENV"
           bash scripts/version-from-tag.sh "$tag" | tee -a "$GITHUB_ENV"
+          code=$(bash scripts/version-from-tag.sh "$tag" | sed -n 's/^VERSION_CODE=//p')
+          grep -qxF "versionCode=$code" version.properties \
+            || { echo "::error::version.properties à mettre à jour avant l'étiquette."; exit 1; }
 
       - name: Tests unitaires
         run: ./gradlew :core:music:jvmTest :app:testReleaseUnitTest --no-daemon

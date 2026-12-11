@@ -1,0 +1,1 @@
+Paroles : bascule entre notes et paroles, saisie en ligne avec avance automatique.
