@@ -2492,7 +2492,7 @@ private fun ExportTabContent(
         ) {
             Icon(Icons.Default.Download, contentDescription = null, modifier = Modifier.size(18.dp))
             Spacer(Modifier.width(6.dp))
-            Text("Télécharger", maxLines = 1, softWrap = false, fontSize = 13.sp)
+            Text("Enregistrer", maxLines = 1, softWrap = false, fontSize = 13.sp)
         }
         OutlinedButton(
             onClick = {
@@ -2590,6 +2590,22 @@ private fun ExportTabContent(
     }
 
     HorizontalDivider()
+    fun shareFormat(format: String, fileName: String, mimeType: String, encode: () -> ByteArray) {
+        val bytes = runCatching(encode).getOrNull()
+        if (bytes == null) {
+            onStatus("Impossible de créer le fichier $format")
+            return
+        }
+        exporter.shareBytes(fileName, mimeType, bytes) { result ->
+            onStatus(when (result) {
+                is ExportResult.Done -> "Fichier $format partagé"
+                ExportResult.Opened -> "Partage du fichier $format ouvert"
+                ExportResult.Cancelled -> "Partage du fichier $format annulé"
+                ExportResult.Failed -> "Impossible de partager le fichier $format"
+            })
+        }
+    }
+
     Text("Autres formats de fichier", fontWeight = FontWeight.Medium, fontSize = 13.sp)
     Row(
         modifier = Modifier.fillMaxWidth(),
@@ -2597,39 +2613,27 @@ private fun ExportTabContent(
     ) {
         OutlinedButton(
             onClick = {
-                val xml = state.exportMusicXml()
-                val path = exporter.exportBytes(
-                    fileName = "fredonne_partition.musicxml",
-                    mimeType = "application/vnd.recordare.musicxml+xml",
-                    bytes = xml.encodeToByteArray(),
-                )
-                onStatus("MusicXML exporté ($path)")
+                shareFormat("MusicXML", "fredonne_partition.musicxml", "application/vnd.recordare.musicxml+xml") {
+                    state.exportMusicXml().encodeToByteArray()
+                }
             },
             modifier = Modifier.weight(1f),
             contentPadding = PaddingValues(horizontal = 8.dp, vertical = 10.dp),
         ) { Text("MusicXML", maxLines = 1, softWrap = false, fontSize = 13.sp) }
         OutlinedButton(
             onClick = {
-                val midi = state.exportMidi()
-                val path = exporter.exportBytes(
-                    fileName = "fredonne_melodie.mid",
-                    mimeType = "audio/midi",
-                    bytes = midi,
-                )
-                onStatus("MIDI exporté ($path)")
+                shareFormat("MIDI", "fredonne_melodie.mid", "audio/midi") {
+                    state.exportMidi()
+                }
             },
             modifier = Modifier.weight(1f),
             contentPadding = PaddingValues(horizontal = 8.dp, vertical = 10.dp),
         ) { Text("MIDI", maxLines = 1, softWrap = false, fontSize = 13.sp) }
         OutlinedButton(
             onClick = {
-                val abc = state.exportAbc()
-                val path = exporter.exportBytes(
-                    fileName = "fredonne_partition.abc",
-                    mimeType = "text/vnd.abc",
-                    bytes = abc.encodeToByteArray(),
-                )
-                onStatus("ABC exporté ($path)")
+                shareFormat("ABC", "fredonne_partition.abc", "text/vnd.abc") {
+                    state.exportAbc().encodeToByteArray()
+                }
             },
             modifier = Modifier.weight(1f),
             contentPadding = PaddingValues(horizontal = 8.dp, vertical = 10.dp),

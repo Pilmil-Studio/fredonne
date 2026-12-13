@@ -32,11 +32,6 @@ class IosScoreExporter : ScoreExporter {
     // UIKit ne retient pas le délégué du sélecteur.
     private var activeDelegate: NSObject? = null
 
-    override fun exportBytes(fileName: String, mimeType: String, bytes: ByteArray): String {
-        shareBytes(fileName, mimeType, bytes) {}
-        return fileName
-    }
-
     override fun shareBytes(fileName: String, mimeType: String, bytes: ByteArray, onResult: (ExportResult) -> Unit) {
         val url = writeTemporaryFile(fileName, bytes)
         val rootVc = findRootViewController()

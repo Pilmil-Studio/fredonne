@@ -24,12 +24,6 @@ class AndroidScoreExporter(
     private val onLaunchCreateDocument: (fileName: String, bytes: ByteArray, onResult: (ExportResult) -> Unit) -> Unit,
 ) : ScoreExporter {
 
-    override fun exportBytes(fileName: String, mimeType: String, bytes: ByteArray): String {
-        val file = writeExportFile(fileName, bytes)
-        runCatching { openChooser(file, mimeType, bytes) }
-        return file.absolutePath
-    }
-
     override fun shareBytes(fileName: String, mimeType: String, bytes: ByteArray, onResult: (ExportResult) -> Unit) {
         val opened = runCatching { openChooser(writeExportFile(fileName, bytes), mimeType, bytes) }.isSuccess
         onResult(if (opened) ExportResult.Opened else ExportResult.Failed)
@@ -79,10 +73,10 @@ class AndroidScoreExporter(
                     ?: return@runCatching null
                 try {
                     resolver.openOutputStream(uri)?.use { it.write(bytes) }
-                        ?: return@runCatching null
+                        ?: error("Flux de destination indisponible")
                     values.clear()
                     values.put(MediaStore.Downloads.IS_PENDING, 0)
-                    resolver.update(uri, values, null, null)
+                    check(resolver.update(uri, values, null, null) == 1)
                     "Téléchargements/$fileName"
                 } catch (e: Exception) {
                     resolver.delete(uri, null, null)
@@ -125,7 +119,10 @@ actual fun rememberScoreExporter(): ScoreExporter {
     return remember(context, createDocLauncher) {
         AndroidScoreExporter(context) { fileName, bytes, onResult ->
             pendingSave = Triple(fileName, bytes, onResult)
-            createDocLauncher.launch(fileName)
+            runCatching { createDocLauncher.launch(fileName) }.onFailure {
+                pendingSave = null
+                onResult(ExportResult.Failed)
+            }
         }
     }
 }

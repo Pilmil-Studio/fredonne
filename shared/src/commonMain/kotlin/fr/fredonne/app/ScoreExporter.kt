@@ -16,7 +16,6 @@ sealed interface ExportResult {
  * Exporteur hors-ligne de partitions (MusicXML, MIDI, PDF) sans aucune permission de stockage.
  */
 interface ScoreExporter {
-    fun exportBytes(fileName: String, mimeType: String, bytes: ByteArray): String
     fun shareBytes(fileName: String, mimeType: String, bytes: ByteArray, onResult: (ExportResult) -> Unit)
     fun saveBytes(fileName: String, mimeType: String, bytes: ByteArray, onResult: (ExportResult) -> Unit)
 }
