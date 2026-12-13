@@ -10,7 +10,7 @@ data class ImportedFile(
 )
 
 /**
- * Sélecteur de fichiers hors-ligne (.abc, .musicxml, .xml, .mid) sans permission de stockage.
+ * Sélecteur de fichiers hors-ligne (.abc, .musicxml, .mxl, .xml, .mid) sans permission de stockage.
  */
 interface ScoreImporter {
     fun pickFile()
