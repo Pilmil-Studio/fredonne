@@ -163,7 +163,7 @@ object MxlArchive {
                 when (bits(2)) {
                     0 -> stored()
                     1 -> codes(FIXED_LIT, FIXED_DIST)
-                    2 -> dynamic()
+                    2 -> dynamicCodes()
                     else -> throw IllegalArgumentException("Données DEFLATE invalides.")
                 }
             } while (last == 0)
@@ -234,7 +234,7 @@ object MxlArchive {
             }
         }
 
-        private fun dynamic() {
+        private fun dynamicCodes() {
             val nlen = bits(5) + 257
             val ndist = bits(5) + 1
             val ncode = bits(4) + 4
