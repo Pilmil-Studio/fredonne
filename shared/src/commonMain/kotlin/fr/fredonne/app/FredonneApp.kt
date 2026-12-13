@@ -2847,6 +2847,36 @@ private fun ExportTabContent(
         }
     }
 
+    val audioScope = rememberCoroutineScope()
+    var audioRendering by remember { mutableStateOf(false) }
+    fun shareAudio() {
+        if (audioRendering) return
+        audioRendering = true
+        onStatus("Préparation de l'audio…")
+        val snapshot = state
+        audioScope.launch {
+            val rendered = withContext(Dispatchers.Default) {
+                runCatching { renderMelodyWav(snapshot) }
+            }
+            audioRendering = false
+            rendered.onSuccess { wav ->
+                exporter.shareBytes("fredonne_melodie.wav", "audio/wav", wav) { result ->
+                    onStatus(when (result) {
+                        is ExportResult.Done -> "Fichier audio partagé"
+                        ExportResult.Opened -> "Partage du fichier audio ouvert"
+                        ExportResult.Cancelled -> "Partage du fichier audio annulé"
+                        ExportResult.Failed -> "Impossible de partager le fichier audio"
+                    })
+                }
+            }.onFailure { error ->
+                onStatus(
+                    (error as? AudioExportException)?.message
+                        ?: "Impossible de créer le fichier audio",
+                )
+            }
+        }
+    }
+
     Text("Autres formats de fichier", fontWeight = FontWeight.Medium, fontSize = 13.sp)
     Row(
         modifier = Modifier.fillMaxWidth(),
@@ -2880,6 +2910,24 @@ private fun ExportTabContent(
             contentPadding = PaddingValues(horizontal = 8.dp, vertical = 10.dp),
         ) { Text("ABC", maxLines = 1, softWrap = false, fontSize = 13.sp) }
     }
+    OutlinedButton(
+        onClick = { shareAudio() },
+        enabled = !audioRendering,
+        modifier = Modifier.fillMaxWidth(),
+        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 10.dp),
+    ) {
+        Text(
+            if (audioRendering) "Préparation de l'audio…" else "Audio (WAV)",
+            maxLines = 1,
+            softWrap = false,
+            fontSize = 13.sp,
+        )
+    }
+    Text(
+        text = "Écoute de la mélodie avec le son de l'instrument choisi.",
+        fontSize = 12.sp,
+        color = MutedInk,
+    )
 }
 
 @Composable
