@@ -153,4 +153,110 @@ class EditorStateHumTest {
         assertEquals(Pitch(Step.D, 4, 0), writtenNote.pitch)
         assertFalse(displayedForClarinet.measures.isEmpty())
     }
+
+    private fun deterministicNoise(size: Int, amplitude: Float, seedStart: Int = 1234567): FloatArray {
+        var seed = seedStart
+        return FloatArray(size) {
+            seed = (seed * 1103515245 + 12345) and 0x7fffffff
+            (((seed / 2147483647.0) * 2.0 - 1.0) * amplitude).toFloat()
+        }
+    }
+
+    private fun sineSamples(freqHz: Double, size: Int, amplitude: Float): FloatArray =
+        FloatArray(size) { i ->
+            (amplitude * sin(2.0 * PI * freqHz * i / HUM_SAMPLE_RATE)).toFloat()
+        }
+
+    @Test
+    fun `transcribeHumSamples rejette un bruit pur et propose un message de reessai`() {
+        val noise = deterministicNoise(HUM_SAMPLE_RATE, amplitude = 0.35f)
+        val outcome = transcribeHumSamples(
+            samples = noise,
+            bpm = 96,
+            time = TimeSignature(4, 4),
+            key = Key(Step.C, 0, Mode.MAJOR),
+        )
+        assertEquals(HumTranscriptionOutcome.Unreliable, outcome)
+        val message = humOutcomeMessage(outcome)
+        assertTrue(message.contains("bruit", ignoreCase = true))
+        assertTrue(message.contains("réessayez", ignoreCase = true))
+    }
+
+    @Test
+    fun `transcribeHumSamples accepte une voix douce sans ecarter un signal faible`() {
+        val softVoice = sineSamples(261.63, (HUM_SAMPLE_RATE * 0.6).toInt(), amplitude = 0.025f)
+        val outcome = transcribeHumSamples(
+            samples = softVoice,
+            bpm = 120,
+            time = TimeSignature(4, 4),
+            key = Key(Step.C, 0, Mode.MAJOR),
+        )
+        assertTrue(outcome is HumTranscriptionOutcome.Success)
+        val notes = outcome.melody.measures.flatMap { it.events }.filterIsInstance<Note>()
+        assertTrue(notes.isNotEmpty())
+        assertEquals(Pitch(Step.C, 4, 0), notes.first().pitch)
+    }
+
+    @Test
+    fun `transcribeHumSamples accepte une phrase entrecoupee de silences`() {
+        val phrase = FloatArray(12_800) +
+            sineSamples(261.63, 6_400, amplitude = 0.2f) +
+            FloatArray(16_000) +
+            sineSamples(329.63, 6_400, amplitude = 0.2f) +
+            FloatArray(12_800)
+        val outcome = transcribeHumSamples(
+            samples = phrase,
+            bpm = 120,
+            time = TimeSignature(4, 4),
+            key = Key(Step.C, 0, Mode.MAJOR),
+        )
+        assertTrue(outcome is HumTranscriptionOutcome.Success)
+        val events = outcome.melody.measures.flatMap { it.events }
+        val pitches = events.filterIsInstance<Note>().map { it.pitch }
+        assertEquals(listOf(Pitch(Step.C, 4, 0), Pitch(Step.E, 4, 0)), pitches)
+        assertTrue(events.any { it is Rest })
+    }
+
+    @Test
+    fun `transcribeHumSamples rejette un signal mele de bruit et de ton`() {
+        val tone = sineSamples(261.63, HUM_SAMPLE_RATE, amplitude = 0.25f)
+        val noise = deterministicNoise(HUM_SAMPLE_RATE, amplitude = 0.20f)
+        val mixedSimultaneous = FloatArray(HUM_SAMPLE_RATE) { i -> tone[i] + noise[i] }
+
+        assertEquals(
+            HumTranscriptionOutcome.Unreliable,
+            transcribeHumSamples(
+                samples = mixedSimultaneous,
+                bpm = 96,
+                time = TimeSignature(4, 4),
+                key = Key(Step.C, 0, Mode.MAJOR),
+            ),
+        )
+
+        val mixedSequential = deterministicNoise(16_000, amplitude = 0.25f) +
+            sineSamples(329.63, 4_800, amplitude = 0.25f) +
+            deterministicNoise(16_000, amplitude = 0.25f)
+        assertEquals(
+            HumTranscriptionOutcome.Unreliable,
+            transcribeHumSamples(
+                samples = mixedSequential,
+                bpm = 96,
+                time = TimeSignature(4, 4),
+                key = Key(Step.C, 0, Mode.MAJOR),
+            ),
+        )
+    }
+
+    @Test
+    fun `humOutcomeMessage distingue chaque motif de rejet avec consigne de reessai`() {
+        val rejectionMessages = listOf(
+            HumTranscriptionOutcome.TooShort,
+            HumTranscriptionOutcome.Silent,
+            HumTranscriptionOutcome.Empty,
+            HumTranscriptionOutcome.Unreliable,
+        ).map { humOutcomeMessage(it) }
+
+        assertTrue(rejectionMessages.all { it.isNotBlank() && it.contains("réessayez", ignoreCase = true) })
+        assertEquals(rejectionMessages.size, rejectionMessages.toSet().size)
+    }
 }
