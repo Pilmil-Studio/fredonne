@@ -112,7 +112,6 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import fr.fredonne.core.music.AudioMelodyTranscriber
 import fr.fredonne.core.music.ChromaticTuner
 import fr.fredonne.core.music.Clef
 import fr.fredonne.core.music.StaffHeader
@@ -886,26 +885,12 @@ fun FredonneApp(
         HumDialog(
             state = state,
             player = player,
-            onStopMainPlayback = {
-                if (isPlaying) {
-                    player.stop()
-                    isPlaying = false
-                    playingPosition = null
-                }
-            },
+            onStopMainPlayback = { stopPlayback() },
             onApplyMelody = { transcribed ->
-                player.stop()
-                isPlaying = false
-                playingPosition = null
                 state = state.applyTranscribedMelody(transcribed)
                 showHumDialog = false
             },
-            onDismiss = {
-                player.stop()
-                isPlaying = false
-                playingPosition = null
-                showHumDialog = false
-            },
+            onDismiss = { showHumDialog = false },
         )
     }
 
@@ -3115,11 +3100,12 @@ private fun TunerDialog(
     val tuner = remember(referenceA4Hz) { ChromaticTuner(referenceA4Hz = referenceA4Hz) }
     var reading by remember { mutableStateOf<TunerReading?>(null) }
 
+    var micAvailable by remember(tuner) { mutableStateOf(true) }
     DisposableEffect(tuner) {
         val session = createLiveMicSession()
         val ring = FloatArray(2048)
         var filled = 0
-        session?.start(16_000) { chunk ->
+        micAvailable = session?.start(16_000) { chunk ->
             for (s in chunk) {
                 if (filled < ring.size) {
                     ring[filled++] = s
@@ -3131,7 +3117,7 @@ private fun TunerDialog(
             if (filled >= 1024) {
                 reading = tuner.analyzeSamples(ring.copyOf(filled), 16_000)
             }
-        }
+        } == true
         onDispose { session?.stop() }
     }
 
@@ -3145,7 +3131,9 @@ private fun TunerDialog(
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 val r = reading
-                if (r == null) {
+                if (!micAvailable) {
+                    Text("Impossible de démarrer le microphone.", color = WarnAmber)
+                } else if (r == null) {
                     Text("Jouez ou fredonnez une note…", color = MutedInk)
                 } else {
                     val noteName = frenchNoteName(r.nearestPitch.step) + when (r.nearestPitch.alter) {
@@ -3214,6 +3202,14 @@ private fun HumDialog(
         stopPreviewPlayback()
     }
 
+    OnAppBackground {
+        if (recording) {
+            stopMicAndCapture()
+            status = "Enregistrement interrompu. Réessayez."
+        }
+        if (previewPlaying) stopPreviewPlayback()
+    }
+
     LaunchedEffect(Unit) {
         onStopMainPlayback()
     }
@@ -3259,9 +3255,13 @@ private fun HumDialog(
                                 session = mic
                                 val current = HumCapture(scope)
                                 capture = current
-                                recording = true
-                                status = "Enregistrement en cours… Fredonnez puis appuyez sur Terminer."
-                                mic.start(HUM_SAMPLE_RATE) { chunk -> current.offer(chunk) }
+                                recording = mic.start(HUM_SAMPLE_RATE) { chunk -> current.offer(chunk) }
+                                if (recording) {
+                                    status = "Fredonnez jusqu’à 20 secondes puis appuyez sur Terminer."
+                                } else {
+                                    stopMicAndCapture()
+                                    status = "Impossible de démarrer le microphone. Réessayez."
+                                }
                             } else {
                                 recording = false
                                 session?.stop()
@@ -3299,6 +3299,10 @@ private fun HumDialog(
                                                 status = "Écoutez la transcription avant de remplacer la portée."
                                             }
                                         }
+                                    } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                                        throw cancelled
+                                    } catch (_: Exception) {
+                                        status = "La transcription a échoué. Réessayez."
                                     } finally {
                                         busy = false
                                         transcriptionJob = null

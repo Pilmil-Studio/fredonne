@@ -78,26 +78,26 @@ actual fun createLiveMicSession(): LiveMicSession? = IosLiveMicSession()
 private class IosLiveMicSession : LiveMicSession {
     private var engine: AVAudioEngine? = null
 
-    override fun start(sampleRate: Int, onSamples: (FloatArray) -> Unit) {
+    override fun start(sampleRate: Int, onSamples: (FloatArray) -> Unit): Boolean {
         stop()
 
         val session = AVAudioSession.sharedInstance()
-        if (session.recordPermission != AVAudioSessionRecordPermissionGranted) return
+        if (session.recordPermission != AVAudioSessionRecordPermissionGranted) return false
 
-        session.setCategory(
+        val configured = session.setCategory(
             AVAudioSessionCategoryPlayAndRecord,
             mode = AVAudioSessionModeMeasurement,
             options = AVAudioSessionCategoryOptionDefaultToSpeaker,
             error = null,
         )
-        session.setActive(true, error = null)
+        if (!configured || !session.setActive(true, error = null)) return false
 
         val audioEngine = AVAudioEngine()
         val inputNode = audioEngine.inputNode
         val inputFormat = inputNode.outputFormatForBus(0u)
         val inputSampleRate = inputFormat.sampleRate
         val inputChannels = inputFormat.channelCount.toInt()
-        if (inputSampleRate <= 0.0 || inputChannels <= 0) return
+        if (inputSampleRate <= 0.0 || inputChannels <= 0) return false
 
         inputNode.installTapOnBus(
             bus = 0u,
@@ -133,9 +133,10 @@ private class IosLiveMicSession : LiveMicSession {
         audioEngine.prepare()
         if (!audioEngine.startAndReturnError(null)) {
             runCatching { inputNode.removeTapOnBus(0u) }
-            return
+            return false
         }
         engine = audioEngine
+        return true
     }
 
     override fun stop() {
