@@ -217,6 +217,7 @@ fun FredonneApp(
     val restored = remember { if (initialEditorState == null) autosaver.restore() else null }
     var currentScoreId by remember { mutableStateOf(restored?.id) }
     var showSaveError by remember { mutableStateOf(false) }
+    var lastWriteFailed by remember { mutableStateOf(false) }
     var showLibraryScreen by rememberSaveable { mutableStateOf(false) }
     // Relue d'emblée si la bibliothèque était ouverte avant une rotation.
     var libraryEntries by remember {
@@ -235,7 +236,8 @@ fun FredonneApp(
 
     fun applyResult(result: AutosaveResult): Boolean {
         currentScoreId = result.score.id
-        if (!result.saved) showSaveError = true
+        lastWriteFailed = !result.saved
+        if (lastWriteFailed) showSaveError = true
         return result.saved
     }
 
@@ -320,19 +322,19 @@ fun FredonneApp(
     var readingMode by rememberSaveable { mutableStateOf(false) }
     var lyricsInputMode by rememberSaveable { mutableStateOf(false) }
     var baseOctave by remember { mutableIntStateOf(4) }
-    val latestState by rememberUpdatedState(state)
-    val latestIsPlaying by rememberUpdatedState(isPlaying)
+    var playbackGeneration by remember { mutableIntStateOf(0) }
     val playbackScope = rememberCoroutineScope()
 
     fun launchPlayback() {
-        val current = latestState
+        val generation = ++playbackGeneration
+        val current = state
         val loopOffset = current.activeLoop?.startMeasure ?: 0
         player.playMelody(
             melody = current.playbackMelody,
             bpm = current.effectivePlaybackBpm,
             onEventPlaying = { m, e ->
                 playbackScope.launch(Dispatchers.Main.immediate) {
-                    if (!isPlaying) return@launch
+                    if (!isPlaying || generation != playbackGeneration) return@launch
                     val globalMeasure = m + loopOffset
                     playingPosition = globalMeasure to e
                     state = state.setCursor(globalMeasure, e + 1)
@@ -340,7 +342,8 @@ fun FredonneApp(
             },
             onFinished = {
                 playbackScope.launch(Dispatchers.Main.immediate) {
-                    if (latestIsPlaying && latestState.loopEnabled) {
+                    if (!isPlaying || generation != playbackGeneration) return@launch
+                    if (state.loopEnabled) {
                         launchPlayback()
                     } else {
                         isPlaying = false
@@ -358,9 +361,10 @@ fun FredonneApp(
     }
 
     fun stopPlayback() {
-        player.stop()
+        playbackGeneration++
         isPlaying = false
         playingPosition = null
+        player.stop()
     }
 
     /** Change de partition après enregistrement de la courante ; ne change rien en cas d'échec. */
@@ -378,15 +382,11 @@ fun FredonneApp(
 
     /** Import ou exemple : une partition déjà enregistrée est conservée, le contenu en ouvre une autre. */
     fun openContent(content: EditorState) {
-        if (!persist()) return
-        if (currentScoreId == null) {
-            state = content
-        } else {
-            switchTo(CurrentScore(null, content.copy(title = "", undoStack = emptyList(), redoStack = emptyList())))
-        }
+        switchTo(CurrentScore(null, content.copy(title = "", undoStack = emptyList(), redoStack = emptyList())))
     }
 
     fun openLibrary() {
+        stopPlayback()
         persist()
         libraryEntries = libraryRepository.list()
         showLibraryScreen = true
@@ -417,7 +417,8 @@ fun FredonneApp(
                 title = {
                     Column {
                         Text(
-                            text = state.title.ifBlank { "Fredonne" },
+                            text = if (lastWriteFailed) "Échec de l’enregistrement" else state.title.ifBlank { "Fredonne" },
+                            color = if (lastWriteFailed) WarnAmber else InkColor,
                             fontWeight = FontWeight.SemiBold,
                             fontSize = 19.sp,
                             maxLines = 1,
@@ -444,9 +445,7 @@ fun FredonneApp(
                     IconButton(
                         onClick = {
                             if (isPlaying) {
-                                player.stop()
-                                isPlaying = false
-                                playingPosition = null
+                                stopPlayback()
                             } else {
                                 isPlaying = true
                                 launchPlayback()
@@ -555,7 +554,7 @@ fun FredonneApp(
                 AssistChip(
                     onClick = { showKeyDialog = true },
                     label = {
-                        Text("Tonalité : ${formatKeyLabel(state.melody.key)} (${state.melody.time.beats}/${state.melody.time.unit})")
+                        Text("Sons réels · ${formatKeyLabel(state.melody.key)} (${state.melody.time.beats}/${state.melody.time.unit})")
                     },
                 )
                 AssistChip(
@@ -906,9 +905,7 @@ fun FredonneApp(
             confirmButton = {
                 TextButton(
                     onClick = {
-                        player.stop()
-                        isPlaying = false
-                        playingPosition = null
+                        stopPlayback()
                         state = state.clearAll()
                         showConfirmClearDialog = false
                     },
@@ -939,8 +936,8 @@ fun FredonneApp(
             title = { Text("Enregistrement impossible") },
             text = {
                 Text(
-                    "L'opération n'a pas pu être écrite sur l'appareil. La partition reste ouverte. " +
-                        "Libérez de l'espace puis réessayez.",
+                    "La partition reste ouverte. Vérifiez l’espace disponible avant de réessayer. " +
+                        "Le bouton ci-dessous enregistre uniquement la partition en cours.",
                 )
             },
             confirmButton = {
