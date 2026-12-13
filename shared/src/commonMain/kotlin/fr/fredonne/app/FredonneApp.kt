@@ -153,6 +153,10 @@ import fr.fredonne.core.music.TapTempoTracker
 import fr.fredonne.core.music.TunerReading
 import fr.fredonne.core.music.TuningStatus
 import fr.fredonne.core.music.VoiceCrossing
+import fr.fredonne.core.music.beamGroups
+import fr.fredonne.core.music.beamStemUp
+import fr.fredonne.core.music.flagCount
+import fr.fredonne.core.music.layoutBeam
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -1586,6 +1590,25 @@ private fun StaffCanvas(
                             sysTopOffset + numberHeight,
                         )
 
+                        // Ligatures : sens et extrémité des hampes communs à chaque groupe (axe écran vers le bas).
+                        val beamedStems = mutableMapOf<Int, Pair<Boolean, Float>>()
+                        val beamLayouts = melody.beamGroups(layout.index).map { group ->
+                            val notes = group.map { measure.events[it.eventIndex] as Note }
+                            val stemUp = beamStemUp(notes.map { it.pitch.diatonic - bottomLineDiatonic - 4 })
+                            val stemOffset = lineSpacing * (0.62f - 0.07f) * if (stemUp) 1f else -1f
+                            val beam = layoutBeam(
+                                notes = group,
+                                stemXs = group.map { layout.eventXs[it.eventIndex] + stemOffset },
+                                headYs = notes.map { -yForPitch(it.pitch) },
+                                stemUp = stemUp,
+                                spacing = lineSpacing,
+                                stemLength = lineSpacing * 2.75f,
+                                stemWidth = lineSpacing * 0.115f,
+                            )
+                            group.forEachIndexed { i, note -> beamedStems[note.eventIndex] = stemUp to -beam.stemEndYs[i] }
+                            beam
+                        }
+
                         val accidentals = MeasureAccidentals(melody.key)
                         measure.events.forEachIndexed { eIdx, event ->
                             val cx = layout.eventXs[eIdx]
@@ -1665,17 +1688,15 @@ private fun StaffCanvas(
                                     }
 
                                     if (!isWhole) {
-                                        val stemUp = d < bottomLineDiatonic + 4
+                                        val beamed = beamedStems[eIdx]
+                                        val stemUp = beamed?.first ?: (d < bottomLineDiatonic + 4)
                                         val stemInset = lineSpacing * 0.07f
                                         val stemX = if (stemUp) cx + rx - stemInset else cx - rx + stemInset
-                                        val stemEndY = if (stemUp) cy - lineSpacing * 2.75f else cy + lineSpacing * 2.75f
+                                        val stemEndY = beamed?.second
+                                            ?: if (stemUp) cy - lineSpacing * 2.75f else cy + lineSpacing * 2.75f
                                         drawLine(noteColor, Offset(stemX, cy), Offset(stemX, stemEndY), strokeWidth = lineSpacing * 0.115f)
 
-                                        val flags = when {
-                                            event.written <= Durations.SIXTEENTH -> 2
-                                            event.written <= Durations.EIGHTH -> 1
-                                            else -> 0
-                                        }
+                                        val flags = if (beamed == null) flagCount(event.written) else 0
                                         repeat(flags) { f ->
                                             val flagStep = f * lineSpacing * 0.45f
                                             val fy = if (stemUp) stemEndY + flagStep else stemEndY - flagStep
@@ -1732,6 +1753,20 @@ private fun StaffCanvas(
                                         drawPath(paths.getValue(rest.symbol), color = restColor)
                                     }
                                 }
+                            }
+                        }
+
+                        for (beamLayout in beamLayouts) {
+                            val half = beamLayout.thickness / 2f
+                            for (segment in beamLayout.segments) {
+                                val path = Path().apply {
+                                    moveTo(segment.startX, -segment.startY - half)
+                                    lineTo(segment.endX, -segment.endY - half)
+                                    lineTo(segment.endX, -segment.endY + half)
+                                    lineTo(segment.startX, -segment.startY + half)
+                                    close()
+                                }
+                                drawPath(path, color = InkColor)
                             }
                         }
 

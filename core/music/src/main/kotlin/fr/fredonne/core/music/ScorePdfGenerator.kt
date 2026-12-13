@@ -238,10 +238,33 @@ object ScorePdfGenerator {
 
                 val accidentals = MeasureAccidentals(written.key)
                 var eventCursorX = measureStartX + 6f * stretch
-                measure.events.forEachIndexed { eIdx, event ->
-                    val slotW = spec.slots[eIdx] * stretch
+                val eventCxs = spec.slots.map { slot ->
+                    val slotW = slot * stretch
                     val cx = eventCursorX + slotW * 0.5f
                     eventCursorX += slotW
+                    cx
+                }
+
+                // Ligatures : sens et extrémité des hampes communs à chaque groupe.
+                val beamedStems = mutableMapOf<Int, Pair<Boolean, Float>>()
+                val beamLayouts = written.beamGroups(globalMeasureIdx).map { group ->
+                    val positions = group.map { (measure.events[it.eventIndex] as Note).pitch.diatonic - bottomLineDiatonic }
+                    val stemUp = beamStemUp(positions.map { it - 4 })
+                    val layout = layoutBeam(
+                        notes = group,
+                        stemXs = group.map { eventCxs[it.eventIndex] + if (stemUp) 4f else -4f },
+                        headYs = positions.map { bottomLineY + it * stepHalf },
+                        stemUp = stemUp,
+                        spacing = lineSpacing,
+                        stemLength = lineSpacing * 2.85f,
+                        stemWidth = 1.15f,
+                    )
+                    group.forEachIndexed { i, note -> beamedStems[note.eventIndex] = stemUp to layout.stemEndYs[i] }
+                    layout
+                }
+
+                measure.events.forEachIndexed { eIdx, event ->
+                    val cx = eventCxs[eIdx]
 
                     when (event) {
                         is Note -> {
@@ -280,16 +303,14 @@ object ScorePdfGenerator {
 
                             // Hampe selon la règle d'Elaine Gould
                             if (!isWhole) {
-                                val stemUp = d < bottomLineDiatonic + 4
+                                val beamed = beamedStems[eIdx]
+                                val stemUp = beamed?.first ?: (d < bottomLineDiatonic + 4)
                                 val stemX = if (stemUp) cx + rx - 0.5f else cx - rx + 0.5f
-                                val stemEndY = if (stemUp) cy + lineSpacing * 2.85f else cy - lineSpacing * 2.85f
+                                val stemEndY = beamed?.second
+                                    ?: if (stemUp) cy + lineSpacing * 2.85f else cy - lineSpacing * 2.85f
                                 drawLine(content, stemX, cy, stemX, stemEndY, 1.15f, 0.12f, 0.11f, 0.10f)
 
-                                val flags = when {
-                                    event.written <= Durations.SIXTEENTH -> 2
-                                    event.written <= Durations.EIGHTH -> 1
-                                    else -> 0
-                                }
+                                val flags = if (beamed == null) flagCount(event.written) else 0
                                 repeat(flags) { f ->
                                     val fy = if (stemUp) stemEndY - f * 4.5f else stemEndY + f * 4.5f
                                     val tipY = if (stemUp) fy - 7f else fy + 7f
@@ -354,6 +375,17 @@ object ScorePdfGenerator {
                             val rest = event.staffMark()
                             drawSymbol(content, rest.symbol, cx + rest.x * lineSpacing, bottomLineY + rest.y * lineSpacing, lineSpacing)
                         }
+                    }
+                }
+
+                for (layout in beamLayouts) {
+                    val half = layout.thickness / 2f
+                    for (beam in layout.segments) {
+                        content.appendLine("0.12 0.11 0.10 rg")
+                        content.appendLine("${fmt(beam.startX)} ${fmt(beam.startY + half)} m")
+                        content.appendLine("${fmt(beam.endX)} ${fmt(beam.endY + half)} l")
+                        content.appendLine("${fmt(beam.endX)} ${fmt(beam.endY - half)} l")
+                        content.appendLine("${fmt(beam.startX)} ${fmt(beam.startY - half)} l h f")
                     }
                 }
 
