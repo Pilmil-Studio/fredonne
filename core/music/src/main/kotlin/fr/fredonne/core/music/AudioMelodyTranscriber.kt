@@ -17,6 +17,8 @@ data class MelodyTranscriptionResult(
     val voicedFrameCount: Int = 0,
     val activeFrameCount: Int = 0,
     val averageConfidence: Double = 0.0,
+    /** Meilleure transcription possible, même peu fiable : à ne montrer qu'avec un avertissement. */
+    val candidate: Melody = melody,
 ) {
     val isReliable: Boolean get() = status == MelodyTranscriptionStatus.RELIABLE
 }
@@ -142,16 +144,26 @@ class AudioMelodyTranscriber(
             .dropLastWhile { it.midi == null }
 
         val quality = assessQuality(estimates, smoothedMidi, cleaned)
-        if (quality.status != MelodyTranscriptionStatus.RELIABLE) {
-            return MelodyTranscriptionResult(
-                melody = Melody(key, time, emptyList()),
-                status = quality.status,
-                voicedFrameCount = quality.voicedFrameCount,
-                activeFrameCount = quality.activeFrameCount,
-                averageConfidence = quality.averageConfidence,
-            )
-        }
+        val empty = Melody(key, time, emptyList())
+        val built = if (cleaned.any { it.midi != null }) buildMelody(cleaned, bpm, time, key, grid) else empty
+        val reliable = quality.status == MelodyTranscriptionStatus.RELIABLE
+        return MelodyTranscriptionResult(
+            melody = if (reliable) built else empty,
+            status = quality.status,
+            voicedFrameCount = quality.voicedFrameCount,
+            activeFrameCount = quality.activeFrameCount,
+            averageConfidence = quality.averageConfidence,
+            candidate = built,
+        )
+    }
 
+    private fun buildMelody(
+        cleaned: List<RawSegment>,
+        bpm: Int,
+        time: TimeSignature,
+        key: Key,
+        grid: Fraction,
+    ): Melody {
         // Fusionner les segments consécutifs identiques après nettoyage
         val merged = mutableListOf<RawSegment>()
         for (seg in cleaned) {
@@ -182,13 +194,7 @@ class AudioMelodyTranscriber(
         }
 
         // 4. Découpage propre en mesures selon time.measureLength
-        return MelodyTranscriptionResult(
-            melody = packIntoMeasures(events, time, key),
-            status = MelodyTranscriptionStatus.RELIABLE,
-            voicedFrameCount = quality.voicedFrameCount,
-            activeFrameCount = quality.activeFrameCount,
-            averageConfidence = quality.averageConfidence,
-        )
+        return packIntoMeasures(events, time, key)
     }
 
     private fun assessQuality(

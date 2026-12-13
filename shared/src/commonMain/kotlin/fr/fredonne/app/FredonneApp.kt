@@ -3419,6 +3419,7 @@ private fun HumDialog(
     var session by remember { mutableStateOf<LiveMicSession?>(null) }
     var transcriptionJob by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
     var previewMelody by remember { mutableStateOf<Melody?>(null) }
+    var doubtfulCandidate by remember { mutableStateOf<Melody?>(null) }
     var previewPlaying by remember { mutableStateOf(false) }
     var previewPlayingPos by remember { mutableStateOf<Pair<Int, Int>?>(null) }
     var previewToken by remember { mutableIntStateOf(0) }
@@ -3497,6 +3498,7 @@ private fun HumDialog(
                                     return@Button
                                 }
                                 previewMelody = null
+                                doubtfulCandidate = null
                                 session = mic
                                 val current = HumCapture(scope)
                                 capture = current
@@ -3527,6 +3529,7 @@ private fun HumDialog(
                                             )
                                         }
                                         previewMelody = (outcome as? HumTranscriptionOutcome.Success)?.melody
+                                        doubtfulCandidate = (outcome as? HumTranscriptionOutcome.Unreliable)?.candidate
                                         status = humOutcomeMessage(outcome)
                                     } catch (cancelled: kotlinx.coroutines.CancellationException) {
                                         throw cancelled
@@ -3542,6 +3545,19 @@ private fun HumDialog(
                         modifier = Modifier.fillMaxWidth(),
                     ) {
                         Text(if (recording) "Terminer et transcrire" else "Enregistrer")
+                    }
+                    val candidate = doubtfulCandidate
+                    if (candidate != null && !recording && !busy) {
+                        OutlinedButton(
+                            onClick = {
+                                previewMelody = candidate
+                                doubtfulCandidate = null
+                                status = "Transcription incertaine : écoutez-la et vérifiez les notes avant de remplacer la portée."
+                            },
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Text("Afficher quand même")
+                        }
                     }
                 } else {
                     val displayedPreview = remember(preview, state.instrument) {

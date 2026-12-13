@@ -26,7 +26,8 @@ internal sealed interface HumTranscriptionOutcome {
     data object TooShort : HumTranscriptionOutcome
     data object Silent : HumTranscriptionOutcome
     data object Empty : HumTranscriptionOutcome
-    data object Unreliable : HumTranscriptionOutcome
+    /** [candidate] : transcription douteuse, montrée seulement si le musicien le demande. */
+    data class Unreliable(val candidate: Melody? = null) : HumTranscriptionOutcome
     data class Success(
         val melody: Melody,
         val noteCount: Int,
@@ -41,7 +42,7 @@ internal fun humOutcomeMessage(outcome: HumTranscriptionOutcome): String = when 
         "Aucun son détecté (silence). Approchez-vous du micro et réessayez."
     HumTranscriptionOutcome.Empty ->
         "Aucune note distincte détectée. Fredonnez plus nettement et réessayez."
-    HumTranscriptionOutcome.Unreliable ->
+    is HumTranscriptionOutcome.Unreliable ->
         "Prise trop bruitée ou peu fiable. Rapprochez-vous du micro dans un endroit calme et réessayez."
     is HumTranscriptionOutcome.Success ->
         "Écoutez la transcription avant de remplacer la portée."
@@ -86,7 +87,9 @@ internal fun transcribeHumSamples(
         key = key,
     )
     return when (result.status) {
-        MelodyTranscriptionStatus.UNRELIABLE -> HumTranscriptionOutcome.Unreliable
+        MelodyTranscriptionStatus.UNRELIABLE -> HumTranscriptionOutcome.Unreliable(
+            result.candidate.takeIf { it.transcribedNoteCount() > 0 },
+        )
         MelodyTranscriptionStatus.EMPTY -> HumTranscriptionOutcome.Empty
         MelodyTranscriptionStatus.RELIABLE -> {
             val noteCount = result.melody.transcribedNoteCount()

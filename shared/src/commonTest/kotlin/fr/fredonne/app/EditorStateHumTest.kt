@@ -176,7 +176,7 @@ class EditorStateHumTest {
             time = TimeSignature(4, 4),
             key = Key(Step.C, 0, Mode.MAJOR),
         )
-        assertEquals(HumTranscriptionOutcome.Unreliable, outcome)
+        assertTrue(outcome is HumTranscriptionOutcome.Unreliable)
         val message = humOutcomeMessage(outcome)
         assertTrue(message.contains("bruit", ignoreCase = true))
         assertTrue(message.contains("réessayez", ignoreCase = true))
@@ -223,27 +223,25 @@ class EditorStateHumTest {
         val noise = deterministicNoise(HUM_SAMPLE_RATE, amplitude = 0.20f)
         val mixedSimultaneous = FloatArray(HUM_SAMPLE_RATE) { i -> tone[i] + noise[i] }
 
-        assertEquals(
-            HumTranscriptionOutcome.Unreliable,
+        assertTrue(
             transcribeHumSamples(
                 samples = mixedSimultaneous,
                 bpm = 96,
                 time = TimeSignature(4, 4),
                 key = Key(Step.C, 0, Mode.MAJOR),
-            ),
+            ) is HumTranscriptionOutcome.Unreliable,
         )
 
         val mixedSequential = deterministicNoise(16_000, amplitude = 0.25f) +
             sineSamples(329.63, 4_800, amplitude = 0.25f) +
             deterministicNoise(16_000, amplitude = 0.25f)
-        assertEquals(
-            HumTranscriptionOutcome.Unreliable,
+        assertTrue(
             transcribeHumSamples(
                 samples = mixedSequential,
                 bpm = 96,
                 time = TimeSignature(4, 4),
                 key = Key(Step.C, 0, Mode.MAJOR),
-            ),
+            ) is HumTranscriptionOutcome.Unreliable,
         )
     }
 
@@ -253,7 +251,7 @@ class EditorStateHumTest {
             HumTranscriptionOutcome.TooShort,
             HumTranscriptionOutcome.Silent,
             HumTranscriptionOutcome.Empty,
-            HumTranscriptionOutcome.Unreliable,
+            HumTranscriptionOutcome.Unreliable(),
         ).map { humOutcomeMessage(it) }
 
         assertTrue(rejectionMessages.all { it.isNotBlank() && it.contains("réessayez", ignoreCase = true) })
