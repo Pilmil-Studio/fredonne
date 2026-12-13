@@ -368,9 +368,15 @@ fun FredonneApp(
     fun launchPlayback(firstPass: Boolean = true) {
         val generation = ++playbackGeneration
         val current = state
+        val melody = current.playbackMelody
+        if (melody.measures.none { it.events.isNotEmpty() }) {
+            isPlaying = false
+            playingPosition = null
+            return
+        }
         val loopOffset = current.activeLoop?.startMeasure ?: 0
         player.playMelody(
-            melody = current.playbackMelody,
+            melody = melody,
             bpm = current.effectivePlaybackBpm,
             onEventPlaying = { m, e ->
                 playbackScope.launch(Dispatchers.Main.immediate) {
@@ -411,6 +417,15 @@ fun FredonneApp(
         player.stop()
     }
 
+    fun togglePlayback() {
+        if (isPlaying) {
+            stopPlayback()
+        } else {
+            isPlaying = true
+            launchPlayback()
+        }
+    }
+
     /** Change de partition après enregistrement de la courante ; ne change rien en cas d'échec. */
     fun switchTo(next: CurrentScore): Boolean {
         val result = if (persistenceEnabled) {
@@ -441,16 +456,44 @@ fun FredonneApp(
         showLibraryScreen = true
     }
 
-    // La bibliothèque est déclarée après le pupitre : elle est prioritaire si les deux sont actifs.
     SystemBackHandler(enabled = readingMode) { readingMode = false }
     SystemBackHandler(enabled = showLibraryScreen) { showLibraryScreen = false }
+    if (readingMode) {
+        PupitreScreen(
+            state = state,
+            isPlaying = isPlaying,
+            subtitle = "${formatKeyLabel(state.displayedMelody.key)} · ${state.effectivePlaybackBpm} BPM" +
+                (state.instrument?.let { " · ${instrumentLabel(it)}" } ?: ""),
+            onTogglePlay = ::togglePlayback,
+            onUpdateState = { updated ->
+                val restart = isPlaying
+                if (restart) stopPlayback()
+                state = updated
+                if (restart) {
+                    isPlaying = true
+                    launchPlayback(firstPass = false)
+                }
+            },
+            onDismiss = { readingMode = false },
+        ) { modifier, zoom ->
+            StaffCanvas(
+                state = state,
+                playingPosition = playingPosition,
+                onSelectCursor = { _, _ -> },
+                modifier = modifier,
+                zoom = zoom,
+                editable = false,
+            )
+        }
+        return
+    }
 
     // Clavier système ouvert pendant la saisie des paroles : on libère de la hauteur pour la portée.
     var windowSize by remember { mutableStateOf(IntSize.Zero) }
     var lyricsFieldFocused by remember { mutableStateOf(false) }
     val windowWidth = with(LocalDensity.current) { windowSize.width.toDp() }
     val windowHeight = with(LocalDensity.current) { windowSize.height.toDp() }
-    val compactLyrics = lyricsInputMode && !readingMode && lyricsFieldFocused &&
+    val compactLyrics = lyricsInputMode && lyricsFieldFocused &&
         windowSize.height > 0 && windowHeight < COMPACT_LYRICS_MAX_HEIGHT
     val hideTitle = compactLyrics && windowHeight < COMPACT_LYRICS_HIDE_TITLE_HEIGHT
 
@@ -499,14 +542,7 @@ fun FredonneApp(
                         )
                     }
                     IconButton(
-                        onClick = {
-                            if (isPlaying) {
-                                stopPlayback()
-                            } else {
-                                isPlaying = true
-                                launchPlayback()
-                            }
-                        }
+                        onClick = ::togglePlayback,
                     ) {
                         Icon(
                             imageVector = if (isPlaying) Icons.Default.Stop else Icons.Default.PlayArrow,
@@ -541,10 +577,10 @@ fun FredonneApp(
                             },
                         )
                         androidx.compose.material3.DropdownMenuItem(
-                            text = { Text(if (readingMode) "Mode édition (clavier)" else "Mode pupitre (lecture plein écran)") },
+                            text = { Text("Mode pupitre") },
                             onClick = {
                                 showOverflowMenu = false
-                                readingMode = !readingMode
+                                readingMode = true
                             },
                         )
                         androidx.compose.material3.DropdownMenuItem(
@@ -596,114 +632,97 @@ fun FredonneApp(
                 .padding(horizontal = 12.dp, vertical = 4.dp),
             verticalArrangement = Arrangement.spacedBy(if (compactLyrics) 6.dp else 8.dp),
         ) {
-            if (compactLyrics) {
-                // Barre de réglages masquée au profit de la portée.
-            } else if (!readingMode) {
-            // Barre de réglages : Tonalité / Transposition, Instrument, Exemple / Vider
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                AssistChip(
-                    onClick = { showKeyDialog = true },
-                    label = {
-                        Text("Sons réels · ${formatKeyLabel(state.melody.key)} (${state.melody.time.beats}/${state.melody.time.unit})")
-                    },
-                )
-                AssistChip(
-                    onClick = { showInstrumentDialog = true },
-                    label = {
-                        Text(state.instrument?.let { instrumentLabel(it) } ?: "Instrument : En Ut (standard)")
-                    },
-                )
-                if (state.isTransposingInstrument) {
-                    FilterChip(
-                        selected = state.concertPitchView,
-                        onClick = { state = state.toggleConcertPitchView() },
-                        label = { Text(if (state.concertPitchView) "Sons réels" else "Notes écrites") },
-                        modifier = Modifier.semantics {
-                            contentDescription = if (state.concertPitchView) {
-                                "Affichage et saisie en sons réels. Passer aux notes écrites pour l'instrument"
-                            } else {
-                                "Affichage et saisie en notes écrites pour l'instrument. Passer aux sons réels"
-                            }
-                        },
-                    )
-                }
-                AssistChip(
-                    onClick = { showFormatsDialog = true },
-                    label = { Text("Exporter · Importer") },
-                )
-                AssistChip(
-                    onClick = { showRehearsalDialog = true },
-                    label = {
-                        val suffix = buildString {
-                            if (state.loopEnabled) append(" · M${state.loopStartMeasure + 1}-${state.loopEndMeasure + 1}")
-                            if (state.playbackSpeed != 1.0) append(" · ${state.playbackSpeed}×")
-                        }
-                        Text("Répéter$suffix")
-                    },
-                )
-                AssistChip(
-                    onClick = {
-                        if (micPermission.granted) {
-                            showTunerDialog = true
-                        } else {
-                            pendingMicTool = MIC_TOOL_TUNER
-                            micPermission.request()
-                        }
-                    },
-                    label = { Text("Accordeur") },
-                )
-                AssistChip(
-                    onClick = {
-                        if (micPermission.granted) {
-                            showHumDialog = true
-                        } else {
-                            pendingMicTool = MIC_TOOL_HUM
-                            micPermission.request()
-                        }
-                    },
-                    label = { Text("Fredonner") },
-                )
-                FilterChip(
-                    selected = !lyricsInputMode,
-                    onClick = { lyricsInputMode = false },
-                    label = { Text("Notes") },
-                )
-                FilterChip(
-                    selected = lyricsInputMode,
-                    onClick = {
-                        state = state.ensureNoteSelectedForLyrics()
-                        lyricsInputMode = true
-                    },
-                    label = {
-                        val note = state.noteBeforeCursor
-                        val detail = buildString {
-                            if (!note?.lyric.isNullOrBlank()) append(" : ${note?.lyric}")
-                            if (note?.breathMark == true) append(" '")
-                        }
-                        Text("Paroles$detail")
-                    },
-                )
-            }
-            } else {
+            if (!compactLyrics) {
+                // Barre de réglages : Tonalité / Transposition, Instrument, Exemple / Vider
                 Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Text(
-                        text = "Mode pupitre · ${state.tempoBpm} BPM",
-                        fontSize = 12.sp,
-                        color = palette.muted,
+                    AssistChip(
+                        onClick = { showKeyDialog = true },
+                        label = {
+                            Text("Sons réels · ${formatKeyLabel(state.melody.key)} (${state.melody.time.beats}/${state.melody.time.unit})")
+                        },
                     )
-                    TextButton(onClick = { readingMode = false }) {
-                        Text("Éditer")
+                    AssistChip(
+                        onClick = { showInstrumentDialog = true },
+                        label = {
+                            Text(state.instrument?.let { instrumentLabel(it) } ?: "Instrument : En Ut (standard)")
+                        },
+                    )
+                    if (state.isTransposingInstrument) {
+                        FilterChip(
+                            selected = state.concertPitchView,
+                            onClick = { state = state.toggleConcertPitchView() },
+                            label = { Text(if (state.concertPitchView) "Sons réels" else "Notes écrites") },
+                            modifier = Modifier.semantics {
+                                contentDescription = if (state.concertPitchView) {
+                                    "Affichage et saisie en sons réels. Passer aux notes écrites pour l'instrument"
+                                } else {
+                                    "Affichage et saisie en notes écrites pour l'instrument. Passer aux sons réels"
+                                }
+                            },
+                        )
                     }
+                    AssistChip(
+                        onClick = { showFormatsDialog = true },
+                        label = { Text("Exporter · Importer") },
+                    )
+                    AssistChip(
+                        onClick = { showRehearsalDialog = true },
+                        label = {
+                            val suffix = buildString {
+                                if (state.loopEnabled) append(" · M${state.loopStartMeasure + 1}-${state.loopEndMeasure + 1}")
+                                if (state.playbackSpeed != 1.0) append(" · ${state.playbackSpeed}×")
+                            }
+                            Text("Répéter$suffix")
+                        },
+                    )
+                    AssistChip(
+                        onClick = {
+                            if (micPermission.granted) {
+                                showTunerDialog = true
+                            } else {
+                                pendingMicTool = MIC_TOOL_TUNER
+                                micPermission.request()
+                            }
+                        },
+                        label = { Text("Accordeur") },
+                    )
+                    AssistChip(
+                        onClick = {
+                            if (micPermission.granted) {
+                                showHumDialog = true
+                            } else {
+                                pendingMicTool = MIC_TOOL_HUM
+                                micPermission.request()
+                            }
+                        },
+                        label = { Text("Fredonner") },
+                    )
+                    FilterChip(
+                        selected = !lyricsInputMode,
+                        onClick = { lyricsInputMode = false },
+                        label = { Text("Notes") },
+                    )
+                    FilterChip(
+                        selected = lyricsInputMode,
+                        onClick = {
+                            state = state.ensureNoteSelectedForLyrics()
+                            lyricsInputMode = true
+                        },
+                        label = {
+                            val note = state.noteBeforeCursor
+                            val detail = buildString {
+                                if (!note?.lyric.isNullOrBlank()) append(" : ${note?.lyric}")
+                                if (note?.breathMark == true) append(" '")
+                            }
+                            Text("Paroles$detail")
+                        },
+                    )
                 }
             }
 
@@ -733,7 +752,6 @@ fun FredonneApp(
                 }
             }
 
-            if (!readingMode) {
             if (!compactLyrics) {
                 // Barre de tempo compacte + déplacement du curseur
                 Row(
@@ -864,7 +882,6 @@ fun FredonneApp(
                         singleRow = compactLyrics && windowWidth >= 600.dp,
                     )
                 }
-            }
             }
         }
     }
@@ -1493,6 +1510,8 @@ private fun StaffCanvas(
     playingPosition: Pair<Int, Int>?,
     onSelectCursor: (Int, Int) -> Unit,
     modifier: Modifier = Modifier,
+    zoom: Float = 1f,
+    editable: Boolean = true,
 ) {
     val palette = LocalFredonnePalette.current
     val melody = state.displayedMelody
@@ -1503,7 +1522,7 @@ private fun StaffCanvas(
     val density = LocalDensity.current
 
     // Interligne : toutes les cotes de la portée en dérivent.
-    val lineSpacingDp = if (isLargeScreen()) 14.dp else 10.dp
+    val lineSpacingDp = (if (isLargeScreen()) 14.dp else 10.dp) * zoom
     val lineSpacing = with(density) { lineSpacingDp.toPx() }
     val staffScale = lineSpacingDp / 10.dp
     val clef = Clef.resolveFor(melody, state.instrument)
@@ -1732,7 +1751,7 @@ private fun StaffCanvas(
                 modifier = Modifier
                     .width(canvasWidthDp)
                     .height(totalCanvasHeightDp)
-                    .pointerInput(systemLayouts, melody, systemHeightPx, contentTopPx) {
+                    .then(if (editable) Modifier.pointerInput(systemLayouts, melody, systemHeightPx, contentTopPx) {
                         detectTapGestures { offset ->
                             val sysIdx = ((offset.y - contentTopPx) / systemHeightPx).toInt()
                                 .coerceIn(0, (systemLayouts.size - 1).coerceAtLeast(0))
@@ -1751,7 +1770,7 @@ private fun StaffCanvas(
                                 onSelectCursor(clickedMeasure.index, targetEvent)
                             }
                         }
-                    },
+                    } else Modifier),
             ) {
                 val stepHalf = lineSpacing / 2f
                 val thinStroke = lineSpacing * 0.1f
@@ -2032,7 +2051,7 @@ private fun StaffCanvas(
                                     center = Offset(playX, staffTop - lineSpacing * 0.95f),
                                 )
                             }
-                        } else if (state.cursorMeasure == layout.index) {
+                        } else if (editable && state.cursorMeasure == layout.index) {
                             val cursorX = when {
                                 measure.events.isEmpty() -> layout.startX + measurePadPx
                                 state.cursorEventIndex == 0 -> layout.eventXs.first() - eventStepPx * 0.42f

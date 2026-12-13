@@ -1,0 +1,220 @@
+package fr.fredonne.app
+
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Stop
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import fr.fredonne.core.music.PracticeLoop
+
+private const val ZOOM_MIN = 100
+private const val ZOOM_MAX = 200
+private const val ZOOM_STEP = 25
+private val TargetHeight = 56.dp
+
+/**
+ * Lecture plein écran pour jouer, téléphone ou tablette posé sur le pupitre : pas d'édition.
+ * Les commandes restent affichées en permanence (un masquage automatique piégerait les lecteurs d'écran).
+ * Le suivi de la mesure jouée est fait par la portée elle‑même ; le zoom agit sur la densité qu'elle voit.
+ */
+@Composable
+internal fun PupitreScreen(
+    state: EditorState,
+    isPlaying: Boolean,
+    subtitle: String,
+    onTogglePlay: () -> Unit,
+    onUpdateState: (EditorState) -> Unit,
+    onDismiss: () -> Unit,
+    staff: @Composable (Modifier, Float) -> Unit,
+) {
+    val palette = LocalFredonnePalette.current
+    KeepScreenOn()
+    var zoomPercent by rememberSaveable { mutableIntStateOf(125) }
+    val lastMeasure = (state.melody.measures.size - 1).coerceAtLeast(0)
+
+    Surface(modifier = Modifier.fillMaxSize(), color = palette.paper) {
+        BoxWithConstraints(modifier = Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing)) {
+            Column(modifier = Modifier.fillMaxSize()) {
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = state.title.ifBlank { "Sans titre" },
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = palette.ink,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.semantics { heading() },
+                        )
+                        Text(text = subtitle, fontSize = 12.sp, color = palette.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                    OutlinedButton(onClick = onDismiss, modifier = Modifier.heightIn(min = 48.dp)) {
+                        Icon(Icons.Default.Close, contentDescription = null)
+                        Text("Fermer")
+                    }
+                }
+
+                staff(Modifier.weight(1f).fillMaxWidth(), zoomPercent / 100f)
+
+                HorizontalDivider(color = palette.muted.copy(alpha = 0.3f))
+                // Bornée en hauteur : à grande police ou en paysage, la barre défile au lieu de manger la portée.
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(max = maxHeight * 0.45f)
+                        .verticalScroll(rememberScrollState())
+                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    ControlRow {
+                        Button(
+                            onClick = onTogglePlay,
+                            enabled = isPlaying || state.playbackMelody.measures.any { it.events.isNotEmpty() },
+                            modifier = Modifier.heightIn(min = TargetHeight).widthIn(min = 132.dp),
+                            colors = ButtonDefaults.buttonColors(containerColor = palette.sage, contentColor = palette.onSage),
+                        ) {
+                            Icon(
+                                imageVector = if (isPlaying) Icons.Default.Stop else Icons.Default.PlayArrow,
+                                contentDescription = null,
+                            )
+                            Text(if (isPlaying) "Arrêter" else "Lire", fontSize = 18.sp)
+                        }
+                        PupitreToggle("Boucle", state.loopEnabled) { onUpdateState(state.toggleLoop()) }
+                        PupitreToggle("Métronome", state.metronomeDuringPlayback) {
+                            onUpdateState(state.toggleMetronomeDuringPlayback())
+                        }
+                        PupitreToggle("Décompte", state.countInBeforePlayback) {
+                            onUpdateState(state.toggleCountIn())
+                        }
+                        PupitreAction(
+                            label = "A−",
+                            description = "Réduire la portée",
+                            enabled = zoomPercent > ZOOM_MIN,
+                        ) { zoomPercent = (zoomPercent - ZOOM_STEP).coerceAtLeast(ZOOM_MIN) }
+                        PupitreAction(
+                            label = "A+",
+                            description = "Agrandir la portée, $zoomPercent %",
+                            enabled = zoomPercent < ZOOM_MAX,
+                        ) { zoomPercent = (zoomPercent + ZOOM_STEP).coerceAtMost(ZOOM_MAX) }
+                    }
+
+                    ControlRow {
+                        Text("Vitesse", fontSize = 14.sp, color = palette.muted)
+                        PracticeLoop.PRESET_SPEEDS.forEach { speed ->
+                            PupitreToggle("${speed}×", state.playbackSpeed == speed) {
+                                onUpdateState(state.setPlaybackSpeed(speed))
+                            }
+                        }
+                    }
+
+                    if (state.loopEnabled) {
+                        ControlRow {
+                            Text(
+                                "Mesures ${state.loopStartMeasure + 1} à ${state.loopEndMeasure + 1}",
+                                fontSize = 14.sp,
+                                color = palette.muted,
+                            )
+                            PupitreAction("Début −", "Reculer le début de la boucle", state.loopStartMeasure > 0) {
+                                onUpdateState(state.setLoopRange(state.loopStartMeasure - 1, state.loopEndMeasure))
+                            }
+                            PupitreAction("Début +", "Avancer le début de la boucle", state.loopStartMeasure < state.loopEndMeasure) {
+                                onUpdateState(state.setLoopRange(state.loopStartMeasure + 1, state.loopEndMeasure))
+                            }
+                            PupitreAction("Fin −", "Reculer la fin de la boucle", state.loopEndMeasure > state.loopStartMeasure) {
+                                onUpdateState(state.setLoopRange(state.loopStartMeasure, state.loopEndMeasure - 1))
+                            }
+                            PupitreAction("Fin +", "Avancer la fin de la boucle", state.loopEndMeasure < lastMeasure) {
+                                onUpdateState(state.setLoopRange(state.loopStartMeasure, state.loopEndMeasure + 1))
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ControlRow(content: @Composable () -> Unit) {
+    Row(
+        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) { content() }
+}
+
+/** Interrupteur à grande cible : plein quand actif, et l'état est aussi dit au lecteur d'écran. */
+@Composable
+private fun PupitreToggle(label: String, selected: Boolean, onClick: () -> Unit) {
+    val palette = LocalFredonnePalette.current
+    val modifier = Modifier
+        .heightIn(min = TargetHeight)
+        .semantics { stateDescription = if (selected) "activé" else "désactivé" }
+    if (selected) {
+        Button(
+            onClick = onClick,
+            modifier = modifier,
+            colors = ButtonDefaults.buttonColors(containerColor = palette.sage, contentColor = palette.onSage),
+        ) { Text(label, fontSize = 16.sp) }
+    } else {
+        OutlinedButton(
+            onClick = onClick,
+            modifier = modifier,
+            border = BorderStroke(1.dp, palette.sage),
+        ) { Text(label, color = palette.ink, fontSize = 16.sp) }
+    }
+}
+
+@Composable
+private fun PupitreAction(label: String, description: String, enabled: Boolean, onClick: () -> Unit) {
+    val palette = LocalFredonnePalette.current
+    OutlinedButton(
+        onClick = onClick,
+        enabled = enabled,
+        modifier = Modifier
+            .heightIn(min = TargetHeight)
+            .semantics { contentDescription = description },
+        border = BorderStroke(1.dp, if (enabled) palette.sage else palette.muted.copy(alpha = 0.4f)),
+    ) { Text(label, color = palette.ink, fontSize = 16.sp) }
+}
