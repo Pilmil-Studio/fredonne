@@ -6,6 +6,7 @@ import fr.fredonne.core.music.Instrument
 import fr.fredonne.core.music.Interval
 import fr.fredonne.core.music.Key
 import fr.fredonne.core.music.Melody
+import fr.fredonne.core.music.MelodyTranscriptionStatus
 import fr.fredonne.core.music.Note
 import fr.fredonne.core.music.TimeSignature
 import fr.fredonne.core.music.respellPractical
@@ -25,11 +26,25 @@ internal sealed interface HumTranscriptionOutcome {
     data object TooShort : HumTranscriptionOutcome
     data object Silent : HumTranscriptionOutcome
     data object Empty : HumTranscriptionOutcome
+    data object Unreliable : HumTranscriptionOutcome
     data class Success(
         val melody: Melody,
         val noteCount: Int,
         val measureCount: Int,
     ) : HumTranscriptionOutcome
+}
+
+internal fun humOutcomeMessage(outcome: HumTranscriptionOutcome): String = when (outcome) {
+    HumTranscriptionOutcome.TooShort ->
+        "Enregistrement trop court, réessayez."
+    HumTranscriptionOutcome.Silent ->
+        "Aucun son détecté (silence). Approchez-vous du micro et réessayez."
+    HumTranscriptionOutcome.Empty ->
+        "Aucune note distincte détectée. Fredonnez plus nettement et réessayez."
+    HumTranscriptionOutcome.Unreliable ->
+        "Prise trop bruitée ou peu fiable. Rapprochez-vous du micro dans un endroit calme et réessayez."
+    is HumTranscriptionOutcome.Success ->
+        "Écoutez la transcription avant de remplacer la portée."
 }
 
 internal fun Melody.hasTranscribedNotes(): Boolean =
@@ -62,21 +77,30 @@ internal fun transcribeHumSamples(
 ): HumTranscriptionOutcome {
     if (samples.size < MIN_HUM_SAMPLES) return HumTranscriptionOutcome.TooShort
     if (isHumAudioSilent(samples)) return HumTranscriptionOutcome.Silent
-    val transcribed = AudioMelodyTranscriber(
+    val result = AudioMelodyTranscriber(
         AudioPitchDetector(sampleRate = sampleRate),
-    ).transcribePcm(
+    ).transcribePcmWithStatus(
         pcm = samples,
         bpm = bpm,
         time = time,
         key = key,
     )
-    val noteCount = transcribed.transcribedNoteCount()
-    if (noteCount == 0) return HumTranscriptionOutcome.Empty
-    return HumTranscriptionOutcome.Success(
-        melody = transcribed,
-        noteCount = noteCount,
-        measureCount = transcribed.measures.size,
-    )
+    return when (result.status) {
+        MelodyTranscriptionStatus.UNRELIABLE -> HumTranscriptionOutcome.Unreliable
+        MelodyTranscriptionStatus.EMPTY -> HumTranscriptionOutcome.Empty
+        MelodyTranscriptionStatus.RELIABLE -> {
+            val noteCount = result.melody.transcribedNoteCount()
+            if (noteCount == 0) {
+                HumTranscriptionOutcome.Empty
+            } else {
+                HumTranscriptionOutcome.Success(
+                    melody = result.melody,
+                    noteCount = noteCount,
+                    measureCount = result.melody.measures.size,
+                )
+            }
+        }
+    }
 }
 
 /**

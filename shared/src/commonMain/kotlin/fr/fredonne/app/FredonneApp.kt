@@ -3280,24 +3280,8 @@ private fun HumDialog(
                                                 key = state.melody.key,
                                             )
                                         }
-                                        when (outcome) {
-                                            HumTranscriptionOutcome.TooShort -> {
-                                                previewMelody = null
-                                                status = "Enregistrement trop court, réessayez."
-                                            }
-                                            HumTranscriptionOutcome.Silent -> {
-                                                previewMelody = null
-                                                status = "Aucun son détecté (silence). Approchez-vous du micro et réessayez."
-                                            }
-                                            HumTranscriptionOutcome.Empty -> {
-                                                previewMelody = null
-                                                status = "Aucune note distincte détectée. Fredonnez plus nettement et réessayez."
-                                            }
-                                            is HumTranscriptionOutcome.Success -> {
-                                                previewMelody = outcome.melody
-                                                status = "Écoutez la transcription avant de remplacer la portée."
-                                            }
-                                        }
+                                        previewMelody = (outcome as? HumTranscriptionOutcome.Success)?.melody
+                                        status = humOutcomeMessage(outcome)
                                     } catch (cancelled: kotlinx.coroutines.CancellationException) {
                                         throw cancelled
                                     } catch (_: Exception) {
