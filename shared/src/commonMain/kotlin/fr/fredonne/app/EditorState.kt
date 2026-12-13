@@ -136,7 +136,14 @@ data class EditorState(
     fun soundingPitchFor(displayedPitch: Pitch): Pitch {
         val inst = instrument
         if (concertPitchView || inst == null || inst.transposition == Interval.UNISON) return displayedPitch
-        val sounding = inst.toSounding(displayedPitch)
+        // Le clavier n'a que des dièses : la note écrite s'orthographie d'abord dans la tonalité écrite.
+        val written = if (displayedPitch.alter == 0) {
+            displayedPitch
+        } else {
+            val prevWritten = previousNoteMidi()?.let { it - inst.transposition.semitones }
+            MusicTheory.spellPitch(displayedPitch.midi, writtenKey, prevMidi = prevWritten)
+        }
+        val sounding = inst.toSounding(written)
         // Garde l'orthographe issue de l'intervalle (do écrit -> si♭ réel) sauf enharmonie peu lisible.
         val readable = when (sounding.alter) {
             0 -> true

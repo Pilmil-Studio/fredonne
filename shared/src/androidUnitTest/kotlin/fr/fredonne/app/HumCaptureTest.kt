@@ -90,7 +90,7 @@ class HumCaptureTest {
         assertEquals("La 4", humLiveNoteLabel(69))
         assertEquals("Sol 4", humLiveNoteLabel(67))
         assertEquals("Do 4", humLiveNoteLabel(60))
-        assertEquals("Fa# 3", humLiveNoteLabel(54))
+        assertEquals("Fa♯ 3", humLiveNoteLabel(54))
     }
 
     @Test

@@ -33,7 +33,7 @@ private const val LIVE_STEP = HUM_SAMPLE_RATE * 80 / 1000
 internal data class HumLiveReading(val midi: Int?, val level: Float)
 
 private val LIVE_NOTE_NAMES =
-    arrayOf("Do", "Do#", "Ré", "Ré#", "Mi", "Fa", "Fa#", "Sol", "Sol#", "La", "La#", "Si")
+    arrayOf("Do", "Do♯", "Ré", "Ré♯", "Mi", "Fa", "Fa♯", "Sol", "Sol♯", "La", "La♯", "Si")
 
 internal fun humLiveNoteLabel(midi: Int): String =
     "${LIVE_NOTE_NAMES[midi.mod(12)]} ${midi.floorDiv(12) - 1}"

@@ -41,6 +41,15 @@ class ConcertPitchViewTest {
     }
 
     @Test
+    fun clarinetteVueEcrite_toucheNoireEnTonaliteBemolisee() {
+        // La bémol majeur réel = si bémol majeur écrit : la touche ré♯ écrite se lit mi♭, soit ré♭ réel.
+        val s = emptyState(Instruments.CLARINET_BB).let {
+            it.copy(melody = it.melody.copy(key = Key(Step.A, -1, Mode.MAJOR)))
+        }
+        assertEquals(Pitch(Step.D, 4, -1), s.soundingPitchFor(Pitch(Step.D, 4, 1)))
+    }
+
+    @Test
     fun clarinetteVueSonsReels_do4RestedO4() {
         val s = emptyState(Instruments.CLARINET_BB, concert = true).insertDisplayedNote(Pitch(Step.C, 4))
         assertEquals(Pitch(Step.C, 4), s.firstNote())
