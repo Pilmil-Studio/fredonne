@@ -52,7 +52,7 @@ private val TargetHeight = 56.dp
 /**
  * Lecture plein écran pour jouer, téléphone ou tablette posé sur le pupitre : pas d'édition.
  * Les commandes restent affichées en permanence (un masquage automatique piégerait les lecteurs d'écran).
- * Le suivi de la mesure jouée est fait par la portée elle‑même ; le zoom agit sur la densité qu'elle voit.
+ * Le suivi de la mesure jouée est fait par la portée elle‑même ; le zoom agrandit la portée.
  */
 @Composable
 internal fun PupitreScreen(

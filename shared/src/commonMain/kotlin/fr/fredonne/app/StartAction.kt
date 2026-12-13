@@ -10,7 +10,7 @@ internal enum class StartAction {
     /** Éditeur vide, prêt à la saisie au clavier. */
     PLAY,
 
-    /** Éditeur vide, dialogue tonalité, mesure et tempo ouvert. */
+    /** Éditeur vide, dialogue de tonalité et de mesure ouvert. */
     WRITE,
 
     /** Éditeur sur la mélodie d'exemple. */

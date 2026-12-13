@@ -17,7 +17,7 @@ internal data class FredonnePalette(val dark: Boolean) {
     val sage: Color get() = if (dark) Color(0xFF8DC2AE) else Color(0xFF285D4D)
     val onSage: Color get() = if (dark) Color(0xFF10231C) else Color(0xFFFFFFFF)
     val warnRed: Color get() = if (dark) Color(0xFFE58A8A) else Color(0xFFB33A3A)
-    val warnAmber: Color get() = if (dark) Color(0xFFE0A24F) else Color(0xFFB87018)
+    val warnAmber: Color get() = if (dark) Color(0xFFE0A24F) else Color(0xFF9C5C11)
     val cursorTeal: Color get() = if (dark) Color(0xFF6CB6D4) else Color(0xFF1F6E8C)
 
     /** Filet discret (cartes, temps inactifs). */

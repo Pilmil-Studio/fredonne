@@ -370,6 +370,7 @@ fun FredonneApp(
             playingPosition = null
             return
         }
+        var reachedFirstEvent = false
         val loopOffset = current.activeLoop?.startMeasure ?: 0
         player.playMelody(
             melody = melody,
@@ -377,6 +378,7 @@ fun FredonneApp(
             onEventPlaying = { m, e ->
                 playbackScope.launch(Dispatchers.Main.immediate) {
                     if (!isPlaying || generation != playbackGeneration) return@launch
+                    reachedFirstEvent = true
                     val globalMeasure = m + loopOffset
                     playingPosition = globalMeasure to e
                     state = state.setCursor(globalMeasure, e + 1)
@@ -385,7 +387,7 @@ fun FredonneApp(
             onFinished = {
                 playbackScope.launch(Dispatchers.Main.immediate) {
                     if (!isPlaying || generation != playbackGeneration) return@launch
-                    if (state.loopEnabled) {
+                    if (state.loopEnabled && reachedFirstEvent) {
                         launchPlayback(firstPass = false)
                     } else {
                         isPlaying = false
