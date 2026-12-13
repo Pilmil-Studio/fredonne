@@ -8,6 +8,8 @@ import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.runBlocking
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertTrue
 
 class HumCaptureTest {
 
@@ -34,5 +36,27 @@ class HumCaptureTest {
         val capture = HumCapture(CoroutineScope(SupervisorJob() + Dispatchers.Default), maxSamples = 150)
         repeat(3) { capture.offer(FloatArray(100)) }
         assertEquals(150, capture.finish().size)
+    }
+
+    @Test
+    fun `une capture vide retourne un tableau vide`() = runBlocking {
+        val capture = HumCapture(CoroutineScope(SupervisorJob() + Dispatchers.Default))
+        assertEquals(0, capture.finish().size)
+    }
+
+    @Test
+    fun `une capture annulee ignore les nouveaux blocs sans erreur`() {
+        val capture = HumCapture(CoroutineScope(SupervisorJob() + Dispatchers.Default))
+        capture.offer(floatArrayOf(0.5f, -0.5f))
+        capture.cancel()
+        capture.offer(floatArrayOf(0.25f))
+    }
+
+    @Test
+    fun `isHumAudioSilent detecte silence et valeurs non finies`() {
+        assertTrue(isHumAudioSilent(FloatArray(0)))
+        assertTrue(isHumAudioSilent(FloatArray(100) { 0f }))
+        assertTrue(isHumAudioSilent(floatArrayOf(Float.NaN, Float.POSITIVE_INFINITY, 0.002f)))
+        assertFalse(isHumAudioSilent(floatArrayOf(0f, -0.02f, 0f)))
     }
 }

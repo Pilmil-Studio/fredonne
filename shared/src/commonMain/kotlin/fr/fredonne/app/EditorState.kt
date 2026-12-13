@@ -513,8 +513,18 @@ data class EditorState(
 
     /** Remplace la mélodie par une transcription (fredonnement) ; annulable comme les autres modifications. */
     fun applyTranscribedMelody(transcribed: Melody): EditorState {
+        if (!transcribed.hasTranscribedNotes()) return this
         val base = pushUndo()
-        return base.copy(melody = transcribed, cursorMeasure = 0, cursorEventIndex = 0)
+        val maxIdx = transcribed.measures.lastIndex
+        val clampedLoopStart = loopStartMeasure.coerceIn(0, maxIdx)
+        val clampedLoopEnd = loopEndMeasure.coerceIn(clampedLoopStart, maxIdx)
+        return base.copy(
+            melody = transcribed,
+            cursorMeasure = 0,
+            cursorEventIndex = 0,
+            loopStartMeasure = clampedLoopStart,
+            loopEndMeasure = clampedLoopEnd,
+        )
     }
 
     companion object {

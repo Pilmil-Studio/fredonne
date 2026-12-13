@@ -885,11 +885,27 @@ fun FredonneApp(
     if (showHumDialog && micPermission.granted) {
         HumDialog(
             state = state,
+            player = player,
+            onStopMainPlayback = {
+                if (isPlaying) {
+                    player.stop()
+                    isPlaying = false
+                    playingPosition = null
+                }
+            },
             onApplyMelody = { transcribed ->
+                player.stop()
+                isPlaying = false
+                playingPosition = null
                 state = state.applyTranscribedMelody(transcribed)
                 showHumDialog = false
             },
-            onDismiss = { showHumDialog = false },
+            onDismiss = {
+                player.stop()
+                isPlaying = false
+                playingPosition = null
+                showHumDialog = false
+            },
         )
     }
 
@@ -3158,6 +3174,8 @@ private fun TunerDialog(
 @Composable
 private fun HumDialog(
     state: EditorState,
+    player: TonePlayer,
+    onStopMainPlayback: () -> Unit,
     onApplyMelody: (Melody) -> Unit,
     onDismiss: () -> Unit,
 ) {
@@ -3165,86 +3183,288 @@ private fun HumDialog(
     var status by remember { mutableStateOf("Appuyez sur Enregistrer puis fredonnez une courte phrase.") }
     var busy by remember { mutableStateOf(false) }
     var capture by remember { mutableStateOf<HumCapture?>(null) }
-    val scope = rememberCoroutineScope()
     var session by remember { mutableStateOf<LiveMicSession?>(null) }
+    var transcriptionJob by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
+    var previewMelody by remember { mutableStateOf<Melody?>(null) }
+    var previewPlaying by remember { mutableStateOf(false) }
+    var previewPlayingPos by remember { mutableStateOf<Pair<Int, Int>?>(null) }
+    var previewToken by remember { mutableIntStateOf(0) }
+    val scope = rememberCoroutineScope()
 
-    androidx.compose.runtime.DisposableEffect(Unit) {
+    fun stopPreviewPlayback() {
+        previewToken++
+        previewPlaying = false
+        previewPlayingPos = null
+        player.stop()
+    }
+
+    fun stopMicAndCapture() {
+        recording = false
+        session?.stop()
+        session = null
+        capture?.cancel()
+        capture = null
+    }
+
+    fun cancelAllAudioAndTasks() {
+        transcriptionJob?.cancel()
+        transcriptionJob = null
+        busy = false
+        stopMicAndCapture()
+        stopPreviewPlayback()
+    }
+
+    LaunchedEffect(Unit) {
+        onStopMainPlayback()
+    }
+
+    DisposableEffect(Unit) {
         onDispose {
+            transcriptionJob?.cancel()
             session?.stop()
             capture?.cancel()
+            player.stop()
         }
     }
 
     AlertDialog(
         onDismissRequest = {
-            session?.stop()
+            cancelAllAudioAndTasks()
             onDismiss()
         },
         title = { Text("Fredonner une mélodie") },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
                 Text(status, fontSize = 14.sp, color = MutedInk)
-                androidx.compose.material3.Button(
-                    enabled = !busy,
-                    onClick = {
-                        if (!recording) {
-                            val mic = createLiveMicSession()
-                            if (mic == null) {
-                                status = "Capture micro indisponible sur cet appareil."
-                                return@Button
-                            }
-                            session = mic
-                            val current = HumCapture(scope)
-                            capture = current
-                            recording = true
-                            status = "Enregistrement en cours… Fredonnez puis appuyez sur Terminer."
-                            mic.start(16_000) { chunk -> current.offer(chunk) }
-                        } else {
-                            recording = false
-                            session?.stop()
-                            session = null
-                            val finished = capture
-                            capture = null
-                            busy = true
-                            status = "Transcription en cours…"
-                            scope.launch {
-                                val samples = finished?.finish() ?: FloatArray(0)
-                                if (samples.size < 4000) {
-                                    status = "Enregistrement trop court, réessayez."
-                                    busy = false
-                                } else {
-                                    val transcribed = withContext(Dispatchers.Default) {
-                                        AudioMelodyTranscriber(
-                                            fr.fredonne.core.music.AudioPitchDetector(sampleRate = 16_000),
-                                        ).transcribePcm(
-                                            pcm = samples,
-                                            bpm = state.tempoBpm,
-                                            time = state.melody.time,
-                                            key = state.melody.key,
-                                        )
+
+                val preview = previewMelody
+                if (preview == null || recording || busy) {
+                    Button(
+                        enabled = !busy,
+                        onClick = {
+                            if (!recording) {
+                                stopPreviewPlayback()
+                                onStopMainPlayback()
+                                val mic = createLiveMicSession()
+                                if (mic == null) {
+                                    status = "Capture micro indisponible sur cet appareil."
+                                    return@Button
+                                }
+                                previewMelody = null
+                                session = mic
+                                val current = HumCapture(scope)
+                                capture = current
+                                recording = true
+                                status = "Enregistrement en cours… Fredonnez puis appuyez sur Terminer."
+                                mic.start(HUM_SAMPLE_RATE) { chunk -> current.offer(chunk) }
+                            } else {
+                                recording = false
+                                session?.stop()
+                                session = null
+                                val finished = capture
+                                capture = null
+                                busy = true
+                                status = "Transcription en cours…"
+                                transcriptionJob = scope.launch {
+                                    try {
+                                        val samples = finished?.finish() ?: FloatArray(0)
+                                        val outcome = withContext(Dispatchers.Default) {
+                                            transcribeHumSamples(
+                                                samples = samples,
+                                                bpm = state.tempoBpm,
+                                                time = state.melody.time,
+                                                key = state.melody.key,
+                                            )
+                                        }
+                                        when (outcome) {
+                                            HumTranscriptionOutcome.TooShort -> {
+                                                previewMelody = null
+                                                status = "Enregistrement trop court, réessayez."
+                                            }
+                                            HumTranscriptionOutcome.Silent -> {
+                                                previewMelody = null
+                                                status = "Aucun son détecté (silence). Approchez-vous du micro et réessayez."
+                                            }
+                                            HumTranscriptionOutcome.Empty -> {
+                                                previewMelody = null
+                                                status = "Aucune note distincte détectée. Fredonnez plus nettement et réessayez."
+                                            }
+                                            is HumTranscriptionOutcome.Success -> {
+                                                previewMelody = outcome.melody
+                                                status = "Écoutez la transcription avant de remplacer la portée."
+                                            }
+                                        }
+                                    } finally {
+                                        busy = false
+                                        transcriptionJob = null
                                     }
-                                    busy = false
-                                    onApplyMelody(transcribed)
                                 }
                             }
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Text(if (recording) "Terminer et transcrire" else "Enregistrer")
+                    }
+                } else {
+                    val displayedPreview = remember(preview, state.instrument) {
+                        previewMelodyForDisplay(preview, state.instrument)
+                    }
+                    val noteCount = remember(preview) { preview.transcribedNoteCount() }
+                    val measureCount = preview.measures.size
+                    val previewNotesText = remember(displayedPreview) {
+                        formatHumPreviewNotes(displayedPreview)
+                    }
+
+                    Surface(
+                        modifier = Modifier.fillMaxWidth(),
+                        color = PaperBg,
+                        shape = RoundedCornerShape(10.dp),
+                        border = BorderStroke(1.dp, Color(0xFFE0DDD5)),
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(12.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Text(
+                                text = "$noteCount ${if (noteCount > 1) "notes" else "note"} · $measureCount ${if (measureCount > 1) "mesures" else "mesure"}",
+                                fontSize = 14.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = InkColor,
+                            )
+                            if (previewNotesText.isNotEmpty()) {
+                                Text(
+                                    text = "Notes : $previewNotesText",
+                                    fontSize = 13.sp,
+                                    color = MutedInk,
+                                )
+                            }
+                            val activePos = previewPlayingPos
+                            if (previewPlaying && activePos != null) {
+                                val activeEvent = displayedPreview.measures
+                                    .getOrNull(activePos.first)
+                                    ?.events
+                                    ?.getOrNull(activePos.second)
+                                val playingLabel = when (activeEvent) {
+                                    is Note -> "Lecture : ${formatHumPitchFrench(activeEvent.pitch)} (mes. ${activePos.first + 1})"
+                                    is Rest -> "Lecture : silence (mes. ${activePos.first + 1})"
+                                    null -> "Lecture en cours…"
+                                }
+                                Text(
+                                    text = playingLabel,
+                                    fontSize = 13.sp,
+                                    fontWeight = FontWeight.Medium,
+                                    color = AccentSage,
+                                )
+                            }
+                            OutlinedButton(
+                                onClick = {
+                                    if (previewPlaying) {
+                                        stopPreviewPlayback()
+                                    } else {
+                                        val token = ++previewToken
+                                        previewPlaying = true
+                                        previewPlayingPos = null
+                                        player.playMelody(
+                                            melody = preview,
+                                            bpm = state.tempoBpm,
+                                            onEventPlaying = { m, e ->
+                                                scope.launch(Dispatchers.Main.immediate) {
+                                                    if (previewToken == token && previewPlaying) {
+                                                        previewPlayingPos = m to e
+                                                    }
+                                                }
+                                            },
+                                            onFinished = {
+                                                scope.launch(Dispatchers.Main.immediate) {
+                                                    if (previewToken == token) {
+                                                        previewPlaying = false
+                                                        previewPlayingPos = null
+                                                    }
+                                                }
+                                            },
+                                            timbre = ToneSynthesizer.timbreForInstrument(state.instrument),
+                                            referenceA4Hz = state.tunerReferenceA4Hz,
+                                        )
+                                    }
+                                },
+                                modifier = Modifier.fillMaxWidth(),
+                            ) {
+                                Icon(
+                                    imageVector = if (previewPlaying) Icons.Default.Stop else Icons.Default.PlayArrow,
+                                    contentDescription = null,
+                                )
+                                Spacer(Modifier.width(8.dp))
+                                Text(if (previewPlaying) "Arrêter la préécoute" else "Écouter la transcription")
+                            }
                         }
-                    },
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    Text(if (recording) "Terminer et transcrire" else "Enregistrer")
+                    }
+
+                    if (state.melody.hasTranscribedNotes()) {
+                        Text(
+                            text = "Valider remplacera la portée actuelle (annulable ensuite avec Annuler).",
+                            fontSize = 13.sp,
+                            color = MutedInk,
+                        )
+                    }
+
+                    OutlinedButton(
+                        onClick = {
+                            stopPreviewPlayback()
+                            previewMelody = null
+                            status = "Appuyez sur Enregistrer puis fredonnez une courte phrase."
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Text("Réessayer")
+                    }
                 }
             }
         },
-        confirmButton = {},
+        confirmButton = {
+            val preview = previewMelody
+            if (preview != null && !recording && !busy && preview.hasTranscribedNotes()) {
+                Button(
+                    onClick = {
+                        cancelAllAudioAndTasks()
+                        onApplyMelody(preview)
+                    },
+                ) {
+                    Text("Remplacer la portée")
+                }
+            }
+        },
         dismissButton = {
             TextButton(
                 onClick = {
-                    session?.stop()
+                    cancelAllAudioAndTasks()
                     onDismiss()
                 },
             ) { Text("Annuler") }
         },
     )
+}
+
+private fun formatHumPitchFrench(pitch: Pitch): String {
+    val alter = when (pitch.alter) {
+        2 -> "##"
+        1 -> "#"
+        -1 -> "b"
+        -2 -> "bb"
+        else -> ""
+    }
+    return "${frenchNoteName(pitch.step)}$alter${pitch.octave}"
+}
+
+private fun formatHumPreviewNotes(melody: Melody, maxNotes: Int = 16): String {
+    val notes = melody.measures.flatMap { it.events }.filterIsInstance<Note>()
+    if (notes.isEmpty()) return ""
+    val shown = notes.take(maxNotes).joinToString(" · ") { formatHumPitchFrench(it.pitch) }
+    return if (notes.size > maxNotes) "$shown…" else shown
 }
 
 @Composable
