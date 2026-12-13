@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -356,7 +357,7 @@ fun FredonneApp(
     var showOverflowMenu by rememberSaveable { mutableStateOf(false) }
     var readingMode by rememberSaveable { mutableStateOf(false) }
     var lyricsInputMode by rememberSaveable { mutableStateOf(false) }
-    var baseOctave by remember { mutableIntStateOf(4) }
+    var baseOctave by rememberSaveable { mutableIntStateOf(4) }
     var playbackGeneration by remember { mutableIntStateOf(0) }
     val playbackScope = rememberCoroutineScope()
 
@@ -724,162 +725,186 @@ fun FredonneApp(
                 }
             }
 
-            // Portée interactive
-            Surface(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .weight(1f),
-                shape = RoundedCornerShape(14.dp),
-                color = palette.card,
-                shadowElevation = 2.dp,
-                border = BorderStroke(1.dp, palette.border),
-            ) {
-                Column(modifier = Modifier.fillMaxSize()) {
-                    StaffCanvas(
-                        state = state,
-                        playingPosition = playingPosition,
-                        onSelectCursor = { m, e -> state = state.setCursor(m, e) },
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .weight(1f),
-                    )
-                    if (!compactLyrics) {
-                        HorizontalDivider(color = palette.divider)
-                        VerifierBar(issues = state.issues, tempoBpm = state.tempoBpm)
-                    }
-                }
-            }
-
-            if (!compactLyrics) {
-                // Barre de tempo compacte + déplacement du curseur
-                Row(
-                    modifier = Modifier
-                        .widthIn(max = 760.dp)
-                        .fillMaxWidth()
-                        .align(Alignment.CenterHorizontally),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+            val scorePanel: @Composable (Modifier) -> Unit = { panelModifier ->
+                Surface(
+                    modifier = panelModifier,
+                    shape = RoundedCornerShape(14.dp),
+                    color = palette.card,
+                    shadowElevation = 2.dp,
+                    border = BorderStroke(1.dp, palette.border),
                 ) {
-                    Text("Tempo ${state.tempoBpm}", fontSize = 12.sp, color = palette.muted, modifier = Modifier.width(72.dp))
-                    Slider(
-                        value = state.tempoBpm.toFloat(),
-                        onValueChange = { state = state.setTempo(it.roundToInt()) },
-                        valueRange = 50f..160f,
-                        modifier = Modifier.weight(1f),
-                    )
-                    IconButton(
-                        onClick = { state = state.moveCursorLeft() },
-                        modifier = Modifier.size(34.dp),
-                    ) {
-                        Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, contentDescription = "Curseur gauche")
-                    }
-                    IconButton(
-                        onClick = { state = state.moveCursorRight() },
-                        modifier = Modifier.size(34.dp),
-                    ) {
-                        Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = "Curseur droit")
-                    }
-                    val backspaceInteraction = remember { MutableInteractionSource() }
-                    val isBackspacePressed by backspaceInteraction.collectIsPressedAsState()
-                    val latestDelete by rememberUpdatedState { state = state.deleteAtCursor() }
-                    // Appui simple : une note (action TalkBack nommée) ; appui maintenu : effacement en continu.
-                    LaunchedEffect(isBackspacePressed) {
-                        if (isBackspacePressed) {
-                            delay(360L)
-                            while (isBackspacePressed) {
-                                latestDelete()
-                                delay(90L)
-                            }
+                    Column(modifier = Modifier.fillMaxSize()) {
+                        StaffCanvas(
+                            state = state,
+                            playingPosition = playingPosition,
+                            onSelectCursor = { m, e -> state = state.setCursor(m, e) },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .weight(1f),
+                        )
+                        if (!compactLyrics) {
+                            HorizontalDivider(color = palette.divider)
+                            VerifierBar(issues = state.issues, tempoBpm = state.tempoBpm)
                         }
                     }
+                }
+
+            }
+            val controls: @Composable ColumnScope.() -> Unit = {
+                if (!compactLyrics) {
+                    // Barre de tempo compacte + déplacement du curseur
+                    Row(
+                        modifier = Modifier
+                            .widthIn(max = 760.dp)
+                            .fillMaxWidth()
+                            .align(Alignment.CenterHorizontally),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        Text("Tempo ${state.tempoBpm}", fontSize = 12.sp, color = palette.muted, modifier = Modifier.width(72.dp))
+                        Slider(
+                            value = state.tempoBpm.toFloat(),
+                            onValueChange = { state = state.setTempo(it.roundToInt()) },
+                            valueRange = 50f..160f,
+                            modifier = Modifier.weight(1f),
+                        )
+                        IconButton(
+                            onClick = { state = state.moveCursorLeft() },
+                            modifier = Modifier.size(34.dp),
+                        ) {
+                            Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, contentDescription = "Curseur gauche")
+                        }
+                        IconButton(
+                            onClick = { state = state.moveCursorRight() },
+                            modifier = Modifier.size(34.dp),
+                        ) {
+                            Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = "Curseur droit")
+                        }
+                        val backspaceInteraction = remember { MutableInteractionSource() }
+                        val isBackspacePressed by backspaceInteraction.collectIsPressedAsState()
+                        val latestDelete by rememberUpdatedState { state = state.deleteAtCursor() }
+                        // Appui simple : une note (action TalkBack nommée) ; appui maintenu : effacement en continu.
+                        LaunchedEffect(isBackspacePressed) {
+                            if (isBackspacePressed) {
+                                delay(360L)
+                                while (isBackspacePressed) {
+                                    latestDelete()
+                                    delay(90L)
+                                }
+                            }
+                        }
+                        Box(
+                            modifier = Modifier
+                                .size(48.dp)
+                                .clip(CircleShape)
+                                .combinedClickable(
+                                    interactionSource = backspaceInteraction,
+                                    indication = null,
+                                    role = Role.Button,
+                                    onClickLabel = "Supprimer la note avant le curseur",
+                                    onLongClickLabel = "Effacer en continu",
+                                    // Au toucher, la boucle ci-dessus gère l'appui long ; l'action d'accessibilité supprime une note.
+                                    onLongClick = { if (!isBackspacePressed) latestDelete() },
+                                    onClick = { latestDelete() },
+                                ),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(
+                                Icons.AutoMirrored.Filled.Backspace,
+                                contentDescription = "Supprimer la note. Maintenir l'appui pour effacer en continu.",
+                            )
+                        }
+                    }
+                }
+
+                if (!lyricsInputMode) {
+                    // Barre de durées + silence + point + mesure
                     Box(
                         modifier = Modifier
-                            .size(48.dp)
-                            .clip(CircleShape)
-                            .combinedClickable(
-                                interactionSource = backspaceInteraction,
-                                indication = null,
-                                role = Role.Button,
-                                onClickLabel = "Supprimer la note avant le curseur",
-                                onLongClickLabel = "Effacer en continu",
-                                // Au toucher, la boucle ci-dessus gère l'appui long ; l'action d'accessibilité supprime une note.
-                                onLongClick = { if (!isBackspacePressed) latestDelete() },
-                                onClick = { latestDelete() },
-                            ),
-                        contentAlignment = Alignment.Center,
+                            .widthIn(max = 760.dp)
+                            .fillMaxWidth()
+                            .align(Alignment.CenterHorizontally),
                     ) {
-                        Icon(
-                            Icons.AutoMirrored.Filled.Backspace,
-                            contentDescription = "Supprimer la note. Maintenir l'appui pour effacer en continu.",
+                        DurationToolbar(
+                            selectedDuration = state.selectedDuration,
+                            dotted = state.dotted,
+                            onSelectDuration = { state = state.setDuration(it) },
+                            onToggleDotted = { state = state.toggleDotted() },
+                            onInsertRest = { state = state.insertRest() },
+                            onAddMeasure = { state = state.addMeasure() },
+                        )
+                    }
+
+                    // Mini clavier piano pour saisie directe avec retour sonore immédiat
+                    Box(
+                        modifier = Modifier
+                            .widthIn(max = 760.dp)
+                            .fillMaxWidth()
+                            .align(Alignment.CenterHorizontally),
+                    ) {
+                        var keyboardOctaves by remember { mutableStateOf(prefs.keyboardOctaves) }
+                        PianoKeyboard(
+                            baseOctave = baseOctave,
+                            octavesChoice = keyboardOctaves,
+                            onChooseOctaves = {
+                                keyboardOctaves = it
+                                prefs.keyboardOctaves = it
+                                if (it == 2) baseOctave = baseOctave.coerceAtMost(5)
+                            },
+                            onShiftOctave = { delta -> baseOctave = (baseOctave + delta).coerceIn(1, 6) },
+                            onKeyPressed = { pitch ->
+                                player.playSingleNote(
+                                    midi = state.soundingPitchFor(pitch).midi,
+                                    timbre = ToneSynthesizer.timbreForInstrument(state.instrument),
+                                    referenceA4Hz = state.tunerReferenceA4Hz,
+                                )
+                                state = state.insertDisplayedNote(pitch)
+                            },
+                        )
+                    }
+                } else {
+                    Box(
+                        modifier = Modifier
+                            .widthIn(max = 760.dp)
+                            .fillMaxWidth()
+                            .align(Alignment.CenterHorizontally),
+                    ) {
+                        LyricsInputBar(
+                            state = state,
+                            onCommitLyric = { lyric -> state = state.setNoteLyricBeforeCursor(lyric) },
+                            onToggleBreath = { state = state.toggleBreathMarkBeforeCursor() },
+                            onPrevNote = { state = state.moveToPreviousNote() },
+                            onNextNote = { state = state.moveToNextNote() },
+                            onSwitchToNotes = { lyricsInputMode = false },
+                            onFieldFocusChange = { lyricsFieldFocused = it },
+                            compact = compactLyrics,
+                            singleRow = compactLyrics && windowWidth >= 600.dp,
                         )
                     }
                 }
             }
 
-            if (!lyricsInputMode) {
-                // Barre de durées + silence + point + mesure
-                Box(
-                    modifier = Modifier
-                        .widthIn(max = 760.dp)
-                        .fillMaxWidth()
-                        .align(Alignment.CenterHorizontally),
+            val wideEditor = !compactLyrics && (
+                windowWidth >= 900.dp || (windowWidth >= 640.dp && windowHeight in 1.dp..460.dp)
+            )
+            if (wideEditor) {
+                Row(
+                    modifier = Modifier.fillMaxWidth().weight(1f),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
-                    DurationToolbar(
-                        selectedDuration = state.selectedDuration,
-                        dotted = state.dotted,
-                        onSelectDuration = { state = state.setDuration(it) },
-                        onToggleDotted = { state = state.toggleDotted() },
-                        onInsertRest = { state = state.insertRest() },
-                        onAddMeasure = { state = state.addMeasure() },
-                    )
-                }
-
-                // Mini clavier piano pour saisie directe avec retour sonore immédiat
-                Box(
-                    modifier = Modifier
-                        .widthIn(max = 760.dp)
-                        .fillMaxWidth()
-                        .align(Alignment.CenterHorizontally),
-                ) {
-                    var keyboardOctaves by remember { mutableStateOf(prefs.keyboardOctaves) }
-                    PianoKeyboard(
-                        baseOctave = baseOctave,
-                        octavesChoice = keyboardOctaves,
-                        onChooseOctaves = {
-                            keyboardOctaves = it
-                            prefs.keyboardOctaves = it
-                            if (it == 2) baseOctave = baseOctave.coerceAtMost(5)
-                        },
-                        onShiftOctave = { delta -> baseOctave = (baseOctave + delta).coerceIn(1, 6) },
-                        onKeyPressed = { pitch ->
-                            player.playSingleNote(
-                                midi = state.soundingPitchFor(pitch).midi,
-                                timbre = ToneSynthesizer.timbreForInstrument(state.instrument),
-                                referenceA4Hz = state.tunerReferenceA4Hz,
-                            )
-                            state = state.insertDisplayedNote(pitch)
-                        },
+                    scorePanel(Modifier.weight(1f).fillMaxHeight())
+                    Column(
+                        modifier = Modifier
+                            .width((windowWidth * 0.44f).coerceIn(280.dp, 520.dp))
+                            .fillMaxHeight()
+                            .verticalScroll(rememberScrollState()),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                        content = controls,
                     )
                 }
             } else {
-                Box(
-                    modifier = Modifier
-                        .widthIn(max = 760.dp)
-                        .fillMaxWidth()
-                        .align(Alignment.CenterHorizontally),
-                ) {
-                    LyricsInputBar(
-                        state = state,
-                        onCommitLyric = { lyric -> state = state.setNoteLyricBeforeCursor(lyric) },
-                        onToggleBreath = { state = state.toggleBreathMarkBeforeCursor() },
-                        onPrevNote = { state = state.moveToPreviousNote() },
-                        onNextNote = { state = state.moveToNextNote() },
-                        onSwitchToNotes = { lyricsInputMode = false },
-                        onFieldFocusChange = { lyricsFieldFocused = it },
-                        compact = compactLyrics,
-                        singleRow = compactLyrics && windowWidth >= 600.dp,
-                    )
-                }
+                scorePanel(Modifier.fillMaxWidth().weight(1f))
+                controls()
             }
         }
     }
