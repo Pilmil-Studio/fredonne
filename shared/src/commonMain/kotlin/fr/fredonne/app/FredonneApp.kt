@@ -64,8 +64,10 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
@@ -74,6 +76,7 @@ import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -87,6 +90,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Offset
@@ -107,6 +112,7 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -3423,7 +3429,20 @@ private fun HumDialog(
     var previewPlaying by remember { mutableStateOf(false) }
     var previewPlayingPos by remember { mutableStateOf<Pair<Int, Int>?>(null) }
     var previewToken by remember { mutableIntStateOf(0) }
+    var countIn by remember { mutableStateOf(true) }
+    var countdownBeat by remember { mutableIntStateOf(0) }
+    var countdownJob by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
     val scope = rememberCoroutineScope()
+    val liveFlow = remember(capture) {
+        capture?.live ?: kotlinx.coroutines.flow.MutableStateFlow<HumLiveReading?>(null)
+    }
+    val liveReading by liveFlow.collectAsState()
+
+    fun stopCountdown() {
+        countdownJob?.cancel()
+        countdownJob = null
+        countdownBeat = 0
+    }
 
     fun stopPreviewPlayback() {
         previewToken++
@@ -3440,7 +3459,55 @@ private fun HumDialog(
         capture = null
     }
 
+    fun startRecording() {
+        val mic = createLiveMicSession()
+        if (mic == null) {
+            status = "Capture micro indisponible sur cet appareil."
+            return
+        }
+        previewMelody = null
+        doubtfulCandidate = null
+        session = mic
+        val current = HumCapture(scope)
+        capture = current
+        recording = mic.start(HUM_SAMPLE_RATE) { chunk -> current.offer(chunk) }
+        if (recording) {
+            status = "Fredonnez jusqu’à 20 secondes puis appuyez sur Terminer."
+        } else {
+            stopMicAndCapture()
+            status = "Impossible de démarrer le microphone. Réessayez."
+        }
+    }
+
+    fun startCountdownThenRecord() {
+        val beats = state.melody.time.beats.coerceAtLeast(1)
+        val beatMs = (60_000L / state.tempoBpm.coerceAtLeast(1)).coerceAtLeast(1L)
+        previewMelody = null
+        doubtfulCandidate = null
+        status = "Décompte… fredonnez dès la fin des clics."
+        countdownJob = scope.launch {
+            try {
+                for (beat in 1..beats) {
+                    countdownBeat = beat
+                    player.playSingleNote(
+                        midi = if (beat == 1) 88 else 84,
+                        durationMs = 60,
+                        timbre = InstrumentTimbre.WARM_KEYS,
+                        referenceA4Hz = state.tunerReferenceA4Hz,
+                    )
+                    delay(beatMs)
+                }
+                countdownBeat = 0
+                countdownJob = null
+                startRecording()
+            } finally {
+                countdownBeat = 0
+            }
+        }
+    }
+
     fun cancelAllAudioAndTasks() {
+        stopCountdown()
         transcriptionJob?.cancel()
         transcriptionJob = null
         busy = false
@@ -3449,6 +3516,11 @@ private fun HumDialog(
     }
 
     OnAppBackground {
+        if (countdownJob != null) {
+            stopCountdown()
+            player.stop()
+            status = "Décompte interrompu. Réessayez."
+        }
         if (recording) {
             stopMicAndCapture()
             status = "Enregistrement interrompu. Réessayez."
@@ -3462,6 +3534,7 @@ private fun HumDialog(
 
     DisposableEffect(Unit) {
         onDispose {
+            countdownJob?.cancel()
             transcriptionJob?.cancel()
             session?.stop()
             capture?.cancel()
@@ -3489,26 +3562,14 @@ private fun HumDialog(
                     Button(
                         enabled = !busy,
                         onClick = {
-                            if (!recording) {
+                            if (countdownJob != null) {
+                                stopCountdown()
+                                player.stop()
+                                status = "Appuyez sur Enregistrer puis fredonnez une courte phrase."
+                            } else if (!recording) {
                                 stopPreviewPlayback()
                                 onStopMainPlayback()
-                                val mic = createLiveMicSession()
-                                if (mic == null) {
-                                    status = "Capture micro indisponible sur cet appareil."
-                                    return@Button
-                                }
-                                previewMelody = null
-                                doubtfulCandidate = null
-                                session = mic
-                                val current = HumCapture(scope)
-                                capture = current
-                                recording = mic.start(HUM_SAMPLE_RATE) { chunk -> current.offer(chunk) }
-                                if (recording) {
-                                    status = "Fredonnez jusqu’à 20 secondes puis appuyez sur Terminer."
-                                } else {
-                                    stopMicAndCapture()
-                                    status = "Impossible de démarrer le microphone. Réessayez."
-                                }
+                                if (countIn) startCountdownThenRecord() else startRecording()
                             } else {
                                 recording = false
                                 session?.stop()
@@ -3544,7 +3605,50 @@ private fun HumDialog(
                         },
                         modifier = Modifier.fillMaxWidth(),
                     ) {
-                        Text(if (recording) "Terminer et transcrire" else "Enregistrer")
+                        Text(
+                            when {
+                                recording -> "Terminer et transcrire"
+                                countdownJob != null -> "Annuler le décompte"
+                                else -> "Enregistrer"
+                            },
+                        )
+                    }
+                    if (!recording && !busy && countdownJob == null) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text("Décompte d’une mesure", modifier = Modifier.weight(1f), fontSize = 14.sp)
+                            Switch(checked = countIn, onCheckedChange = { countIn = it })
+                        }
+                    }
+                    if (countdownJob != null) {
+                        val beats = state.melody.time.beats.coerceAtLeast(1)
+                        Text(
+                            text = (1..beats).joinToString(" ") { if (it <= countdownBeat) "$it…" else "·" },
+                            fontSize = 32.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = AccentSage,
+                            modifier = Modifier.fillMaxWidth(),
+                            textAlign = TextAlign.Center,
+                        )
+                    }
+                    if (recording) {
+                        val reading = liveReading
+                        Text(
+                            text = reading?.midi?.let { humLiveNoteLabel(it) } ?: "…",
+                            fontSize = 32.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = AccentSage,
+                            modifier = Modifier.fillMaxWidth(),
+                            textAlign = TextAlign.Center,
+                        )
+                        LinearProgressIndicator(
+                            progress = { reading?.level ?: 0f },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .semantics { contentDescription = "Niveau du micro" },
+                        )
                     }
                     val candidate = doubtfulCandidate
                     if (candidate != null && !recording && !busy) {
