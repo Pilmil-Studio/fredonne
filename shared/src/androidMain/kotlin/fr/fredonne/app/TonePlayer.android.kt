@@ -69,6 +69,7 @@ actual class TonePlayer {
         onFinished: () -> Unit,
         timbre: InstrumentTimbre,
         referenceA4Hz: Double,
+        click: ClickOptions,
     ) {
         stop()
         val myGen = melodyGeneration.incrementAndGet()
@@ -85,6 +86,7 @@ actual class TonePlayer {
                     bpm = bpm,
                     timbre = timbre,
                     referenceA4Hz = referenceA4Hz,
+                    click = click,
                 )
                 if (melodyGeneration.get() != myGen || !playing.get()) {
                     return@execute
@@ -127,6 +129,8 @@ actual class TonePlayer {
                 val startNano = System.nanoTime()
 
                 fun reportProgress(currentMs: Long) {
+                    // Pendant le décompte, rien n'est surligné
+                    if (currentMs < timings[0].startMs) return
                     var activeIdx = 0
                     for (i in timings.indices) {
                         if (timings[i].startMs <= currentMs) activeIdx = i else break

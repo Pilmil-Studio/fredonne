@@ -72,6 +72,7 @@ actual class TonePlayer {
         onFinished: () -> Unit,
         timbre: InstrumentTimbre,
         referenceA4Hz: Double,
+        click: ClickOptions,
     ) {
         stop()
         val gen = ++melodyGeneration
@@ -83,6 +84,7 @@ actual class TonePlayer {
                 bpm = bpm,
                 timbre = timbre,
                 referenceA4Hz = referenceA4Hz,
+                click = click,
             )
             val wav = if (pcm.isNotEmpty() && timings.isNotEmpty()) {
                 ToneSynthesizer.pcm16ToWav(pcm)
@@ -122,14 +124,17 @@ actual class TonePlayer {
                         return@scheduledTimerWithTimeInterval
                     }
                     val currentMs = (player.currentTime * 1000.0).toLong()
-                    var activeIdx = 0
-                    for (i in timings.indices) {
-                        if (timings[i].startMs <= currentMs) activeIdx = i else break
-                    }
-                    if (activeIdx != lastReportedIdx) {
-                        lastReportedIdx = activeIdx
-                        val timing = timings[activeIdx]
-                        onEventPlaying(timing.measureIndex, timing.eventIndex)
+                    // Pendant le décompte, rien n'est surligné
+                    if (currentMs >= timings[0].startMs) {
+                        var activeIdx = 0
+                        for (i in timings.indices) {
+                            if (timings[i].startMs <= currentMs) activeIdx = i else break
+                        }
+                        if (activeIdx != lastReportedIdx) {
+                            lastReportedIdx = activeIdx
+                            val timing = timings[activeIdx]
+                            onEventPlaying(timing.measureIndex, timing.eventIndex)
+                        }
                     }
                     if (!player.isPlaying()) {
                         timer?.invalidate()
