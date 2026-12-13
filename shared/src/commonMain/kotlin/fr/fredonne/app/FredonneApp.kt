@@ -42,6 +42,7 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.DeleteSweep
 import androidx.compose.material.icons.filled.Download
+import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.LibraryMusic
 import androidx.compose.material.icons.filled.MoreVert
@@ -204,14 +205,18 @@ fun FredonneApp(
 ) {
     val prefs = rememberFredonnePrefs()
     val sessionStoreHolder = rememberSessionStore()
-    val libraryStoreHolder = rememberScoreLibraryStore()
+    val libraryStoreHolder = rememberScoreFolderStore(SCORES_FOLDER)
+    val trashStoreHolder = rememberScoreFolderStore(TRASH_FOLDER)
+    val historyStoreHolder = rememberScoreFolderStore(HISTORY_FOLDER)
     var onboarded by remember { mutableStateOf(initialOnboarded ?: prefs.onboarded) }
     // Conservés à la rotation : la demande d'autorisation micro peut survivre à l'activité.
     var finishOnboardingAfterMic by rememberSaveable { mutableStateOf(false) }
     var pendingOnboardingInstrumentId by rememberSaveable { mutableStateOf<String?>(null) }
     var pendingOnboardingSample by rememberSaveable { mutableStateOf(false) }
     val sessionRepository = remember { SessionRepository(sessionStoreHolder) }
-    val libraryRepository = remember { ScoreLibraryRepository(libraryStoreHolder) }
+    val libraryRepository = remember {
+        ScoreLibraryRepository(libraryStoreHolder, trashStoreHolder, ScoreHistory(historyStoreHolder))
+    }
     val autosaver = remember { ScoreAutosaver(sessionRepository, libraryRepository) }
     // Le fichier de session fait foi pour le contenu comme pour l'identifiant.
     val restored = remember { if (initialEditorState == null) autosaver.restore() else null }
@@ -223,6 +228,11 @@ fun FredonneApp(
     var libraryEntries by remember {
         mutableStateOf(if (showLibraryScreen) libraryRepository.list() else emptyList())
     }
+    // Null : corbeille illisible.
+    var deletedEntries by remember {
+        mutableStateOf(if (showLibraryScreen) libraryRepository.deleted() else emptyList())
+    }
+    var libraryError by rememberSaveable { mutableStateOf<String?>(null) }
     var state by remember {
         mutableStateOf(
             initialEditorState
@@ -385,10 +395,15 @@ fun FredonneApp(
         switchTo(CurrentScore(null, content.copy(title = "", undoStack = emptyList(), redoStack = emptyList())))
     }
 
+    fun refreshLibrary() {
+        libraryEntries = libraryRepository.list()
+        deletedEntries = libraryRepository.deleted()
+    }
+
     fun openLibrary() {
         stopPlayback()
         persist()
-        libraryEntries = libraryRepository.list()
+        refreshLibrary()
         showLibraryScreen = true
     }
 
@@ -957,6 +972,8 @@ fun FredonneApp(
             currentState = state,
             currentScoreId = currentScoreId,
             entries = libraryEntries,
+            deletedEntries = deletedEntries,
+            loadVersions = libraryRepository::versions,
             onSaveCurrent = { titleInput, asNew ->
                 val updated = state.copy(title = titleInput.trim())
                 if (asNew) {
@@ -966,7 +983,7 @@ fun FredonneApp(
                     state = updated
                     persist()
                 }
-                libraryEntries = libraryRepository.list()
+                refreshLibrary()
             },
             onOpenEntry = { entry ->
                 // La partition ouverte reste telle qu'à l'écran : la liste peut être en retard.
@@ -983,13 +1000,45 @@ fun FredonneApp(
                 val wasOpen = entry.id == currentScoreId
                 val blank = EditorState(instrument = prefs.preferredInstrumentId?.let(Instruments::byId))
                 val result = autosaver.delete(entry.id, CurrentScore(currentScoreId, state), blank)
-                if (applyResult(result) && wasOpen) {
+                if (!result.saved) {
+                    libraryError = "La partition n’a pas été mise à la corbeille. Vérifiez l’espace disponible, puis réessayez."
+                } else if (applyResult(result) && wasOpen) {
                     stopPlayback()
                     state = result.score.state
                 }
-                libraryEntries = libraryRepository.list()
+                refreshLibrary()
+            },
+            onRestoreVersion = { version ->
+                val result = autosaver.openVersion(CurrentScore(currentScoreId, state), version)
+                if (applyResult(result)) {
+                    stopPlayback()
+                    state = result.score.state
+                    showLibraryScreen = false
+                }
+                refreshLibrary()
+            },
+            onRestoreDeleted = { entry ->
+                if (!libraryRepository.restoreDeleted(entry.id)) {
+                    libraryError = "Restauration impossible. La partition reste dans la corbeille. Vérifiez l’espace disponible, puis réessayez."
+                }
+                refreshLibrary()
+            },
+            onDeleteForever = { entry ->
+                if (!libraryRepository.deleteForever(entry.id)) {
+                    libraryError = "Suppression impossible. La partition reste dans la corbeille."
+                }
+                refreshLibrary()
             },
             onDismiss = { showLibraryScreen = false },
+        )
+    }
+
+    libraryError?.let { message ->
+        AlertDialog(
+            onDismissRequest = { libraryError = null },
+            title = { Text("Action impossible") },
+            text = { Text(message) },
+            confirmButton = { TextButton(onClick = { libraryError = null }) { Text("Fermer") } },
         )
     }
 }
@@ -1000,16 +1049,24 @@ private fun ScoreLibraryScreen(
     currentState: EditorState,
     currentScoreId: String?,
     entries: List<SavedScoreEntry>,
+    deletedEntries: List<SavedScoreEntry>?,
+    loadVersions: (id: String) -> List<ScoreVersion>?,
     onSaveCurrent: (title: String, asNew: Boolean) -> Unit,
     onOpenEntry: (SavedScoreEntry) -> Unit,
     onNewScore: () -> Unit,
     onDeleteEntry: (SavedScoreEntry) -> Unit,
+    onRestoreVersion: (ScoreVersion) -> Unit,
+    onRestoreDeleted: (SavedScoreEntry) -> Unit,
+    onDeleteForever: (SavedScoreEntry) -> Unit,
     onDismiss: () -> Unit,
 ) {
     var titleDraft by remember(currentScoreId, currentState.title) {
         mutableStateOf(currentState.title)
     }
     var pendingDelete by remember { mutableStateOf<SavedScoreEntry?>(null) }
+    var pendingPurge by remember { mutableStateOf<SavedScoreEntry?>(null) }
+    var historyId by rememberSaveable { mutableStateOf<String?>(null) }
+    var showDeleted by rememberSaveable { mutableStateOf(false) }
 
     Surface(
         modifier = Modifier.fillMaxSize(),
@@ -1203,12 +1260,60 @@ private fun ScoreLibraryScreen(
                                         overflow = TextOverflow.Ellipsis,
                                     )
                                 }
+                                IconButton(onClick = { historyId = entry.id }) {
+                                    Icon(
+                                        imageVector = Icons.Default.History,
+                                        contentDescription = "Historique de ${s.title.ifBlank { "Sans titre" }}",
+                                        tint = AccentSage,
+                                    )
+                                }
                                 IconButton(onClick = { pendingDelete = entry }) {
                                     Icon(
                                         imageVector = Icons.Default.Delete,
-                                        contentDescription = "Supprimer",
+                                        contentDescription = "Mettre à la corbeille ${s.title.ifBlank { "Sans titre" }}",
                                         tint = WarnRed,
                                     )
+                                }
+                            }
+                        }
+                    }
+                }
+
+                if (deletedEntries == null) {
+                    Text(
+                        text = "La corbeille ne peut pas être lue pour le moment. Fermez puis rouvrez cet écran.",
+                        color = MutedInk,
+                        fontSize = 14.sp,
+                    )
+                } else if (deletedEntries.isNotEmpty()) {
+                    TextButton(onClick = { showDeleted = !showDeleted }) {
+                        Text(
+                            text = if (showDeleted) {
+                                "Masquer la corbeille (${deletedEntries.size})"
+                            } else {
+                                "Afficher la corbeille (${deletedEntries.size})"
+                            },
+                            color = AccentSage,
+                        )
+                    }
+                    if (showDeleted) {
+                        deletedEntries.forEach { entry ->
+                            val name = entry.state.title.ifBlank { "Sans titre" }
+                            Surface(
+                                shape = RoundedCornerShape(14.dp),
+                                color = CardBg,
+                                border = BorderStroke(1.dp, MutedInk.copy(alpha = 0.2f)),
+                                modifier = Modifier.fillMaxWidth(),
+                            ) {
+                                Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp)) {
+                                    Text(name, fontWeight = FontWeight.SemiBold, fontSize = 16.sp, color = InkColor)
+                                    Text(scoreSummary(entry.state), fontSize = 12.sp, color = MutedInk)
+                                    TextButton(onClick = { onRestoreDeleted(entry) }) {
+                                        Text("Restaurer", color = AccentSage)
+                                    }
+                                    TextButton(onClick = { pendingPurge = entry }) {
+                                        Text("Supprimer définitivement", color = WarnRed)
+                                    }
                                 }
                             }
                         }
@@ -1222,9 +1327,9 @@ private fun ScoreLibraryScreen(
     pendingDelete?.let { target ->
         AlertDialog(
             onDismissRequest = { pendingDelete = null },
-            title = { Text("Supprimer la partition ?") },
+            title = { Text("Mettre à la corbeille ?") },
             text = {
-                Text("« ${target.state.title.ifBlank { "Sans titre" }} » sera supprimée de votre appareil.")
+                Text("Vous pourrez restaurer « ${target.state.title.ifBlank { "Sans titre" }} » depuis la corbeille.")
             },
             confirmButton = {
                 TextButton(
@@ -1233,7 +1338,7 @@ private fun ScoreLibraryScreen(
                         pendingDelete = null
                     },
                 ) {
-                    Text("Supprimer", color = WarnRed)
+                    Text("Mettre à la corbeille", color = WarnRed)
                 }
             },
             dismissButton = {
@@ -1243,6 +1348,80 @@ private fun ScoreLibraryScreen(
             },
         )
     }
+
+    pendingPurge?.let { target ->
+        AlertDialog(
+            onDismissRequest = { pendingPurge = null },
+            title = { Text("Supprimer définitivement ?") },
+            text = {
+                Text("« ${target.state.title.ifBlank { "Sans titre" }} » et son historique seront effacés. Impossible d’annuler.")
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        onDeleteForever(target)
+                        pendingPurge = null
+                    },
+                ) {
+                    Text("Supprimer définitivement", color = WarnRed)
+                }
+            },
+            dismissButton = { TextButton(onClick = { pendingPurge = null }) { Text("Annuler") } },
+        )
+    }
+
+    historyId?.let { id ->
+        val versions = remember(id, entries) { loadVersions(id) }
+        val now = remember(id) { epochMillis() }
+        AlertDialog(
+            onDismissRequest = { historyId = null },
+            title = { Text("Historique") },
+            text = {
+                Column(
+                    modifier = Modifier.verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    when {
+                        versions == null -> Text("L’historique ne peut pas être lu pour le moment.")
+                        versions.isEmpty() -> Text(
+                            "Aucune version antérieure. Fredonne en garde quand le contenu change, " +
+                                "en les espaçant d’au moins 10 minutes sauf effacement important.",
+                        )
+                        else -> {
+                            Text("Restaurer ouvre une copie : la partition actuelle est conservée.")
+                            versions.forEach { version ->
+                                HorizontalDivider()
+                                Column {
+                                    Text(
+                                        text = "Avant la modification faite ${formatAge(now, version.archivedAtMs)}",
+                                        fontWeight = FontWeight.SemiBold,
+                                    )
+                                    Text(version.state.title.ifBlank { "Sans titre" }, fontSize = 13.sp)
+                                    Text(scoreSummary(version.state), fontSize = 12.sp, color = MutedInk)
+                                    TextButton(
+                                        onClick = {
+                                            historyId = null
+                                            onRestoreVersion(version)
+                                        },
+                                    ) {
+                                        Text("Restaurer en copie", color = AccentSage)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = { TextButton(onClick = { historyId = null }) { Text("Fermer") } },
+        )
+    }
+}
+
+private fun scoreSummary(state: EditorState): String {
+    val measures = state.melody.measures.size
+    val notes = state.noteCount
+    return "$measures ${if (measures > 1) "mesures" else "mesure"} · " +
+        "$notes ${if (notes > 1) "notes" else "note"} · tempo ${state.tempoBpm}"
 }
 
 @Composable

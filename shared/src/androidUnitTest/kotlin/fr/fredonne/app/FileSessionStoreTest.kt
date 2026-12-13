@@ -73,4 +73,25 @@ class FileSessionStoreTest {
         assertEquals(1, repo.list().size)
         assertNull(repo.load(first.id))
     }
+
+    @Test
+    fun `corbeille et historique survivent a un redemarrage`() {
+        val root = tempDir()
+        var now = 1_000L
+        fun repository() = ScoreLibraryRepository(
+            FileScoreLibraryStore(File(root, SCORES_FOLDER)),
+            FileScoreLibraryStore(File(root, TRASH_FOLDER)),
+            ScoreHistory(FileScoreLibraryStore(File(root, HISTORY_FOLDER))) { now },
+        )
+        assertTrue(repository().write("a", EditorState(title = "Valse").loadSampleMelody()))
+        now += ScoreHistory.MIN_INTERVAL_MS
+        assertTrue(repository().write("a", EditorState(title = "Marche").loadSampleMelody()))
+
+        assertTrue(repository().delete("a"))
+        assertEquals("Marche", repository().deleted()?.single()?.state?.title)
+        assertTrue(repository().restoreDeleted("a"))
+
+        assertEquals("Marche", repository().load("a")?.title)
+        assertEquals("Valse", repository().versions("a")?.single()?.state?.title)
+    }
 }
