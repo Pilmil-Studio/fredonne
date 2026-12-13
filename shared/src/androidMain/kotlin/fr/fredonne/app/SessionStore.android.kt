@@ -86,10 +86,12 @@ class FileScoreLibraryStore(private val dir: File) : ScoreLibraryStore {
 }
 
 @Composable
-actual fun rememberScoreLibraryStore(): ScoreLibraryStore {
+actual fun rememberScoreFolderStore(folder: String): ScoreLibraryStore {
     val context = LocalContext.current
-    return remember { FileScoreLibraryStore(File(context.applicationContext.filesDir, "scores")) }
+    return remember(folder) { FileScoreLibraryStore(File(context.applicationContext.filesDir, folder)) }
 }
+
+actual fun epochMillis(): Long = System.currentTimeMillis()
 
 @Composable
 actual fun OnAppBackground(onBackground: () -> Unit) {

@@ -105,12 +105,24 @@ class ScoreAutosaver(
         return AutosaveResult(previous.score, saved = false)
     }
 
+    /** Ouvre [version] dans une nouvelle entrée : aucune partition existante n'est remplacée. */
+    fun openVersion(from: CurrentScore, version: ScoreVersion): AutosaveResult {
+        val id = try {
+            library.freeId()
+        } catch (_: Exception) {
+            return AutosaveResult(from, saved = false)
+        }
+        return switch(from, CurrentScore(id, version.asRestoredCopy()))
+    }
+
     /**
-     * Supprime l'entrée [id]. Si c'est la partition ouverte, la session passe d'abord sur [blank],
-     * pour que ni l'enregistrement automatique ni un redémarrage ne la recréent.
+     * Met l'entrée [id] à la corbeille. Si c'est la partition ouverte, la session passe d'abord sur
+     * [blank], pour que ni l'enregistrement automatique ni un redémarrage ne la recréent.
      */
     fun delete(id: String, current: CurrentScore, blank: EditorState): AutosaveResult {
         if (id != current.id) return AutosaveResult(current, library.delete(id))
+        // La corbeille doit recevoir ce qui est à l'écran, pas un enregistrement en retard.
+        if (!library.write(id, current.state)) return AutosaveResult(current, saved = false)
         val empty = CurrentScore(null, blank)
         if (!session.save(blank)) return AutosaveResult(current, saved = false)
         if (library.delete(id)) return AutosaveResult(empty, saved = true)
@@ -121,9 +133,6 @@ class ScoreAutosaver(
     /** L'exemple intact et sans titre se recharge à volonté : il n'encombre pas la bibliothèque. */
     private fun EditorState.isWorthKeeping(): Boolean = title.isNotBlank() ||
         (melody.measures.any { it.events.isNotEmpty() } && melody != EditorState.sampleMelody())
-
-    private fun EditorState.hasSameContentAs(other: EditorState): Boolean = title == other.title &&
-        melody == other.melody && instrument == other.instrument && tempoBpm == other.tempoBpm
 }
 
 /** Enregistrement brut d'une partition dans la bibliothèque locale. */
@@ -142,8 +151,13 @@ interface ScoreLibraryStore {
     fun newId(): String
 }
 
+const val SCORES_FOLDER = "scores"
+const val TRASH_FOLDER = "corbeille"
+const val HISTORY_FOLDER = "historique"
+
+/** Dossier privé de documents texte, un par identifiant. */
 @Composable
-expect fun rememberScoreLibraryStore(): ScoreLibraryStore
+expect fun rememberScoreFolderStore(folder: String): ScoreLibraryStore
 
 /** Partition décodée dans la bibliothèque locale. */
 data class SavedScoreEntry(
@@ -152,10 +166,19 @@ data class SavedScoreEntry(
     val state: EditorState,
 )
 
-/** Gestion de la bibliothèque locale de partitions, indépendamment de la plateforme. */
-class ScoreLibraryRepository(private val store: ScoreLibraryStore) {
+/**
+ * Gestion de la bibliothèque locale de partitions, indépendamment de la plateforme.
+ * Sans [trash], une suppression est définitive ; sans [history], aucune version n'est conservée.
+ */
+class ScoreLibraryRepository(
+    private val store: ScoreLibraryStore,
+    private val trash: ScoreLibraryStore? = null,
+    private val history: ScoreHistory? = null,
+) {
 
-    fun list(): List<SavedScoreEntry> = store.list()
+    fun list(): List<SavedScoreEntry> = decodeEntries(store.list())
+
+    private fun decodeEntries(records: List<SavedScoreRecord>): List<SavedScoreEntry> = records
         .sortedByDescending { it.updatedAtMs }
         .mapNotNull { rec ->
             try {
@@ -167,6 +190,15 @@ class ScoreLibraryRepository(private val store: ScoreLibraryStore) {
 
     fun newId(): String = store.newId()
 
+    /** Identifiant neuf et vérifié libre. @throws IllegalStateException s'il n'y en a pas. */
+    fun freeId(): String {
+        repeat(5) {
+            val id = store.newId()
+            if (store.read(id) == null) return id
+        }
+        error("Aucun identifiant libre")
+    }
+
     /** Écrit l'entrée [id] ; un contenu inchangé n'est pas réécrit, pour garder sa date. */
     fun write(id: String, state: EditorState): Boolean = try {
         val text = EditorSessionCodec.encode(state.copy(undoStack = emptyList(), redoStack = emptyList()))
@@ -175,7 +207,10 @@ class ScoreLibraryRepository(private val store: ScoreLibraryStore) {
         } catch (_: Exception) {
             null
         }
-        if (previous != text) store.write(id, text)
+        if (previous != text) {
+            if (previous != null) history?.record(id, previous, state)
+            store.write(id, text)
+        }
         true
     } catch (_: Exception) {
         false
@@ -199,9 +234,61 @@ class ScoreLibraryRepository(private val store: ScoreLibraryStore) {
         null
     }
 
+    /** Versions antérieures de [id], ou null si l'historique ne peut pas être lu. */
+    fun versions(id: String): List<ScoreVersion>? = if (history == null) emptyList() else history.versions(id)
+
+    /** Met l'entrée [id] à la corbeille : la copie est écrite avant que l'original soit retiré. */
     fun delete(id: String): Boolean = try {
-        store.delete(id)
+        val content = if (trash == null) null else store.read(id)
+        if (trash == null || content == null) {
+            store.delete(id)
+        } else {
+            val occupant = trash.read(id)
+            // Une autre partition déjà jetée sous ce nom n'est pas remplacée.
+            val trashId = if (occupant == null || occupant == content) id else store.newId()
+            trash.write(trashId, content)
+            val removed = store.delete(id)
+            if (!removed && occupant != content) trash.delete(trashId)
+            removed
+        }
     } catch (_: Exception) {
         false
+    }
+
+    /** Partitions à la corbeille, ou null si elle ne peut pas être lue. */
+    fun deleted(): List<SavedScoreEntry>? = try {
+        decodeEntries(trash?.list().orEmpty())
+    } catch (_: Exception) {
+        null
+    }
+
+    /**
+     * Sort [trashId] de la corbeille. Si son identifiant est repris, la partition revient sous un
+     * autre : une entrée existante n'est jamais écrasée.
+     */
+    fun restoreDeleted(trashId: String): Boolean {
+        val bin = trash ?: return false
+        return try {
+            val content = bin.read(trashId) ?: return false
+            val target = if (store.read(trashId) == null) trashId else freeId()
+            store.write(target, content)
+            // Si ce retrait échoue, la partition est restaurée et reste aussi à la corbeille.
+            bin.delete(trashId)
+            true
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    /** Efface définitivement une partition jetée et son historique. */
+    fun deleteForever(trashId: String): Boolean {
+        val bin = trash ?: return false
+        return try {
+            // L'historique part d'abord : en cas d'échec, l'entrée reste là pour réessayer.
+            val historyDone = history == null || store.read(trashId) != null || history.forget(trashId)
+            historyDone && bin.delete(trashId)
+        } catch (_: Exception) {
+            false
+        }
     }
 }
