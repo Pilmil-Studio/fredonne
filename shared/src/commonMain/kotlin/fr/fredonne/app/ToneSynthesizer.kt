@@ -4,9 +4,11 @@ import fr.fredonne.core.music.Instrument
 import fr.fredonne.core.music.Melody
 import fr.fredonne.core.music.Note
 import kotlin.math.PI
+import kotlin.math.ceil
 import kotlin.math.exp
 import kotlin.math.ln
 import kotlin.math.pow
+import kotlin.math.roundToLong
 import kotlin.math.sin
 import kotlin.math.sqrt
 import kotlin.math.tanh
@@ -340,6 +342,7 @@ object ToneSynthesizer {
         bpm: Int,
         timbre: InstrumentTimbre = InstrumentTimbre.WARM_KEYS,
         referenceA4Hz: Double = 440.0,
+        click: ClickOptions = ClickOptions(),
     ): Pair<ShortArray, List<MelodyEventTiming>> {
         val wholeMs = (4.0 * 60_000.0) / bpm.coerceAtLeast(30)
         val timings = mutableListOf<MelodyEventTiming>()
@@ -392,7 +395,41 @@ object ToneSynthesizer {
             slice.copyInto(total, destinationOffset = offset)
             offset += slice.size
         }
-        return toPcm16(total) to timings
+        if (!click.isActive) return toPcm16(total) to timings
+        return mixClicks(total, timings, melody, bpm, click, (elapsedSamples * 1000L) / SAMPLE_RATE)
+    }
+
+    /** Insère le décompte, décale les timings d'autant et superpose les clics sans réverbération. */
+    private fun mixClicks(
+        total: FloatArray,
+        timings: List<MelodyEventTiming>,
+        melody: Melody,
+        bpm: Int,
+        click: ClickOptions,
+        melodyMs: Long,
+    ): Pair<ShortArray, List<MelodyEventTiming>> {
+        val time = melody.time
+        val countInBars = click.countInBars.coerceAtLeast(0)
+        val barMs = measureDurationMs(time, bpm)
+        val countInMs = (countInBars * barMs).roundToLong()
+        val offset = ((countInMs * SAMPLE_RATE) / 1000L).toInt()
+        val melodyBars = if (click.metronome) ceil(melodyMs / barMs).toInt() else 0
+        val limitMs = countInMs + melodyMs
+
+        val mixed = FloatArray(offset + total.size)
+        total.copyInto(mixed, destinationOffset = offset)
+        val sounds = mapOf(true to ClickSound.render(true), false to ClickSound.render(false))
+        for ((ms, accent) in clickTimesMs(time, bpm, countInBars + melodyBars)) {
+            if (ms >= limitMs) break
+            val start = ((ms * SAMPLE_RATE) / 1000L).toInt()
+            val sound = sounds.getValue(accent)
+            for (i in sound.indices) {
+                if (start + i >= mixed.size) break
+                mixed[start + i] += sound[i]
+            }
+        }
+        val shifted = timings.map { it.copy(startMs = it.startMs + countInMs) }
+        return toPcm16(mixed) to shifted
     }
 
     fun pcm16ToWav(samples: ShortArray, sampleRate: Int = SAMPLE_RATE): ByteArray {

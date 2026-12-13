@@ -22,6 +22,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -346,7 +347,7 @@ fun FredonneApp(
     var playbackGeneration by remember { mutableIntStateOf(0) }
     val playbackScope = rememberCoroutineScope()
 
-    fun launchPlayback() {
+    fun launchPlayback(firstPass: Boolean = true) {
         val generation = ++playbackGeneration
         val current = state
         val loopOffset = current.activeLoop?.startMeasure ?: 0
@@ -365,7 +366,7 @@ fun FredonneApp(
                 playbackScope.launch(Dispatchers.Main.immediate) {
                     if (!isPlaying || generation != playbackGeneration) return@launch
                     if (state.loopEnabled) {
-                        launchPlayback()
+                        launchPlayback(firstPass = false)
                     } else {
                         isPlaying = false
                         playingPosition = null
@@ -374,6 +375,10 @@ fun FredonneApp(
             },
             timbre = ToneSynthesizer.timbreForInstrument(current.instrument),
             referenceA4Hz = current.tunerReferenceA4Hz,
+            click = ClickOptions(
+                countInBars = if (firstPass && current.countInBeforePlayback) 1 else 0,
+                metronome = current.metronomeDuringPlayback,
+            ),
         )
     }
 
@@ -3068,6 +3073,10 @@ private fun RehearsalDialog(
         var beatIdx = 0
         while (metronomeRunning) {
             currentBeat = beatIdx % beatsPerBar
+            player.playSingleNote(
+                midi = if (currentBeat == 0) 96 else 91,
+                durationMs = 40,
+            )
             val intervalMs = MetronomeEngine.beatIntervalMs(state.tempoBpm).roundToInt().toLong()
             delay(intervalMs)
             beatIdx++
@@ -3121,6 +3130,17 @@ private fun RehearsalDialog(
                         }
                     }
                 }
+
+                RehearsalSwitchRow(
+                    label = "Décompte d’une mesure avant la lecture",
+                    checked = state.countInBeforePlayback,
+                    onToggle = { onUpdateState(state.toggleCountIn()) },
+                )
+                RehearsalSwitchRow(
+                    label = "Métronome pendant la lecture",
+                    checked = state.metronomeDuringPlayback,
+                    onToggle = { onUpdateState(state.toggleMetronomeDuringPlayback()) },
+                )
 
                 HorizontalDivider()
 
@@ -3226,6 +3246,21 @@ private fun RehearsalDialog(
             TextButton(onClick = onDismiss) { Text("Fermer") }
         },
     )
+}
+
+@Composable
+private fun RehearsalSwitchRow(label: String, checked: Boolean, onToggle: () -> Unit) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = 48.dp)
+            .clickable(role = Role.Switch, onClick = onToggle),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(label, modifier = Modifier.weight(1f), fontSize = 14.sp)
+        Switch(checked = checked, onCheckedChange = null)
+    }
 }
 
 @Composable

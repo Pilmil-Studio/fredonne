@@ -31,6 +31,8 @@ import fr.fredonne.core.music.Tuplet
  * speed<TAB>1.0
  * tuner<TAB>440.0
  * view<TAB>1                    (vue en sons réels ; absente = notes écrites)
+ * countin<TAB>1                  (décompte avant la lecture ; absente = non)
+ * metro<TAB>1                    (métronome pendant la lecture ; absente = non)
  * measure
  * N<TAB>pas<TAB>octave<TAB>altération<TAB>num<TAB>den<TAB>tupletA<TAB>tupletN<TAB>souffle<TAB>paroles
  * R<TAB>num<TAB>den<TAB>tupletA<TAB>tupletN
@@ -68,6 +70,8 @@ object EditorSessionCodec {
         line("speed", state.playbackSpeed)
         line("tuner", state.tunerReferenceA4Hz)
         if (state.concertPitchView) line("view", 1)
+        if (state.countInBeforePlayback) line("countin", 1)
+        if (state.metronomeDuringPlayback) line("metro", 1)
         for (measure in melody.measures) {
             sb.append("measure\n")
             for (event in measure.events) {
@@ -136,6 +140,8 @@ object EditorSessionCodec {
                 "speed" -> state = state.copy(playbackSpeed = f[1].toDouble().coerceIn(0.25, 2.0))
                 "tuner" -> state = state.copy(tunerReferenceA4Hz = f[1].toDouble().coerceIn(380.0, 500.0))
                 "view" -> state = state.copy(concertPitchView = f.getOrNull(1) == "1")
+                "countin" -> state = state.copy(countInBeforePlayback = f.getOrNull(1) == "1")
+                "metro" -> state = state.copy(metronomeDuringPlayback = f.getOrNull(1) == "1")
                 "measure" -> measures.add(mutableListOf())
                 "N" -> {
                     val target = requireNotNull(measures.lastOrNull()) { "Note hors mesure" }

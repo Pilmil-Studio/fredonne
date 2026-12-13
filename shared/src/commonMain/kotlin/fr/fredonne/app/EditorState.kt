@@ -49,6 +49,9 @@ data class EditorState(
     val tunerReferenceA4Hz: Double = 440.0,
     /** Réglage d'affichage : false = notes écrites pour l'instrument, true = sons réels. */
     val concertPitchView: Boolean = false,
+    /** Réglages de lecture : une mesure de décompte avant la lecture, métronome audible pendant. */
+    val countInBeforePlayback: Boolean = false,
+    val metronomeDuringPlayback: Boolean = false,
     val undoStack: List<EditorSnapshot> = emptyList(),
     val redoStack: List<EditorSnapshot> = emptyList(),
 ) {
@@ -389,6 +392,11 @@ data class EditorState(
 
     fun setPlaybackSpeed(speed: Double): EditorState =
         copy(playbackSpeed = speed.coerceIn(0.25, 2.0))
+
+    fun toggleCountIn(): EditorState = copy(countInBeforePlayback = !countInBeforePlayback)
+
+    fun toggleMetronomeDuringPlayback(): EditorState =
+        copy(metronomeDuringPlayback = !metronomeDuringPlayback)
 
     fun setTunerReferenceA4Hz(hz: Double): EditorState =
         copy(tunerReferenceA4Hz = hz.coerceIn(415.0, 466.0))
