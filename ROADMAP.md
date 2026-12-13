@@ -21,7 +21,9 @@ Les versions ci-dessous sont des lots proposés. Une case reste ouverte jusqu’
 
 La branche de travail contient la sauvegarde par partition et brouillon, la préécoute avant remplacement, le choix de destination du PDF sur iOS et la pagination. Les clés, armures, altérations accidentelles et silences utilisent les mêmes contours de [Bravura](https://github.com/steinbergmedia/bravura) à l’écran et dans le PDF. Les tracés sont extraits avec `python3 scripts/extraire-bravura.py /chemin/vers/Bravura.otf` et fontTools. La [licence](core/music/licenses/Bravura-OFL.txt) est accessible dans À propos.
 
-Restent notamment la corbeille, les versions restaurables, le réglage de la détection en milieu bruyant, les ligatures et la gestion des collisions. Contrôler sur appareil le seuil de silence, les gros documents et les temps de sauvegarde pendant la saisie.
+La branche contient aussi l’historique restaurable par partition (20 versions au plus, une toutes les dix minutes sauf effacement important), la corbeille avec restauration et suppression définitive, le rejet des prises bruitées ou peu fiables, les ligatures des croches et subdivisions et l’adaptation des systèmes aux paroles et aux registres extrêmes. Une prise jugée peu fiable n’est jamais appliquée d’office : le musicien peut l’écouter s’il le demande, puis décider.
+
+Restent à contrôler sur appareil les seuils de fiabilité de la dictée avec de vraies voix et des bruits variés, les gros documents et les temps de sauvegarde pendant la saisie.
 
 ### Preuves attendues avant diffusion
 
