@@ -44,9 +44,12 @@ class IosScoreExporter : ScoreExporter {
             activityItems = listOf(url),
             applicationActivities = null,
         )
-        activityVc.completionWithItemsHandler = { activityType, completed, _, error ->
+        var finished = false
+        activityVc.completionWithItemsHandler = completion@{ activityType, completed, _, error ->
             // Une activité abandonnée peut laisser la feuille ouverte : le fichier doit rester disponible.
-            if (completed || activityType == null || error != null) removeTemporaryFiles()
+            if (finished || (!completed && activityType != null && error == null)) return@completion
+            finished = true
+            if (completed || activityType == null) removeTemporaryFiles()
             onResult(
                 when {
                     error != null -> ExportResult.Failed

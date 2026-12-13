@@ -7,6 +7,8 @@ import android.content.Intent
 import android.os.Build
 import android.os.Environment
 import android.provider.MediaStore
+import android.widget.Toast
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.activity.compose.LocalActivityResultRegistryOwner
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -101,26 +103,49 @@ actual fun rememberScoreExporter(): ScoreExporter {
             AndroidScoreExporter(context) { _, _, onResult -> onResult(ExportResult.Failed) }
         }
     }
-    var pendingSave by remember { mutableStateOf<Triple<String, ByteArray, (ExportResult) -> Unit>?>(null) }
+    // Seul le nom du fichier temporaire traverse la rotation, jamais le PDF dans le Bundle.
+    var pendingName by rememberSaveable { mutableStateOf<String?>(null) }
+    var callback by remember { mutableStateOf<((ExportResult) -> Unit)?>(null) }
     val createDocLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.CreateDocument("application/pdf"),
     ) { uri ->
-        val task = pendingSave
-        pendingSave = null
-        if (uri == null || task == null) {
-            task?.third?.invoke(ExportResult.Cancelled)
-            return@rememberLauncherForActivityResult
+        val file = pendingName?.let { File(context.cacheDir, it) }
+        val finish = callback
+        pendingName = null
+        callback = null
+        val result = when {
+            uri == null -> ExportResult.Cancelled
+            file == null || !file.isFile -> ExportResult.Failed
+            else -> runCatching {
+                val output = checkNotNull(context.contentResolver.openOutputStream(uri))
+                output.use { stream -> file.inputStream().use { it.copyTo(stream) } }
+                ExportResult.Done()
+            }.getOrElse { ExportResult.Failed }
         }
-        val ok = runCatching {
-            context.contentResolver.openOutputStream(uri)?.use { it.write(task.second) } != null
-        }.getOrDefault(false)
-        task.third(if (ok) ExportResult.Done(task.first) else ExportResult.Failed)
+        file?.delete()
+        if (finish != null) {
+            finish(result)
+        } else {
+            val message = when (result) {
+                is ExportResult.Done -> "PDF enregistré"
+                ExportResult.Cancelled -> "Enregistrement du PDF annulé"
+                else -> "Impossible d'enregistrer le PDF"
+            }
+            Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
+        }
     }
     return remember(context, createDocLauncher) {
         AndroidScoreExporter(context) { fileName, bytes, onResult ->
-            pendingSave = Triple(fileName, bytes, onResult)
-            runCatching { createDocLauncher.launch(fileName) }.onFailure {
-                pendingSave = null
+            runCatching {
+                val file = File.createTempFile("partition-", ".pdf", context.cacheDir)
+                pendingName = file.name
+                callback = onResult
+                file.writeBytes(bytes)
+                createDocLauncher.launch(fileName)
+            }.onFailure {
+                pendingName?.let { File(context.cacheDir, it).delete() }
+                pendingName = null
+                callback = null
                 onResult(ExportResult.Failed)
             }
         }
