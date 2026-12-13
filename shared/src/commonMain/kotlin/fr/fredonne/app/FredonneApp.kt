@@ -115,6 +115,9 @@ import androidx.compose.ui.unit.sp
 import fr.fredonne.core.music.AudioMelodyTranscriber
 import fr.fredonne.core.music.ChromaticTuner
 import fr.fredonne.core.music.Clef
+import fr.fredonne.core.music.StaffHeader
+import fr.fredonne.core.music.StaffOutline
+import androidx.compose.ui.graphics.drawscope.translate
 import fr.fredonne.core.music.Direction
 import fr.fredonne.core.music.DoubleAlterationOnHarp
 import fr.fredonne.core.music.Durations
@@ -1199,11 +1202,22 @@ private fun StaffCanvas(
     val lineSpacing = with(density) { lineSpacingDp.toPx() }
     val staffScale = lineSpacingDp / 10.dp
     val clef = Clef.resolveFor(melody, state.instrument)
-    val keyFifths = melody.key.fifths
-    val accLabel = when {
-        keyFifths > 0 -> "${keyFifths}#"
-        keyFifths < 0 -> "${-keyFifths}b"
-        else -> ""
+    val header = remember(clef, melody.key.fifths) { StaffHeader(clef, melody.key.fifths) }
+    val headerPath = remember(header, lineSpacing) {
+        val path = Path()
+        val scale = lineSpacing / 250f
+        for (mark in header.symbols) {
+            mark.symbol.draw(object : StaffOutline {
+                fun px(x: Int) = mark.x * lineSpacing + x * scale
+                fun py(y: Int) = -mark.y * lineSpacing - y * scale
+                override fun moveTo(x: Int, y: Int) = path.moveTo(px(x), py(y))
+                override fun lineTo(x: Int, y: Int) = path.lineTo(px(x), py(y))
+                override fun curveTo(a: Int, b: Int, c: Int, d: Int, x: Int, y: Int) =
+                    path.cubicTo(px(a), py(b), px(c), py(d), px(x), py(y))
+                override fun closePath() = path.close()
+            })
+        }
+        path
     }
 
     // Les signes musicaux suivent la portée ; les textes suivent aussi la taille de police du système.
@@ -1221,34 +1235,12 @@ private fun StaffCanvas(
     fun measureText(text: String, style: TextStyle) =
         textMeasurer.measure(text = text, style = style, softWrap = false, maxLines = 1)
 
-    // En-tête de ligne : clé (armure au-dessus), puis chiffrage dans sa propre colonne.
-    val clefLayout = measureText(
-        clef.displaySymbol,
-        glyphStyle(
-            em = when (clef) {
-                Clef.TREBLE -> 3.4f
-                Clef.TREBLE_8VB -> 2.6f
-                Clef.BASS -> 2.6f
-                else -> 2.4f
-            },
-            color = AccentSage,
-            family = FontFamily.Serif,
-        ),
-    )
-    val clefBaseline = lineSpacing * when (clef) {
-        Clef.TREBLE -> 3.8f
-        Clef.TREBLE_8VB -> 3.5f
-        Clef.BASS -> 2.5f
-        Clef.ALTO -> 2.9f
-        Clef.TENOR -> 1.9f
-    }
-    val keyLayout = if (accLabel.isEmpty()) null else measureText(accLabel, labelStyle(1.2f, MutedInk))
     val beatsLayout = measureText("${melody.time.beats}", glyphStyle(2.6f, InkColor))
     val unitLayout = measureText("${melody.time.unit}", glyphStyle(2.6f, InkColor))
     val timeWidth = maxOf(beatsLayout.size.width, unitLayout.size.width).toFloat()
     val staffStartX = lineSpacing * 0.8f
     val clefX = staffStartX + lineSpacing * 0.35f
-    val timeX = clefX + maxOf(clefLayout.size.width, keyLayout?.size?.width ?: 0) + lineSpacing * 0.4f
+    val timeX = clefX + header.width * lineSpacing
     val clefAreaPx = timeX + timeWidth + lineSpacing * 0.5f
 
     // Hauteur d'une ligne : place réservée aux notes réellement présentes, puis aux paroles sous la portée.
@@ -1462,10 +1454,7 @@ private fun StaffCanvas(
                     )
 
                     // Clé (Sol, Sol 8vb, Fa, Ut 3 ou Ut 4) + armure + chiffrage
-                    drawTextOnBaseline(clefLayout, clefX, staffTop + clefBaseline)
-                    if (keyLayout != null) {
-                        drawTextOnBaseline(keyLayout, clefX, staffTop - lineSpacing * 0.35f)
-                    }
+                    translate(clefX, bottomLineY) { drawPath(headerPath, color = InkColor) }
                     if (system.systemIndex == 0) {
                         val timeCenterX = timeX + timeWidth / 2f
                         drawTextOnBaseline(beatsLayout, timeCenterX - beatsLayout.size.width / 2f, staffTop + lineSpacing * 1.95f)

@@ -149,6 +149,7 @@ object ScorePdfGenerator {
         val lineSpacing = 7.8f
         val stepHalf = lineSpacing / 2f
         val clef = Clef.resolveFor(written, instrument)
+        val staffHeader = StaffHeader(clef, written.key.fifths)
         val bottomLineDiatonic = clef.bottomLinePitch.diatonic
         val staffUsableWidth = PAGE_WIDTH - 2 * MARGIN_X
 
@@ -175,50 +176,22 @@ object ScorePdfGenerator {
             // Barre de début de système renforcée (vert sauge sombre)
             drawLine(content, MARGIN_X, systemTopY + 1f, MARGIN_X, bottomLineY - 1f, 1.8f, 0.157f, 0.365f, 0.302f)
 
-            // Clé (Sol, Sol 8vb, Fa, Ut 3e ou Ut 4e) en Times-Bold + armure + chiffrage
-            val (clefY, clefSize) = when (clef) {
-                Clef.TREBLE -> (bottomLineY + lineSpacing * 0.75f) to 22f
-                Clef.TREBLE_8VB -> (bottomLineY + lineSpacing * 0.75f) to 17f
-                Clef.BASS -> (bottomLineY + lineSpacing * 1.35f) to 17f
-                Clef.ALTO -> (bottomLineY + lineSpacing * 1.35f) to 14f
-                Clef.TENOR -> (bottomLineY + lineSpacing * 2.25f) to 14f
-            }
-            drawText(
-                sb = content,
-                x = MARGIN_X + 4f,
-                y = clefY,
-                size = clefSize,
-                text = clef.displaySymbol,
-                font = Font.TIMES_BOLD,
-                r = 0.157f,
-                g = 0.365f,
-                b = 0.302f,
-            )
-
-            val fifths = written.key.fifths
-            val accLabel = when {
-                fifths > 0 -> "${fifths}#"
-                fifths < 0 -> "${-fifths}b"
-                else -> ""
-            }
-            if (accLabel.isNotEmpty()) {
-                drawText(
-                    sb = content,
-                    x = MARGIN_X + 24f,
-                    y = systemTopY - lineSpacing * 0.85f,
-                    size = 9.5f,
-                    text = accLabel,
-                    font = Font.HELVETICA_BOLD,
-                    r = 0.706f,
-                    g = 0.325f,
-                    b = 0.035f,
-                )
+            val clefX = MARGIN_X + 4f
+            val timeX = clefX + staffHeader.width * lineSpacing
+            for (mark in staffHeader.symbols) {
+                val x = clefX + mark.x * lineSpacing
+                val y = bottomLineY + mark.y * lineSpacing
+                val scale = lineSpacing / 250f
+                content.appendLine("q $scale 0 0 $scale ${fmt(x)} ${fmt(y)} cm")
+                content.appendLine("0.12 0.11 0.10 rg")
+                mark.symbol.draw(PdfOutline(content))
+                content.appendLine("f Q")
             }
 
             if (sysIdx == 0) {
                 drawText(
                     sb = content,
-                    x = MARGIN_X + 38f,
+                    x = timeX,
                     y = systemTopY - lineSpacing * 1.75f,
                     size = 12f,
                     text = "${written.time.beats}",
@@ -229,7 +202,7 @@ object ScorePdfGenerator {
                 )
                 drawText(
                     sb = content,
-                    x = MARGIN_X + 38f,
+                    x = timeX,
                     y = systemTopY - lineSpacing * 3.75f,
                     size = 12f,
                     text = "${written.time.unit}",
@@ -240,7 +213,7 @@ object ScorePdfGenerator {
                 )
             }
 
-            val headerOffset = if (sysIdx == 0) 54f else 40f
+            val headerOffset = timeX - MARGIN_X + if (sysIdx == 0) 20f else 3f
             val availableMeasuresWidth = staffUsableWidth - headerOffset
 
             val measureWeights = sysMeasures.map { m ->
@@ -506,6 +479,15 @@ object ScorePdfGenerator {
 
         pages.add(content.toString())
         return buildPdf(pages)
+    }
+
+    private class PdfOutline(val stream: StringBuilder) : StaffOutline {
+        override fun moveTo(x: Int, y: Int) { stream.appendLine("$x $y m") }
+        override fun lineTo(x: Int, y: Int) { stream.appendLine("$x $y l") }
+        override fun curveTo(a: Int, b: Int, c: Int, d: Int, x: Int, y: Int) {
+            stream.appendLine("$a $b $c $d $x $y c")
+        }
+        override fun closePath() { stream.appendLine("h") }
     }
 
     private fun drawQrMatrix(
