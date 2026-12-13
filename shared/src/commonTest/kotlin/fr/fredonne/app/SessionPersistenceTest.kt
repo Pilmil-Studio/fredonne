@@ -36,6 +36,24 @@ private class FakeSessionStore(var content: String? = null) : SessionStore {
     }
 }
 
+private class FakeLibraryStore : ScoreLibraryStore {
+    val files = mutableMapOf<String, String>()
+    var failWrites = false
+    private var ids = 0
+
+    override fun list(): List<SavedScoreRecord> = files.map { SavedScoreRecord(it.key, 0L, it.value) }
+    override fun read(id: String): String? = files[id]
+    override fun write(id: String, text: String) {
+        check(!failWrites) { "disque plein" }
+        files[id] = text
+    }
+    override fun delete(id: String): Boolean {
+        files.remove(id)
+        return true
+    }
+    override fun newId(): String = "score_${++ids}"
+}
+
 class SessionPersistenceTest {
 
     /** Partition non triviale : altérations, silence, triolet, paroles avec caractères spéciaux, respiration. */
@@ -153,38 +171,109 @@ class SessionPersistenceTest {
         assertTrue(state.cursorEventIndex <= state.melody.measures[state.cursorMeasure].events.size)
     }
 
+    private fun draft(tempo: Int = 90) = EditorState(
+        melody = EditorState.defaultMelody().copy(
+            measures = listOf(Measure(listOf(Note(Pitch(Step.G, 4), Durations.QUARTER)))),
+        ),
+        tempoBpm = tempo,
+    )
+
+    private fun autosaver(session: SessionStore, library: ScoreLibraryStore) =
+        ScoreAutosaver(SessionRepository(session), ScoreLibraryRepository(library))
+
     @Test
-    fun `les ecritures rapprochees sont regroupees en une seule`() {
-        val store = FakeSessionStore()
-        val scheduler = AutosaveScheduler(SessionRepository(store))
-        val a = EditorState(tempoBpm = 90)
-        val b = EditorState(tempoBpm = 100)
-        val c = EditorState(tempoBpm = 110)
+    fun `un brouillon garde la meme entree apres redemarrage`() {
+        val session = FakeSessionStore()
+        val library = FakeLibraryStore()
 
-        val t1 = scheduler.schedule(a)
-        val t2 = scheduler.schedule(b)
-        val t3 = scheduler.schedule(c)
-        assertFalse(scheduler.commit(t1))
-        assertFalse(scheduler.commit(t2))
-        assertEquals(0, store.writes)
+        val first = autosaver(session, library).save(CurrentScore(null, draft()))
+        assertTrue(first.saved)
+        val restarted = autosaver(session, library)
+        val restored = assertNotNull(restarted.restore())
+        assertEquals(first.score.id, restored.id)
+        assertTrue(restarted.save(restored.copy(state = draft(tempo = 120))).saved)
 
-        assertTrue(scheduler.commit(t3))
-        assertEquals(1, store.writes)
-        assertEquals(110, SessionRepository(store).load()?.tempoBpm)
-        assertFalse(scheduler.commit(t3), "rien de plus à écrire")
-        assertEquals(1, store.writes)
+        assertEquals(1, library.files.size)
+        assertEquals(120, ScoreLibraryRepository(library).load(assertNotNull(restored.id))?.tempoBpm)
     }
 
     @Test
-    fun `le flush a la mise en arriere-plan ecrit tout de suite et une seule fois`() {
-        val store = FakeSessionStore()
-        val scheduler = AutosaveScheduler(SessionRepository(store))
-        val token = scheduler.schedule(EditorState(tempoBpm = 77))
+    fun `une partition vide ou l exemple intact ne creent pas d entree`() {
+        val library = FakeLibraryStore()
+        val autosaver = autosaver(FakeSessionStore(), library)
 
-        assertTrue(scheduler.flush())
-        assertEquals(1, store.writes)
-        assertFalse(scheduler.commit(token), "le délai échu ne réécrit pas")
-        assertFalse(scheduler.flush())
-        assertEquals(1, store.writes)
+        assertNull(autosaver.save(CurrentScore(null, EditorState())).score.id)
+        assertNull(autosaver.save(CurrentScore(null, EditorState().loadSampleMelody())).score.id)
+        assertTrue(library.files.isEmpty())
+    }
+
+    @Test
+    fun `changer de partition conserve le brouillon quitte`() {
+        val session = FakeSessionStore()
+        val library = FakeLibraryStore()
+        val autosaver = autosaver(session, library)
+
+        val result = autosaver.switch(CurrentScore(null, draft()), CurrentScore(null, EditorState()))
+
+        assertTrue(result.saved)
+        assertNull(result.score.id)
+        assertEquals(1, library.files.size)
+        assertEquals(EditorState(), autosaver.restore()?.state)
+    }
+
+    @Test
+    fun `un echec d ecriture bloque le changement de partition`() {
+        val session = FakeSessionStore()
+        val library = FakeLibraryStore()
+        val autosaver = autosaver(session, library)
+        library.failWrites = true
+
+        val result = autosaver.switch(CurrentScore(null, draft()), CurrentScore(null, EditorState()))
+
+        assertFalse(result.saved)
+        assertEquals(draft(), result.score.state)
+        assertEquals(result.score, autosaver.restore())
+
+        library.failWrites = false
+        assertTrue(autosaver.save(result.score).saved)
+        assertEquals(setOf(result.score.id), library.files.keys.toSet<String?>())
+    }
+
+    @Test
+    fun `sans session ecrite aucune entree n est creee`() {
+        val session = object : SessionStore {
+            override fun read(): String? = null
+            override fun write(text: String) = throw IllegalStateException("disque plein")
+            override fun setAsideCorrupt() = Unit
+        }
+        val library = FakeLibraryStore()
+
+        assertFalse(autosaver(session, library).save(CurrentScore(null, draft())).saved)
+        assertTrue(library.files.isEmpty())
+    }
+
+    @Test
+    fun `supprimer la partition ouverte ne la recree pas`() {
+        val session = FakeSessionStore()
+        val library = FakeLibraryStore()
+        val autosaver = autosaver(session, library)
+        val open = autosaver.save(CurrentScore(null, draft())).score
+
+        val result = autosaver.delete(assertNotNull(open.id), open, EditorState())
+
+        assertTrue(result.saved)
+        assertEquals(CurrentScore(null, EditorState()), result.score)
+        val restarted = autosaver(session, library)
+        assertTrue(restarted.save(assertNotNull(restarted.restore())).saved)
+        assertTrue(library.files.isEmpty())
+    }
+
+    @Test
+    fun `une ancienne session sans identifiant reprend l entree identique`() {
+        val session = FakeSessionStore(EditorSessionCodec.encode(draft()))
+        val library = FakeLibraryStore()
+        library.write("ancienne", EditorSessionCodec.encode(draft()))
+
+        assertEquals("ancienne", autosaver(session, library).restore()?.id)
     }
 }

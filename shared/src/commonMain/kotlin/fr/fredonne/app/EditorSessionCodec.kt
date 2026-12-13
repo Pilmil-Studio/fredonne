@@ -27,6 +27,7 @@ import fr.fredonne.core.music.Tuplet
  * duration<TAB>1<TAB>4<TAB>0     (valeur choisie en fraction de ronde, pointée 0/1)
  * cursor<TAB>mesure<TAB>indice
  * loop<TAB>0<TAB>début<TAB>fin
+ * score<TAB>score_1             (entrée de bibliothèque ; absente tant qu'il n'y en a pas)
  * speed<TAB>1.0
  * tuner<TAB>440.0
  * measure
@@ -43,13 +44,16 @@ object EditorSessionCodec {
     const val VERSION = 1
     private const val HEADER = "fredonne-session"
 
-    fun encode(state: EditorState): String {
+    fun encode(state: EditorState, scoreId: String? = null): String {
         val sb = StringBuilder()
         fun line(vararg fields: Any?) {
             sb.append(fields.joinToString("\t")).append('\n')
         }
         val melody = state.melody
         line(HEADER, VERSION)
+        if (scoreId != null) {
+            line("score", escape(scoreId))
+        }
         if (state.title.isNotEmpty()) {
             line("title", escape(state.title))
         }
@@ -80,6 +84,14 @@ object EditorSessionCodec {
         }
         return sb.toString()
     }
+
+    /** Entrée de bibliothèque à laquelle le document est rattaché, ou null. */
+    fun decodeScoreId(text: String): String? = text.split('\n')
+        .map { it.trimEnd('\r').split('\t') }
+        .firstOrNull { it[0] == "score" }
+        ?.getOrNull(1)
+        ?.let(::unescape)
+        ?.ifEmpty { null }
 
     /** @throws IllegalArgumentException si le document est absent, d'une autre version ou incohérent. */
     fun decode(text: String): EditorState {

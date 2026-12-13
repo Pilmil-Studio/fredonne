@@ -209,7 +209,11 @@ fun FredonneApp(
     var pendingOnboardingSample by rememberSaveable { mutableStateOf(false) }
     val sessionRepository = remember { SessionRepository(sessionStoreHolder) }
     val libraryRepository = remember { ScoreLibraryRepository(libraryStoreHolder) }
-    var currentScoreId by rememberSaveable { mutableStateOf<String?>(null) }
+    val autosaver = remember { ScoreAutosaver(sessionRepository, libraryRepository) }
+    // Le fichier de session fait foi pour le contenu comme pour l'identifiant.
+    val restored = remember { if (initialEditorState == null) autosaver.restore() else null }
+    var currentScoreId by remember { mutableStateOf(restored?.id) }
+    var showSaveError by remember { mutableStateOf(false) }
     var showLibraryScreen by rememberSaveable { mutableStateOf(false) }
     // Relue d'emblée si la bibliothèque était ouverte avant une rotation.
     var libraryEntries by remember {
@@ -218,26 +222,35 @@ fun FredonneApp(
     var state by remember {
         mutableStateOf(
             initialEditorState
-                ?: sessionRepository.load()
+                ?: restored?.state
                 ?: EditorState(instrument = prefs.preferredInstrumentId?.let(Instruments::byId))
         )
     }
 
-    // Enregistrement automatique : regroupé sur un court délai, forcé à la mise en arrière-plan.
     // Désactivé quand l'état initial est imposé (captures d'écran, tests).
-    val autosave = remember { AutosaveScheduler(sessionRepository) }
+    val persistenceEnabled = initialEditorState == null
+
+    fun applyResult(result: AutosaveResult): Boolean {
+        currentScoreId = result.score.id
+        if (!result.saved) showSaveError = true
+        return result.saved
+    }
+
+    fun persist(): Boolean = !persistenceEnabled || !onboarded ||
+        applyResult(autosaver.save(CurrentScore(currentScoreId, state)))
+
+    // Enregistrement automatique : regroupé sur un court délai, forcé à la mise en arrière-plan.
     val persistable = state.copy(undoStack = emptyList(), redoStack = emptyList())
     LaunchedEffect(persistable, onboarded) {
-        if (initialEditorState != null || !onboarded) return@LaunchedEffect
-        val token = autosave.schedule(persistable)
         delay(AUTOSAVE_DELAY_MS)
-        autosave.commit(token)
+        persist()
     }
-    OnAppBackground { autosave.flush() }
+    OnAppBackground { persist() }
 
     fun completeOnboarding(instrument: Instrument?, withSample: Boolean) {
         prefs.preferredInstrumentId = instrument?.id
         prefs.onboarded = true
+        currentScoreId = null
         state = EditorState(
             melody = if (withSample) EditorState.sampleMelody() else EditorState.defaultMelody(),
             instrument = instrument,
@@ -316,10 +329,10 @@ fun FredonneApp(
             bpm = current.effectivePlaybackBpm,
             onEventPlaying = { m, e ->
                 playbackScope.launch(Dispatchers.Main.immediate) {
-                    if (!latestIsPlaying) return@launch
+                    if (!isPlaying) return@launch
                     val globalMeasure = m + loopOffset
                     playingPosition = globalMeasure to e
-                    state = latestState.setCursor(globalMeasure, e + 1)
+                    state = state.setCursor(globalMeasure, e + 1)
                 }
             },
             onFinished = {
@@ -339,6 +352,41 @@ fun FredonneApp(
 
     DisposableEffect(Unit) {
         onDispose { player.stop() }
+    }
+
+    fun stopPlayback() {
+        player.stop()
+        isPlaying = false
+        playingPosition = null
+    }
+
+    /** Change de partition après enregistrement de la courante ; ne change rien en cas d'échec. */
+    fun switchTo(next: CurrentScore): Boolean {
+        val result = if (persistenceEnabled) {
+            autosaver.switch(CurrentScore(currentScoreId, state), next)
+        } else {
+            AutosaveResult(next, saved = true)
+        }
+        if (!applyResult(result)) return false
+        stopPlayback()
+        state = result.score.state
+        return true
+    }
+
+    /** Import ou exemple : une partition déjà enregistrée est conservée, le contenu en ouvre une autre. */
+    fun openContent(content: EditorState) {
+        if (!persist()) return
+        if (currentScoreId == null) {
+            state = content
+        } else {
+            switchTo(CurrentScore(null, content.copy(title = "", undoStack = emptyList(), redoStack = emptyList())))
+        }
+    }
+
+    fun openLibrary() {
+        persist()
+        libraryEntries = libraryRepository.list()
+        showLibraryScreen = true
     }
 
     // La bibliothèque est déclarée après le pupitre : elle est prioritaire si les deux sont actifs.
@@ -383,12 +431,7 @@ fun FredonneApp(
                     }
                 },
                 actions = {
-                    IconButton(
-                        onClick = {
-                            libraryEntries = libraryRepository.list()
-                            showLibraryScreen = true
-                        },
-                    ) {
+                    IconButton(onClick = { openLibrary() }) {
                         Icon(
                             imageVector = Icons.Default.LibraryMusic,
                             contentDescription = "Mes partitions",
@@ -436,8 +479,7 @@ fun FredonneApp(
                             text = { Text("Mes partitions") },
                             onClick = {
                                 showOverflowMenu = false
-                                libraryEntries = libraryRepository.list()
-                                showLibraryScreen = true
+                                openLibrary()
                             },
                         )
                         androidx.compose.material3.DropdownMenuItem(
@@ -458,7 +500,7 @@ fun FredonneApp(
                             text = { Text("Charger l'exemple (Frère Jacques)") },
                             onClick = {
                                 showOverflowMenu = false
-                                state = state.loadSampleMelody()
+                                openContent(state.loadSampleMelody())
                             },
                         )
                         androidx.compose.material3.DropdownMenuItem(
@@ -780,7 +822,7 @@ fun FredonneApp(
             state = state,
             exporter = exporter,
             onUpdateState = {
-                state = it
+                openContent(it)
                 showFormatsDialog = false
             },
             onDismiss = { showFormatsDialog = false },
@@ -886,47 +928,64 @@ fun FredonneApp(
         AboutDialog(onDismiss = { showAboutDialog = false })
     }
 
+    if (showSaveError) {
+        AlertDialog(
+            onDismissRequest = { showSaveError = false },
+            title = { Text("Enregistrement impossible") },
+            text = {
+                Text(
+                    "L'opération n'a pas pu être écrite sur l'appareil. La partition reste ouverte. " +
+                        "Libérez de l'espace puis réessayez.",
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        showSaveError = false
+                        persist()
+                    },
+                ) { Text("Enregistrer à nouveau") }
+            },
+            dismissButton = { TextButton(onClick = { showSaveError = false }) { Text("Fermer") } },
+        )
+    }
+
     if (showLibraryScreen) {
         ScoreLibraryScreen(
             currentState = state,
             currentScoreId = currentScoreId,
             entries = libraryEntries,
             onSaveCurrent = { titleInput, asNew ->
-                val cleanTitle = titleInput.trim()
-                val updated = state.copy(title = cleanTitle)
-                val targetId = if (asNew) null else currentScoreId
-                val saved = libraryRepository.save(targetId, updated)
-                if (saved != null) {
+                val updated = state.copy(title = titleInput.trim())
+                if (asNew) {
+                    switchTo(CurrentScore(libraryRepository.newId(), updated))
+                } else {
+                    currentScoreId = currentScoreId ?: libraryRepository.newId()
                     state = updated
-                    currentScoreId = saved.id
-                    libraryEntries = libraryRepository.list()
+                    persist()
                 }
+                libraryEntries = libraryRepository.list()
             },
             onOpenEntry = { entry ->
-                if (isPlaying) {
-                    player.stop()
-                    isPlaying = false
-                    playingPosition = null
+                // La partition ouverte reste telle qu'à l'écran : la liste peut être en retard.
+                if (entry.id == currentScoreId || switchTo(CurrentScore(entry.id, entry.state))) {
+                    showLibraryScreen = false
                 }
-                state = entry.state
-                currentScoreId = entry.id
-                showLibraryScreen = false
             },
             onNewScore = {
-                if (isPlaying) {
-                    player.stop()
-                    isPlaying = false
-                    playingPosition = null
+                if (switchTo(CurrentScore(null, EditorState(instrument = prefs.preferredInstrumentId?.let(Instruments::byId))))) {
+                    showLibraryScreen = false
                 }
-                state = EditorState(instrument = prefs.preferredInstrumentId?.let(Instruments::byId))
-                currentScoreId = null
-                showLibraryScreen = false
             },
             onDeleteEntry = { entry ->
-                if (libraryRepository.delete(entry.id)) {
-                    if (currentScoreId == entry.id) currentScoreId = null
-                    libraryEntries = libraryRepository.list()
+                val wasOpen = entry.id == currentScoreId
+                val blank = EditorState(instrument = prefs.preferredInstrumentId?.let(Instruments::byId))
+                val result = autosaver.delete(entry.id, CurrentScore(currentScoreId, state), blank)
+                if (applyResult(result) && wasOpen) {
+                    stopPlayback()
+                    state = result.score.state
                 }
+                libraryEntries = libraryRepository.list()
             },
             onDismiss = { showLibraryScreen = false },
         )
@@ -1014,7 +1073,7 @@ private fun ScoreLibraryScreen(
                         verticalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
                         Text(
-                            text = if (currentScoreId != null) "Partition ouverte" else "Partition en cours (non enregistrée)",
+                            text = if (currentScoreId != null) "Partition ouverte (enregistrement automatique)" else "Partition en cours",
                             fontWeight = FontWeight.SemiBold,
                             fontSize = 14.sp,
                             color = AccentSage,
