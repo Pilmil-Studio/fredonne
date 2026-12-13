@@ -351,5 +351,399 @@ internal fun StaffOutline.trace(symbol: StaffSymbol) {
             curveTo(172, -8, 170, -36, 168, -45)
             closePath()
         }
+        StaffSymbol.NATURAL -> {
+            moveTo(141, 181)
+            curveTo(139, 181, 138, 180, 137, 180)
+            curveTo(137, 180, 73, 157, 47, 157)
+            curveTo(41, 157, 37, 158, 37, 162)
+            lineTo(37, 329)
+            curveTo(37, 336, 31, 341, 25, 341)
+            lineTo(12, 341)
+            curveTo(5, 341, 0, 336, 0, 329)
+            lineTo(0, -186)
+            curveTo(0, -192, 3, -195, 8, -195)
+            curveTo(9, -195, 11, -194, 12, -194)
+            curveTo(12, -194, 14, -194, 15, -193)
+            curveTo(29, -187, 85, -163, 114, -163)
+            curveTo(124, -163, 131, -166, 131, -174)
+            lineTo(131, -323)
+            curveTo(131, -330, 136, -335, 143, -335)
+            lineTo(156, -335)
+            curveTo(162, -335, 168, -330, 168, -323)
+            lineTo(168, 179)
+            curveTo(168, 184, 164, 187, 160, 187)
+            curveTo(159, 187, 157, 187, 156, 186)
+            closePath()
+            moveTo(37, 39)
+            curveTo(37, 53, 98, 79, 122, 79)
+            curveTo(128, 79, 131, 78, 131, 74)
+            lineTo(131, -29)
+            curveTo(131, -47, 74, -70, 49, -70)
+            curveTo(42, -70, 37, -68, 37, -64)
+            closePath()
+        }
+        StaffSymbol.DOUBLE_SHARP -> {
+            moveTo(190, -32)
+            curveTo(179, -26, 143, -6, 143, 1)
+            curveTo(143, 15, 176, 30, 190, 35)
+            curveTo(194, 35, 198, 34, 202, 34)
+            curveTo(218, 34, 233, 38, 240, 44)
+            curveTo(245, 49, 247, 64, 247, 80)
+            curveTo(247, 97, 244, 115, 240, 120)
+            curveTo(236, 125, 220, 127, 203, 127)
+            curveTo(185, 127, 167, 125, 162, 120)
+            curveTo(158, 117, 157, 99, 157, 81)
+            curveTo(152, 70, 136, 34, 124, 34)
+            curveTo(110, 34, 94, 67, 90, 81)
+            curveTo(90, 98, 87, 116, 82, 120)
+            curveTo(78, 125, 62, 127, 46, 127)
+            curveTo(29, 127, 11, 125, 5, 120)
+            curveTo(2, 118, 0, 101, 0, 83)
+            curveTo(0, 65, 2, 47, 5, 44)
+            curveTo(12, 38, 30, 34, 47, 34)
+            curveTo(51, 34, 54, 35, 57, 35)
+            curveTo(68, 29, 104, 9, 104, 2)
+            curveTo(104, -11, 72, -27, 58, -32)
+            lineTo(48, -32)
+            curveTo(30, -32, 11, -34, 5, -39)
+            curveTo(2, -42, 0, -59, 0, -77)
+            curveTo(0, -95, 2, -113, 5, -115)
+            curveTo(12, -121, 28, -125, 45, -125)
+            curveTo(60, -125, 76, -122, 82, -115)
+            curveTo(88, -110, 90, -93, 90, -77)
+            curveTo(90, -76, 91, -74, 92, -73)
+            curveTo(98, -59, 110, -31, 123, -31)
+            curveTo(136, -31, 153, -63, 157, -77)
+            curveTo(157, -95, 158, -112, 162, -115)
+            curveTo(169, -121, 185, -125, 202, -125)
+            curveTo(218, -125, 233, -122, 240, -115)
+            curveTo(245, -110, 247, -95, 247, -79)
+            curveTo(247, -62, 244, -44, 240, -39)
+            curveTo(235, -34, 217, -32, 200, -32)
+            closePath()
+        }
+        StaffSymbol.DOUBLE_FLAT -> {
+            moveTo(314, 151)
+            curveTo(309, 151, 305, 151, 300, 150)
+            curveTo(288, 147, 277, 141, 267, 135)
+            curveTo(260, 131, 252, 122, 243, 122)
+            curveTo(241, 122, 239, 122, 238, 123)
+            curveTo(231, 125, 228, 132, 228, 140)
+            curveTo(228, 161, 234, 402, 234, 421)
+            curveTo(234, 432, 225, 437, 215, 437)
+            curveTo(202, 437, 186, 428, 184, 411)
+            curveTo(184, 411, 185, 274, 187, 135)
+            curveTo(172, 145, 155, 151, 136, 151)
+            lineTo(130, 151)
+            curveTo(125, 151, 120, 151, 116, 150)
+            curveTo(104, 147, 93, 141, 83, 135)
+            curveTo(75, 131, 68, 122, 59, 122)
+            curveTo(57, 122, 56, 122, 54, 123)
+            curveTo(47, 125, 43, 132, 43, 140)
+            curveTo(43, 161, 50, 402, 50, 421)
+            curveTo(50, 432, 41, 437, 31, 437)
+            curveTo(17, 437, 1, 428, 0, 411)
+            curveTo(0, 411, 5, -161, 12, -170)
+            curveTo(15, -174, 18, -175, 21, -175)
+            curveTo(24, -175, 27, -173, 27, -173)
+            curveTo(58, -157, 83, -129, 106, -112)
+            curveTo(143, -86, 171, -59, 190, -35)
+            curveTo(192, -110, 194, -167, 197, -170)
+            curveTo(200, -174, 203, -175, 205, -175)
+            curveTo(208, -175, 211, -173, 211, -173)
+            curveTo(242, -157, 266, -129, 289, -113)
+            curveTo(379, -50, 411, 11, 411, 57)
+            curveTo(411, 113, 367, 150, 320, 151)
+            closePath()
+            moveTo(141, -18)
+            curveTo(128, -42, 99, -73, 67, -93)
+            curveTo(64, -95, 60, -96, 58, -96)
+            curveTo(50, -96, 47, -86, 47, -80)
+            curveTo(47, -80, 44, -21, 44, 18)
+            curveTo(44, 34, 45, 46, 46, 50)
+            curveTo(50, 63, 77, 85, 91, 93)
+            curveTo(100, 98, 109, 100, 117, 100)
+            curveTo(127, 100, 135, 97, 141, 90)
+            curveTo(151, 78, 157, 61, 157, 41)
+            curveTo(157, 23, 152, 2, 141, -18)
+            closePath()
+            moveTo(324, -18)
+            curveTo(312, -42, 283, -73, 251, -93)
+            curveTo(247, -95, 244, -96, 242, -96)
+            curveTo(234, -96, 231, -86, 231, -80)
+            curveTo(231, -80, 228, -11, 228, 27)
+            curveTo(228, 38, 228, 47, 229, 50)
+            curveTo(233, 63, 260, 85, 275, 93)
+            curveTo(284, 98, 293, 100, 301, 100)
+            curveTo(311, 100, 319, 97, 325, 90)
+            curveTo(334, 78, 340, 61, 340, 41)
+            curveTo(340, 23, 335, 3, 324, -18)
+            closePath()
+        }
+        StaffSymbol.WHOLE_REST -> {
+            moveTo(282, -109)
+            lineTo(282, -17)
+            curveTo(282, -2, 270, 9, 256, 9)
+            lineTo(26, 9)
+            curveTo(11, 9, 0, -2, 0, -17)
+            lineTo(0, -109)
+            curveTo(0, -123, 11, -135, 26, -135)
+            lineTo(256, -135)
+            curveTo(270, -135, 282, -123, 282, -109)
+            closePath()
+        }
+        StaffSymbol.HALF_REST -> {
+            moveTo(282, 24)
+            lineTo(282, 116)
+            curveTo(282, 131, 270, 142, 256, 142)
+            lineTo(26, 142)
+            curveTo(11, 142, 0, 131, 0, 116)
+            lineTo(0, 24)
+            curveTo(0, 10, 11, -2, 26, -2)
+            lineTo(256, -2)
+            curveTo(270, -2, 282, 10, 282, 24)
+            closePath()
+        }
+        StaffSymbol.QUARTER_REST -> {
+            moveTo(78, -38)
+            curveTo(94, -58, 108, -77, 121, -98)
+            curveTo(123, -102, 127, -110, 127, -112)
+            curveTo(127, -113, 127, -115, 126, -116)
+            curveTo(124, -120, 120, -121, 115, -121)
+            curveTo(111, -121, 103, -119, 99, -118)
+            curveTo(94, -118, 88, -115, 83, -115)
+            curveTo(40, -115, 1, -158, 1, -211)
+            curveTo(1, -261, 44, -310, 117, -366)
+            curveTo(125, -372, 135, -375, 143, -375)
+            curveTo(150, -375, 157, -373, 158, -369)
+            curveTo(159, -366, 160, -364, 160, -362)
+            curveTo(160, -353, 152, -345, 144, -338)
+            curveTo(131, -338, 120, -311, 118, -302)
+            curveTo(115, -294, 114, -285, 114, -276)
+            curveTo(114, -245, 129, -210, 161, -204)
+            curveTo(166, -203, 171, -203, 177, -203)
+            curveTo(206, -203, 239, -214, 255, -220)
+            curveTo(256, -220, 257, -221, 258, -221)
+            curveTo(261, -222, 263, -222, 265, -222)
+            curveTo(268, -222, 270, -221, 270, -218)
+            curveTo(270, -206, 244, -173, 233, -161)
+            curveTo(195, -115, 164, -78, 164, -22)
+            curveTo(164, -18, 165, -13, 165, -9)
+            curveTo(169, 49, 205, 97, 231, 138)
+            curveTo(234, 143, 235, 148, 235, 153)
+            curveTo(235, 163, 231, 172, 231, 172)
+            curveTo(231, 172, 83, 348, 66, 365)
+            curveTo(61, 370, 54, 373, 48, 373)
+            curveTo(38, 373, 28, 366, 28, 352)
+            curveTo(28, 347, 29, 342, 32, 336)
+            curveTo(36, 325, 93, 274, 93, 202)
+            curveTo(93, 165, 78, 122, 33, 75)
+            curveTo(23, 65, 19, 54, 19, 46)
+            curveTo(19, 32, 29, 22, 29, 22)
+            closePath()
+        }
+        StaffSymbol.EIGHTH_REST -> {
+            moveTo(134, 107)
+            curveTo(134, 144, 104, 174, 67, 174)
+            curveTo(30, 174, 0, 144, 0, 107)
+            curveTo(0, 86, 12, 68, 27, 56)
+            curveTo(36, 50, 45, 45, 55, 43)
+            curveTo(63, 41, 72, 39, 81, 39)
+            curveTo(95, 39, 109, 42, 120, 46)
+            curveTo(134, 50, 143, 54, 156, 61)
+            curveTo(158, 62, 160, 62, 161, 62)
+            curveTo(165, 62, 166, 58, 166, 53)
+            curveTo(166, 50, 166, 46, 165, 42)
+            curveTo(162, 27, 90, -172, 72, -238)
+            curveTo(72, -250, 95, -251, 101, -251)
+            curveTo(112, -251, 126, -249, 136, -241)
+            curveTo(139, -239, 237, 112, 237, 112)
+            curveTo(241, 130, 246, 146, 247, 151)
+            curveTo(247, 161, 237, 166, 235, 167)
+            curveTo(233, 167, 230, 167, 224, 163)
+            curveTo(217, 157, 167, 97, 134, 97)
+            closePath()
+        }
+        StaffSymbol.SIXTEENTH_REST -> {
+            moveTo(208, 111)
+            curveTo(208, 149, 178, 179, 140, 179)
+            curveTo(103, 179, 72, 149, 72, 111)
+            curveTo(72, 91, 84, 72, 100, 60)
+            curveTo(108, 54, 118, 49, 128, 46)
+            curveTo(135, 44, 143, 43, 152, 43)
+            curveTo(166, 43, 182, 46, 194, 50)
+            curveTo(208, 54, 217, 58, 230, 65)
+            curveTo(233, 66, 235, 67, 237, 67)
+            curveTo(240, 67, 242, 65, 242, 60)
+            curveTo(242, 57, 241, 52, 239, 45)
+            curveTo(237, 37, 193, -101, 184, -120)
+            curveTo(176, -139, 149, -151, 135, -151)
+            curveTo(136, -147, 136, -144, 136, -141)
+            curveTo(136, -103, 105, -73, 68, -73)
+            curveTo(30, -73, 0, -103, 0, -141)
+            curveTo(0, -161, 12, -180, 28, -192)
+            curveTo(36, -198, 45, -203, 55, -206)
+            curveTo(63, -208, 71, -209, 80, -209)
+            curveTo(94, -209, 110, -206, 122, -202)
+            curveTo(136, -198, 142, -195, 155, -188)
+            curveTo(157, -188, 159, -190, 159, -193)
+            curveTo(159, -194, 158, -195, 158, -196)
+            lineTo(63, -479)
+            curveTo(63, -480, 62, -481, 62, -482)
+            curveTo(62, -490, 71, -500, 93, -500)
+            curveTo(122, -500, 127, -488, 131, -477)
+            lineTo(247, -96)
+            curveTo(273, -11, 292, 56, 292, 56)
+            curveTo(292, 56, 317, 144, 319, 157)
+            curveTo(319, 159, 320, 160, 320, 161)
+            curveTo(320, 167, 312, 171, 310, 172)
+            curveTo(305, 172, 302, 170, 299, 168)
+            curveTo(292, 162, 242, 102, 208, 101)
+            closePath()
+        }
+        StaffSymbol.THIRTY_SECOND_REST -> {
+            moveTo(353, 419)
+            curveTo(348, 419, 345, 417, 342, 415)
+            curveTo(335, 410, 285, 349, 251, 349)
+            lineTo(251, 358)
+            curveTo(251, 396, 221, 426, 183, 426)
+            curveTo(146, 426, 115, 396, 115, 358)
+            curveTo(115, 338, 127, 320, 143, 308)
+            curveTo(151, 301, 161, 297, 171, 294)
+            curveTo(179, 292, 187, 290, 197, 290)
+            curveTo(211, 290, 226, 293, 238, 297)
+            curveTo(252, 302, 260, 305, 273, 312)
+            curveTo(274, 313, 276, 313, 277, 313)
+            curveTo(284, 313, 288, 303, 288, 297)
+            curveTo(288, 296, 287, 294, 287, 293)
+            lineTo(248, 133)
+            curveTo(243, 117, 210, 97, 194, 97)
+            curveTo(195, 100, 195, 103, 195, 106)
+            curveTo(195, 144, 164, 174, 127, 174)
+            curveTo(89, 174, 59, 144, 59, 106)
+            curveTo(59, 86, 71, 68, 87, 56)
+            curveTo(95, 49, 104, 45, 114, 42)
+            curveTo(122, 40, 131, 38, 141, 38)
+            curveTo(155, 38, 170, 41, 181, 45)
+            curveTo(195, 50, 203, 53, 216, 60)
+            curveTo(217, 61, 218, 61, 219, 61)
+            curveTo(224, 61, 226, 53, 226, 48)
+            lineTo(186, -116)
+            curveTo(181, -137, 150, -150, 135, -151)
+            curveTo(136, -147, 136, -144, 136, -141)
+            curveTo(136, -103, 106, -73, 68, -73)
+            curveTo(31, -73, 0, -103, 0, -141)
+            curveTo(0, -161, 12, -180, 28, -192)
+            curveTo(36, -198, 46, -203, 56, -206)
+            curveTo(63, -208, 71, -209, 80, -209)
+            curveTo(94, -209, 110, -206, 122, -202)
+            curveTo(136, -198, 145, -194, 158, -187)
+            curveTo(159, -186, 160, -186, 161, -186)
+            curveTo(164, -186, 167, -189, 167, -192)
+            curveTo(167, -196, 98, -471, 96, -478)
+            curveTo(95, -480, 95, -482, 95, -484)
+            curveTo(95, -492, 101, -500, 122, -500)
+            curveTo(154, -500, 157, -490, 161, -479)
+            curveTo(164, -467, 336, 303, 336, 303)
+            curveTo(336, 303, 360, 392, 362, 404)
+            curveTo(362, 406, 363, 407, 363, 408)
+            curveTo(363, 417, 355, 419, 353, 419)
+            closePath()
+        }
     }
 }
+
+const val BRAVURA_LICENSE = """Copyright © 2026, Steinberg Media Technologies GmbH (http://www.steinberg.net/),
+with Reserved Font Name "Bravura".
+
+This Font Software is licensed under the SIL Open Font License, Version 1.1.
+This license is copied below, and is also available with a FAQ at:
+http://scripts.sil.org/OFL
+
+-----------------------------------------------------------
+SIL OPEN FONT LICENSE Version 1.1 - 26 February 2007
+-----------------------------------------------------------
+
+PREAMBLE
+The goals of the Open Font License (OFL) are to stimulate worldwide
+development of collaborative font projects, to support the font creation
+efforts of academic and linguistic communities, and to provide a free and
+open framework in which fonts may be shared and improved in partnership
+with others.
+
+The OFL allows the licensed fonts to be used, studied, modified and
+redistributed freely as long as they are not sold by themselves. The
+fonts, including any derivative works, can be bundled, embedded,
+redistributed and/or sold with any software provided that any reserved
+names are not used by derivative works. The fonts and derivatives,
+however, cannot be released under any other type of license. The
+requirement for fonts to remain under this license does not apply
+to any document created using the fonts or their derivatives.
+
+DEFINITIONS
+"Font Software" refers to the set of files released by the Copyright
+Holder(s) under this license and clearly marked as such. This may
+include source files, build scripts and documentation.
+
+"Reserved Font Name" refers to any names specified as such after the
+copyright statement(s).
+
+"Original Version" refers to the collection of Font Software components as
+distributed by the Copyright Holder(s).
+
+"Modified Version" refers to any derivative made by adding to, deleting,
+or substituting -- in part or in whole -- any of the components of the
+Original Version, by changing formats or by porting the Font Software to a
+new environment.
+
+"Author" refers to any designer, engineer, programmer, technical
+writer or other person who contributed to the Font Software.
+
+PERMISSION AND CONDITIONS
+Permission is hereby granted, free of charge, to any person obtaining
+a copy of the Font Software, to use, study, copy, merge, embed, modify,
+redistribute, and sell modified and unmodified copies of the Font
+Software, subject to the following conditions:
+
+1) Neither the Font Software nor any of its individual components,
+in Original or Modified Versions, may be sold by itself.
+
+2) Original or Modified Versions of the Font Software may be bundled,
+redistributed and/or sold with any software, provided that each copy
+contains the above copyright notice and this license. These can be
+included either as stand-alone text files, human-readable headers or
+in the appropriate machine-readable metadata fields within text or
+binary files as long as those fields can be easily viewed by the user.
+
+3) No Modified Version of the Font Software may use the Reserved Font
+Name(s) unless explicit written permission is granted by the corresponding
+Copyright Holder. This restriction only applies to the primary font name as
+presented to the users.
+
+4) The name(s) of the Copyright Holder(s) or the Author(s) of the Font
+Software shall not be used to promote, endorse or advertise any
+Modified Version, except to acknowledge the contribution(s) of the
+Copyright Holder(s) and the Author(s) or with their explicit written
+permission.
+
+5) The Font Software, modified or unmodified, in part or in whole,
+must be distributed entirely under this license, and must not be
+distributed under any other license. The requirement for fonts to
+remain under this license does not apply to any document created
+using the Font Software.
+
+TERMINATION
+This license becomes null and void if any of the above conditions are
+not met.
+
+DISCLAIMER
+THE FONT SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,
+EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO ANY WARRANTIES OF
+MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT
+OF COPYRIGHT, PATENT, TRADEMARK, OR OTHER RIGHT. IN NO EVENT SHALL THE
+COPYRIGHT HOLDER BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY,
+INCLUDING ANY GENERAL, SPECIAL, INDIRECT, INCIDENTAL, OR CONSEQUENTIAL
+DAMAGES, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING
+FROM, OUT OF THE USE OR INABILITY TO USE THE FONT SOFTWARE OR FROM
+OTHER DEALINGS IN THE FONT SOFTWARE.
+"""

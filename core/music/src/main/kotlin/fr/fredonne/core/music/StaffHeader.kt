@@ -9,7 +9,8 @@ interface StaffOutline {
 }
 
 enum class StaffSymbol {
-    TREBLE, TREBLE_8VB, ALTO, BASS, FLAT, SHARP;
+    TREBLE, TREBLE_8VB, ALTO, BASS, FLAT, SHARP, NATURAL, DOUBLE_FLAT, DOUBLE_SHARP,
+    WHOLE_REST, HALF_REST, QUARTER_REST, EIGHTH_REST, SIXTEENTH_REST, THIRTY_SECOND_REST;
 
     fun draw(outline: StaffOutline) = outline.trace(this)
 }
@@ -43,4 +44,29 @@ class StaffHeader(clef: Clef, fifths: Int) {
         }
     }
     val width = 3.6f + positions.size * 1.1f
+}
+
+/** Les altérations accidentelles valent jusqu’à la barre de mesure, à la même octave. */
+class MeasureAccidentals(private val key: Key) {
+    private val played = mutableMapOf<Int, Int>()
+
+    fun next(pitch: Pitch): StaffSymbol? {
+        val previous = played.put(pitch.diatonic, pitch.alter) ?: key.diatonicAlter(pitch.step)
+        if (previous == pitch.alter) return null
+        return when (pitch.alter) {
+            -1 -> StaffSymbol.FLAT
+            0 -> StaffSymbol.NATURAL
+            1 -> StaffSymbol.SHARP
+            else -> if (pitch.alter > 0) StaffSymbol.DOUBLE_SHARP else StaffSymbol.DOUBLE_FLAT
+        }
+    }
+}
+
+fun Rest.staffMark(): PlacedSymbol = when {
+    written >= Durations.WHOLE -> PlacedSymbol(StaffSymbol.WHOLE_REST, -0.56f, 3f)
+    written >= Durations.HALF -> PlacedSymbol(StaffSymbol.HALF_REST, -0.56f, 2f)
+    written >= Durations.QUARTER -> PlacedSymbol(StaffSymbol.QUARTER_REST, -0.54f, 2f)
+    written >= Durations.EIGHTH -> PlacedSymbol(StaffSymbol.EIGHTH_REST, -0.5f, 2f)
+    written >= Durations.SIXTEENTH -> PlacedSymbol(StaffSymbol.SIXTEENTH_REST, -0.64f, 2f)
+    else -> PlacedSymbol(StaffSymbol.THIRTY_SECOND_REST, -0.73f, 2f)
 }

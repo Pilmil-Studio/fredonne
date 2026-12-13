@@ -115,6 +115,10 @@ import androidx.compose.ui.unit.sp
 import fr.fredonne.core.music.ChromaticTuner
 import fr.fredonne.core.music.Clef
 import fr.fredonne.core.music.StaffHeader
+import fr.fredonne.core.music.BRAVURA_LICENSE
+import fr.fredonne.core.music.MeasureAccidentals
+import fr.fredonne.core.music.StaffSymbol
+import fr.fredonne.core.music.staffMark
 import fr.fredonne.core.music.StaffOutline
 import androidx.compose.ui.graphics.drawscope.translate
 import fr.fredonne.core.music.Direction
@@ -1263,21 +1267,19 @@ private fun StaffCanvas(
     val staffScale = lineSpacingDp / 10.dp
     val clef = Clef.resolveFor(melody, state.instrument)
     val header = remember(clef, melody.key.fifths) { StaffHeader(clef, melody.key.fifths) }
-    val headerPath = remember(header, lineSpacing) {
-        val path = Path()
+    val paths = remember(lineSpacing) {
         val scale = lineSpacing / 250f
-        for (mark in header.symbols) {
-            mark.symbol.draw(object : StaffOutline {
-                fun px(x: Int) = mark.x * lineSpacing + x * scale
-                fun py(y: Int) = -mark.y * lineSpacing - y * scale
-                override fun moveTo(x: Int, y: Int) = path.moveTo(px(x), py(y))
-                override fun lineTo(x: Int, y: Int) = path.lineTo(px(x), py(y))
+        StaffSymbol.entries.associateWith { symbol ->
+            val path = Path()
+            symbol.draw(object : StaffOutline {
+                override fun moveTo(x: Int, y: Int) = path.moveTo(x * scale, -y * scale)
+                override fun lineTo(x: Int, y: Int) = path.lineTo(x * scale, -y * scale)
                 override fun curveTo(a: Int, b: Int, c: Int, d: Int, x: Int, y: Int) =
-                    path.cubicTo(px(a), py(b), px(c), py(d), px(x), py(y))
+                    path.cubicTo(a * scale, -b * scale, c * scale, -d * scale, x * scale, -y * scale)
                 override fun closePath() = path.close()
             })
+            path
         }
-        path
     }
 
     // Les signes musicaux suivent la portée ; les textes suivent aussi la taille de police du système.
@@ -1514,7 +1516,11 @@ private fun StaffCanvas(
                     )
 
                     // Clé (Sol, Sol 8vb, Fa, Ut 3 ou Ut 4) + armure + chiffrage
-                    translate(clefX, bottomLineY) { drawPath(headerPath, color = InkColor) }
+                    for (mark in header.symbols) {
+                        translate(clefX + mark.x * lineSpacing, bottomLineY - mark.y * lineSpacing) {
+                            drawPath(paths.getValue(mark.symbol), color = InkColor)
+                        }
+                    }
                     if (system.systemIndex == 0) {
                         val timeCenterX = timeX + timeWidth / 2f
                         drawTextOnBaseline(beatsLayout, timeCenterX - beatsLayout.size.width / 2f, staffTop + lineSpacing * 1.95f)
@@ -1551,6 +1557,7 @@ private fun StaffCanvas(
                             staffTop - lineSpacing * 0.35f,
                         )
 
+                        val accidentals = MeasureAccidentals(melody.key)
                         measure.events.forEachIndexed { eIdx, event ->
                             val cx = layout.eventXs[eIdx]
                             val isPlayingNow = playingPosition == (layout.index to eIdx)
@@ -1603,14 +1610,11 @@ private fun StaffCanvas(
                                         }
                                     }
 
-                                    if (event.pitch.alter != 0) {
-                                        val symbol = if (event.pitch.alter > 0) "#" else "b"
-                                        val accidental = measureText(symbol, glyphStyle(1.7f, noteColor))
-                                        drawTextOnBaseline(
-                                            accidental,
-                                            cx - rx - lineSpacing * 0.15f - accidental.size.width,
-                                            cy + lineSpacing * if (event.pitch.alter > 0) 0.6f else 0.45f,
-                                        )
+                                    accidentals.next(event.pitch)?.let { symbol ->
+                                        val offset = if (symbol == StaffSymbol.DOUBLE_FLAT) 2.45f else 1.8f
+                                        translate(cx - lineSpacing * offset, cy) {
+                                            drawPath(paths.getValue(symbol), color = noteColor)
+                                        }
                                     }
 
                                     val isWhole = event.written >= Durations.WHOLE
@@ -1694,16 +1698,10 @@ private fun StaffCanvas(
                                 }
                                 is Rest -> {
                                     val restColor = if (isPlayingNow) CursorTeal else MutedInk
-                                    drawRect(
-                                        color = restColor,
-                                        topLeft = Offset(cx - lineSpacing * 0.45f, staffTop + lineSpacing * 1.5f),
-                                        size = Size(lineSpacing * 0.9f, lineSpacing * 0.38f),
-                                    )
-                                    val restMark = measureText("z", glyphStyle(1.4f, restColor))
-                                    drawText(
-                                        textLayoutResult = restMark,
-                                        topLeft = Offset(cx - restMark.size.width / 2f, staffTop + lineSpacing * 2.1f),
-                                    )
+                                    val rest = event.staffMark()
+                                    translate(cx + rest.x * lineSpacing, bottomLineY - rest.y * lineSpacing) {
+                                        drawPath(paths.getValue(rest.symbol), color = restColor)
+                                    }
                                 }
                             }
                         }
@@ -3530,6 +3528,16 @@ private fun SettingsDialog(
 
 @Composable
 private fun AboutDialog(onDismiss: () -> Unit) {
+    var showLicense by remember { mutableStateOf(false) }
+    if (showLicense) {
+        AlertDialog(
+            onDismissRequest = { showLicense = false },
+            title = { Text("Bravura · SIL Open Font License") },
+            text = { Text(BRAVURA_LICENSE, modifier = Modifier.verticalScroll(rememberScrollState())) },
+            confirmButton = { TextButton(onClick = { showLicense = false }) { Text("Retour") } },
+        )
+        return
+    }
     AlertDialog(
         onDismissRequest = onDismiss,
         text = {
@@ -3538,6 +3546,7 @@ private fun AboutDialog(onDismiss: () -> Unit) {
                 appSummary = "Bloc-notes mélodique à une voix, 100 % hors-ligne.",
             )
         },
+        dismissButton = { TextButton(onClick = { showLicense = true }) { Text("Licence Bravura") } },
         confirmButton = {
             TextButton(onClick = onDismiss) { Text("Fermer") }
         },

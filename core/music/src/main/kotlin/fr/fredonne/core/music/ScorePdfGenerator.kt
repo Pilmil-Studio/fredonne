@@ -181,11 +181,7 @@ object ScorePdfGenerator {
             for (mark in staffHeader.symbols) {
                 val x = clefX + mark.x * lineSpacing
                 val y = bottomLineY + mark.y * lineSpacing
-                val scale = lineSpacing / 250f
-                content.appendLine("q $scale 0 0 $scale ${fmt(x)} ${fmt(y)} cm")
-                content.appendLine("0.12 0.11 0.10 rg")
-                mark.symbol.draw(PdfOutline(content))
-                content.appendLine("f Q")
+                drawSymbol(content, mark.symbol, x, y, lineSpacing)
             }
 
             if (sysIdx == 0) {
@@ -246,6 +242,7 @@ object ScorePdfGenerator {
                 val eventFactors = measure.events.map { MusicTheory.gourlaySpacingFactor(it.length) }
                 val factorSum = eventFactors.sum().coerceAtLeast(1f)
 
+                val accidentals = MeasureAccidentals(written.key)
                 var eventCursorX = measureStartX + padX
                 measure.events.forEachIndexed { eIdx, event ->
                     val slotW = innerWidth * (eventFactors[eIdx] / factorSum)
@@ -276,20 +273,9 @@ object ScorePdfGenerator {
                                 }
                             }
 
-                            // Altération accidentelle (# ou b)
-                            if (event.pitch.alter != 0) {
-                                val acc = if (event.pitch.alter > 0) "#" else "b"
-                                drawText(
-                                    sb = content,
-                                    x = cx - 12f,
-                                    y = cy - 3f,
-                                    size = 9.5f,
-                                    text = acc,
-                                    font = Font.HELVETICA_BOLD,
-                                    r = 0.12f,
-                                    g = 0.11f,
-                                    b = 0.10f,
-                                )
+                            accidentals.next(event.pitch)?.let { symbol ->
+                                val offset = if (symbol == StaffSymbol.DOUBLE_FLAT) 2.45f else 1.8f
+                                drawSymbol(content, symbol, cx - lineSpacing * offset, cy, lineSpacing)
                             }
 
                             val isWhole = event.written >= Durations.WHOLE
@@ -371,8 +357,8 @@ object ScorePdfGenerator {
                             }
                         }
                         is Rest -> {
-                            val ry = systemTopY - lineSpacing * 1.8f
-                            drawRect(content, cx - 4f, ry, 8f, 3.2f, 0.42f, 0.40f, 0.36f)
+                            val rest = event.staffMark()
+                            drawSymbol(content, rest.symbol, cx + rest.x * lineSpacing, bottomLineY + rest.y * lineSpacing, lineSpacing)
                         }
                     }
                 }
@@ -479,6 +465,14 @@ object ScorePdfGenerator {
 
         pages.add(content.toString())
         return buildPdf(pages)
+    }
+
+    private fun drawSymbol(content: StringBuilder, symbol: StaffSymbol, x: Float, y: Float, spacing: Float) {
+        val scale = spacing / 250f
+        content.appendLine("q $scale 0 0 $scale ${fmt(x)} ${fmt(y)} cm")
+        content.appendLine("0.12 0.11 0.10 rg")
+        symbol.draw(PdfOutline(content))
+        content.appendLine("f Q")
     }
 
     private class PdfOutline(val stream: StringBuilder) : StaffOutline {

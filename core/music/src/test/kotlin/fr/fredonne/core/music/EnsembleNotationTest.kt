@@ -11,6 +11,19 @@ class EnsembleNotationTest {
     private val h = Durations.HALF
 
     @Test
+    fun `becarre et retour a l armure restent locaux a la mesure et a l octave`() {
+        val key = Key(Step.G, 0, Mode.MAJOR)
+        val marks = MeasureAccidentals(key)
+        val fa = Pitch(Step.F, 4)
+        assertEquals(null, marks.next(fa.copy(alter = 1)))
+        assertEquals(StaffSymbol.NATURAL, marks.next(fa))
+        assertEquals(null, marks.next(fa))
+        assertEquals(StaffSymbol.NATURAL, marks.next(fa.copy(octave = 5)))
+        assertEquals(StaffSymbol.SHARP, marks.next(fa.copy(alter = 1)))
+        assertEquals(StaffSymbol.NATURAL, MeasureAccidentals(key).next(fa))
+    }
+
+    @Test
     fun `les armures suivent la cle et l ordre des alterations`() {
         for (clef in Clef.entries) {
             for (fifths in listOf(7, -7)) {
