@@ -24,9 +24,24 @@ class IosFredonnePrefs : FredonnePrefs {
             }
         }
 
+    override var keyboardOctaves: Int?
+        get() = if (defaults.objectForKey(KEY_KEYBOARD_OCTAVES) != null) {
+            defaults.integerForKey(KEY_KEYBOARD_OCTAVES).toInt().takeIf { it in 1..2 }
+        } else {
+            null
+        }
+        set(value) {
+            if (value == null) {
+                defaults.removeObjectForKey(KEY_KEYBOARD_OCTAVES)
+            } else {
+                defaults.setInteger(value.toLong(), forKey = KEY_KEYBOARD_OCTAVES)
+            }
+        }
+
     private companion object {
         const val KEY_ONBOARDED = "fredonne_onboarded"
         const val KEY_INSTRUMENT = "fredonne_preferred_instrument"
+        const val KEY_KEYBOARD_OCTAVES = "fredonne_keyboard_octaves"
     }
 }
 

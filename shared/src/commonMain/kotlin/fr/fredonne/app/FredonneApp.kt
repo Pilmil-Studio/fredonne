@@ -4,6 +4,7 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -22,6 +23,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -90,8 +92,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.isTraversalGroup
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.traversalIndex
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Offset
@@ -802,8 +807,11 @@ fun FredonneApp(
                         .fillMaxWidth()
                         .align(Alignment.CenterHorizontally),
                 ) {
+                    var keyboardOctaves by remember { mutableStateOf(prefs.keyboardOctaves) }
                     PianoKeyboard(
                         baseOctave = baseOctave,
+                        octavesChoice = keyboardOctaves,
+                        onChooseOctaves = { keyboardOctaves = it; prefs.keyboardOctaves = it },
                         onShiftOctave = { delta -> baseOctave = (baseOctave + delta).coerceIn(1, 5) },
                         onKeyPressed = { pitch ->
                             player.playSingleNote(
@@ -2140,108 +2148,166 @@ private fun DurationToolbar(
 @Composable
 private fun PianoKeyboard(
     baseOctave: Int,
+    octavesChoice: Int?,
+    onChooseOctaves: (Int) -> Unit,
     onShiftOctave: (Int) -> Unit,
     onKeyPressed: (Pitch) -> Unit,
 ) {
-    val whiteSteps = listOf(Step.C, Step.D, Step.E, Step.F, Step.G, Step.A, Step.B)
-    val whiteKeys = (0..1).flatMap { octOffset ->
-        whiteSteps.map { step -> Pitch(step, baseOctave + octOffset) }
-    }
-    // Touches noires positionnées entre les touches blanches (index de la touche blanche à gauche)
-    val blackKeyDefs = listOf(
-        0 to Pitch(Step.C, baseOctave, 1),
-        1 to Pitch(Step.D, baseOctave, 1),
-        3 to Pitch(Step.F, baseOctave, 1),
-        4 to Pitch(Step.G, baseOctave, 1),
-        5 to Pitch(Step.A, baseOctave, 1),
-        7 to Pitch(Step.C, baseOctave + 1, 1),
-        8 to Pitch(Step.D, baseOctave + 1, 1),
-        10 to Pitch(Step.F, baseOctave + 1, 1),
-        11 to Pitch(Step.G, baseOctave + 1, 1),
-        12 to Pitch(Step.A, baseOctave + 1, 1),
-    )
+    BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+        // Sans choix explicite : une octave sur écran étroit pour garder des touches larges.
+        val octaves = octavesChoice ?: if (maxWidth < 600.dp) 1 else 2
+        val whiteSteps = listOf(Step.C, Step.D, Step.E, Step.F, Step.G, Step.A, Step.B)
+        val whiteKeys = (0 until octaves).flatMap { octOffset ->
+            whiteSteps.map { step -> Pitch(step, baseOctave + octOffset) }
+        }
+        // Touches noires positionnées entre les touches blanches (index de la touche blanche à gauche)
+        val blackKeys = (0 until octaves).flatMap { octOffset ->
+            listOf(0, 1, 3, 4, 5).map { stepIdx ->
+                (octOffset * 7 + stepIdx) to Pitch(whiteSteps[stepIdx], baseOctave + octOffset, 1)
+            }
+        }
+        val lastOctave = baseOctave + octaves - 1
 
-    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
+        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Text(
-                text = "Clavier (Do$baseOctave – Si${baseOctave + 1})",
+                text = "Clavier : Do$baseOctave – Si$lastOctave",
                 fontSize = 12.sp,
                 color = MutedInk,
             )
-            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
                 TextButton(
                     onClick = { onShiftOctave(-1) },
                     enabled = baseOctave > 1,
-                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
+                    modifier = Modifier
+                        .weight(1f)
+                        .heightIn(min = 48.dp)
+                        .semantics { contentDescription = "Clavier une octave plus bas" },
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
                 ) {
-                    Text("-1 oct", fontSize = 12.sp)
+                    Text("-1 oct.", fontSize = 12.sp)
                 }
                 TextButton(
                     onClick = { onShiftOctave(+1) },
                     enabled = baseOctave < 5,
-                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
+                    modifier = Modifier
+                        .weight(1f)
+                        .heightIn(min = 48.dp)
+                        .semantics { contentDescription = "Clavier une octave plus haut" },
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
                 ) {
-                    Text("+1 oct", fontSize = 12.sp)
+                    Text("+1 oct.", fontSize = 12.sp)
+                }
+                TextButton(
+                    onClick = { onChooseOctaves(if (octaves == 1) 2 else 1) },
+                    modifier = Modifier
+                        .weight(1f)
+                        .heightIn(min = 48.dp)
+                        .semantics {
+                            contentDescription = if (octaves == 1) {
+                                "Étendue du clavier : une octave. Passer à deux octaves"
+                            } else {
+                                "Étendue du clavier : deux octaves. Passer à une octave"
+                            }
+                        },
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
+                ) {
+                    Text(if (octaves == 1) "1 oct." else "2 oct.", fontSize = 12.sp)
+                }
+            }
+
+            BoxWithConstraints(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(126.dp)
+                    .shadow(3.dp, RoundedCornerShape(10.dp))
+                    .clip(RoundedCornerShape(10.dp))
+                    .border(1.dp, Color(0xFFD5D1C7), RoundedCornerShape(10.dp))
+                    .semantics { isTraversalGroup = true },
+            ) {
+                val whiteWidth: Dp = maxWidth / whiteKeys.size
+                val blackWidth = whiteWidth * 0.62f
+                // Toutes les touches sont sœurs : le parcours TalkBack suit l'ordre chromatique (numéro MIDI).
+                whiteKeys.forEachIndexed { idx, pitch ->
+                    PianoKey(
+                        description = "${frenchNoteName(pitch.step)} ${pitch.octave}",
+                        label = frenchNoteName(pitch.step) + if (pitch.step == Step.C) "${pitch.octave}" else "",
+                        black = false,
+                        traversal = pitch.midi.toFloat(),
+                        modifier = Modifier
+                            .offset(x = whiteWidth * idx)
+                            .width(whiteWidth)
+                            .fillMaxHeight(),
+                        onClick = { onKeyPressed(pitch) },
+                    )
+                }
+                blackKeys.forEach { (leftWhiteIdx, pitch) ->
+                    val flatName = frenchNoteName(whiteSteps[(pitch.step.ordinal + 1) % 7])
+                    PianoKey(
+                        description = "${frenchNoteName(pitch.step)} dièse ${pitch.octave} / $flatName bémol ${pitch.octave}",
+                        label = "",
+                        black = true,
+                        traversal = pitch.midi.toFloat(),
+                        modifier = Modifier
+                            .offset(x = whiteWidth * (leftWhiteIdx + 1) - blackWidth / 2)
+                            .width(blackWidth)
+                            .fillMaxHeight(0.58f),
+                        onClick = { onKeyPressed(pitch) },
+                    )
                 }
             }
         }
+    }
+}
 
-        BoxWithConstraints(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(126.dp)
-                .shadow(3.dp, RoundedCornerShape(10.dp))
-                .clip(RoundedCornerShape(10.dp))
-                .border(1.dp, Color(0xFFD5D1C7), RoundedCornerShape(10.dp)),
-        ) {
-            val whiteWidth: Dp = maxWidth / whiteKeys.size
-            Row(modifier = Modifier.fillMaxSize()) {
-                whiteKeys.forEach { pitch ->
-                    Box(
-                        modifier = Modifier
-                            .width(whiteWidth)
-                            .fillMaxHeight()
-                            .background(
-                                Brush.verticalGradient(
-                                    colors = listOf(Color(0xFFF6F4EE), Color.White, Color(0xFFEDEAE2)),
-                                )
-                            )
-                            .border(0.5.dp, Color(0xFFD8D5CC))
-                            .clickable { onKeyPressed(pitch) }
-                            .padding(bottom = 6.dp),
-                        contentAlignment = Alignment.BottomCenter,
-                    ) {
-                        Text(
-                            text = frenchNoteName(pitch.step) + if (pitch.step == Step.C) "${pitch.octave}" else "",
-                            fontSize = 10.sp,
-                            color = MutedInk,
-                        )
-                    }
-                }
+@Composable
+private fun PianoKey(
+    description: String,
+    label: String,
+    black: Boolean,
+    traversal: Float,
+    modifier: Modifier,
+    onClick: () -> Unit,
+) {
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    val shape = if (black) RoundedCornerShape(bottomStart = 5.dp, bottomEnd = 5.dp) else RoundedCornerShape(0.dp)
+    val colors = when {
+        black && pressed -> listOf(Color(0xFF5A564D), Color(0xFF3A3832))
+        black -> listOf(Color(0xFF34322D), Color(0xFF1A1916))
+        pressed -> listOf(Color(0xFFDCD8CC), Color(0xFFD0CCBF), Color(0xFFD8D4C8))
+        else -> listOf(Color(0xFFF6F4EE), Color.White, Color(0xFFEDEAE2))
+    }
+    Box(
+        modifier = modifier
+            .then(if (black) Modifier.shadow(2.dp, shape) else Modifier)
+            .clip(shape)
+            .background(Brush.verticalGradient(colors = colors))
+            .then(if (black) Modifier else Modifier.border(0.5.dp, Color(0xFFD8D5CC)))
+            .clickable(
+                interactionSource = interaction,
+                indication = LocalIndication.current,
+                role = Role.Button,
+                onClick = onClick,
+            )
+            .semantics {
+                contentDescription = description
+                traversalIndex = traversal
             }
-
-            val blackWidth = whiteWidth * 0.62f
-            blackKeyDefs.forEach { (leftWhiteIdx, pitch) ->
-                val leftOffset = whiteWidth * (leftWhiteIdx + 1) - blackWidth / 2
-                Box(
-                    modifier = Modifier
-                        .offset(x = leftOffset)
-                        .width(blackWidth)
-                        .fillMaxHeight(0.58f)
-                        .shadow(2.dp, RoundedCornerShape(bottomStart = 5.dp, bottomEnd = 5.dp))
-                        .clip(RoundedCornerShape(bottomStart = 5.dp, bottomEnd = 5.dp))
-                        .background(
-                            Brush.verticalGradient(
-                                colors = listOf(Color(0xFF34322D), Color(0xFF1A1916)),
-                            )
-                        )
-                        .clickable { onKeyPressed(pitch) },
-                )
-            }
+            .padding(bottom = 6.dp),
+        contentAlignment = Alignment.BottomCenter,
+    ) {
+        if (label.isNotEmpty()) {
+            Text(
+                text = label,
+                fontSize = 12.sp,
+                color = MutedInk,
+                maxLines = 1,
+                modifier = Modifier.clearAndSetSemantics {},
+            )
         }
     }
 }
