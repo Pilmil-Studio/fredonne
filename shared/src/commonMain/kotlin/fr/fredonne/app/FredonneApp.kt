@@ -1256,6 +1256,7 @@ private fun StaffCanvas(
     val issues = state.issues
     val textMeasurer = rememberTextMeasurer()
     val verticalScrollState = rememberScrollState()
+    val horizontalScrollState = rememberScrollState()
     val density = LocalDensity.current
 
     // Interligne : toutes les cotes de la portée en dérivent.
@@ -1311,8 +1312,10 @@ private fun StaffCanvas(
     val highestPosition = notePositions.maxOrNull() ?: 0
     val lowestPosition = notePositions.minOrNull() ?: 0
     // Distances mesurées depuis la ligne supérieure (au-dessus) et la ligne inférieure (en dessous).
-    val spaceAbove = lineSpacing * maxOf(3f, (highestPosition - 8) * 0.5f + 1.4f)
-    val lyricOffset = lineSpacing * maxOf(1.45f, -lowestPosition * 0.5f + 0.8f)
+    val numberStyle = labelStyle(1f, MutedInk, FontWeight.Normal)
+    val numberHeight = measureText("123", numberStyle).size.height
+    val spaceAbove = lineSpacing * maxOf(2f, (highestPosition - 8) * 0.5f + 1.65f) + numberHeight
+    val lyricOffset = lineSpacing * maxOf(2f, -lowestPosition * 0.5f + 1.6f)
     val pedalOffset = lyricOffset + measureText("Ag", lyricStyle).size.height
     val textBottomOffset = if (issues.any { it is PedalChangeRequired }) {
         pedalOffset + measureText("Ag", pedalStyle).size.height
@@ -1341,6 +1344,8 @@ private fun StaffCanvas(
             measurePadPx,
             minMeasureWidthPx,
             rightMarginPx,
+            lyricStyle,
+            textMeasurer,
         ) {
             val usableLineWidth = (viewportWidthPx - clefAreaPx - rightMarginPx).coerceAtLeast(minMeasureWidthPx)
 
@@ -1352,7 +1357,13 @@ private fun StaffCanvas(
 
             val specs = melody.measures.mapIndexed { mIdx, measure ->
                 val steps = measure.events.map { event ->
-                    eventStepPx * MusicTheory.gourlaySpacingFactor(event.length)
+                    val lyric = (event as? Note)?.lyric?.trim().orEmpty()
+                    val lyricWidth = if (lyric.isEmpty()) 0f else measureText(lyric, lyricStyle).size.width.toFloat()
+                    maxOf(
+                        eventStepPx * MusicTheory.gourlaySpacingFactor(event.length),
+                        lineSpacing * 3.1f,
+                        lyricWidth + lineSpacing * 0.6f,
+                    )
                 }
                 val natW = maxOf(minMeasureWidthPx, steps.sum() + measurePadPx * 2f)
                 RawMeasureSpec(mIdx, steps, natW)
@@ -1378,8 +1389,7 @@ private fun StaffCanvas(
                 val rawSum = rowSpecs.sumOf { it.naturalWidth.toDouble() }.toFloat().coerceAtLeast(1f)
                 // Si la ligne comporte plusieurs mesures ou remplit plus de 75 % de la largeur, on l'étire jusqu'à la marge droite
                 val stretch = if (rowSpecs.size > 1 || rawSum > usableLineWidth * 0.75f) {
-                    // Sur grand écran, une mesure trop large peut se resserrer jusqu'aux espacements du téléphone.
-                    (usableLineWidth / rawSum).coerceIn(0.85f / staffScale, 1.35f)
+                    (usableLineWidth / rawSum).coerceIn(1f, 1.35f)
                 } else {
                     1.0f
                 }
@@ -1392,7 +1402,7 @@ private fun StaffCanvas(
                     var cursorOffset = startX + pad
                     val eventXs = spec.eventSteps.map { stepW ->
                         val scaledStep = stepW * stretch
-                        val cx = cursorOffset + scaledStep * 0.45f
+                        val cx = cursorOffset + scaledStep * 0.5f
                         cursorOffset += scaledStep
                         cx
                     }
@@ -1403,6 +1413,12 @@ private fun StaffCanvas(
                 SystemLayout(sysIdx, layouts)
             }
         }
+
+        // Une mesure dense peut dépasser la fenêtre sans comprimer ses paroles.
+        val canvasWidth = maxOf(viewportWidthPx, (systemLayouts.maxOfOrNull {
+            it.measures.last().endX
+        } ?: 0f) + rightMarginPx)
+        val canvasWidthDp = with(density) { canvasWidth.toDp() }
 
         // Une mélodie courte est centrée (un peu au-dessus du milieu) plutôt que collée en haut.
         val systemsHeightPx = systemLayouts.size * systemHeightPx
@@ -1416,6 +1432,21 @@ private fun StaffCanvas(
         // ou quand la hauteur visible change (clavier système).
         val activeMeasureIndex = playingPosition?.first ?: state.cursorMeasure
         val activeEventIndex = playingPosition?.second ?: state.cursorEventIndex
+        LaunchedEffect(activeMeasureIndex, activeEventIndex, systemLayouts, viewportWidthPx) {
+            val layout = systemLayouts.firstNotNullOfOrNull { row ->
+                row.measures.firstOrNull { it.index == activeMeasureIndex }
+            } ?: return@LaunchedEffect
+            withFrameNanos { }
+            val focus = layout.eventXs.getOrNull(activeEventIndex)
+                ?: layout.eventXs.lastOrNull() ?: layout.startX
+            val left = horizontalScrollState.value
+            val margin = minOf(viewportWidthPx / 4f, eventStepPx)
+            if (layout.endX <= viewportWidthPx) {
+                horizontalScrollState.scrollTo(0)
+            } else if (focus < left + margin || focus > left + viewportWidthPx - margin) {
+                horizontalScrollState.scrollTo((focus - viewportWidthPx / 2f).roundToInt().coerceAtLeast(0))
+            }
+        }
         LaunchedEffect(
             activeMeasureIndex,
             activeEventIndex,
@@ -1451,11 +1482,12 @@ private fun StaffCanvas(
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .verticalScroll(verticalScrollState),
+                .verticalScroll(verticalScrollState)
+                .horizontalScroll(horizontalScrollState),
         ) {
             Canvas(
                 modifier = Modifier
-                    .fillMaxWidth()
+                    .width(canvasWidthDp)
                     .height(totalCanvasHeightDp)
                     .pointerInput(systemLayouts, melody, systemHeightPx, contentTopPx) {
                         detectTapGestures { offset ->
@@ -1549,9 +1581,9 @@ private fun StaffCanvas(
 
                         // Numéro de mesure
                         drawTextOnBaseline(
-                            measureText("${layout.index + 1}", labelStyle(1f, MutedInk, FontWeight.Normal)),
+                            measureText("${layout.index + 1}", numberStyle),
                             layout.startX + lineSpacing * 0.3f,
-                            staffTop - lineSpacing * 0.35f,
+                            sysTopOffset + numberHeight,
                         )
 
                         val accidentals = MeasureAccidentals(melody.key)
@@ -1680,7 +1712,7 @@ private fun StaffCanvas(
                                     if (event.breathMark) {
                                         drawText(
                                             textLayoutResult = measureText("'", glyphStyle(2.1f, AccentSage)),
-                                            topLeft = Offset(cx + rx + lineSpacing * 0.2f, staffTop - lineSpacing * 1.4f),
+                                            topLeft = Offset(cx + rx + lineSpacing * 0.2f, sysTopOffset),
                                         )
                                     }
 

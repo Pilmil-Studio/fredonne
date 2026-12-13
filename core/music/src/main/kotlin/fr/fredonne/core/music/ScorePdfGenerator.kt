@@ -143,12 +143,6 @@ object ScorePdfGenerator {
 
         // 3. Systèmes de portées (2 à 4 mesures par système selon la longueur de la pièce)
         val measures = written.measures.ifEmpty { listOf(Measure(emptyList())) }
-        val measuresPerSystem = when {
-            measures.size >= 8 -> 4
-            measures.size >= 5 -> 3
-            else -> 2
-        }
-        val systems = measures.chunked(measuresPerSystem)
         val lineSpacing = 7.8f
         val stepHalf = lineSpacing / 2f
         val clef = Clef.resolveFor(written, instrument)
@@ -158,16 +152,18 @@ object ScorePdfGenerator {
 
         val header = content.toString()
         val pages = mutableListOf<String>()
-        val firstSystemY = headerBottomY - 38f
-        var systemTopY = firstSystemY
-
-        systems.forEachIndexed { sysIdx, sysMeasures ->
-            if (systemTopY < 172f) {
+        val clefX = MARGIN_X + 4f
+        val timeX = clefX + staffHeader.width * lineSpacing
+        val systems = layoutPrintedSystems(
+            measures, clef, lineSpacing, staffUsableWidth - (timeX - MARGIN_X) - 20f, headerBottomY,
+        )
+        systems.forEachIndexed { sysIdx, system ->
+            if (system.startsPage) {
                 pages.add(content.toString())
                 content.clear()
                 content.append(header)
-                systemTopY = firstSystemY
             }
+            val systemTopY = system.top
             val bottomLineY = systemTopY - 4f * lineSpacing
 
             // 5 lignes de la portée
@@ -179,8 +175,6 @@ object ScorePdfGenerator {
             // Barre de début de système renforcée (vert sauge sombre)
             drawLine(content, MARGIN_X, systemTopY + 1f, MARGIN_X, bottomLineY - 1f, 1.8f, 0.157f, 0.365f, 0.302f)
 
-            val clefX = MARGIN_X + 4f
-            val timeX = clefX + staffHeader.width * lineSpacing
             for (mark in staffHeader.symbols) {
                 val x = clefX + mark.x * lineSpacing
                 val y = bottomLineY + mark.y * lineSpacing
@@ -215,23 +209,25 @@ object ScorePdfGenerator {
             val headerOffset = timeX - MARGIN_X + if (sysIdx == 0) 20f else 3f
             val availableMeasuresWidth = staffUsableWidth - headerOffset
 
-            val measureWeights = sysMeasures.map { m ->
-                if (m.events.isEmpty()) 2.0f
-                else m.events.sumOf { MusicTheory.gourlaySpacingFactor(it.length).toDouble() }.toFloat().coerceAtLeast(1.5f)
-            }
-            val totalWeight = measureWeights.sum().coerceAtLeast(1f)
-
+            val naturalWidth = system.measures.sumOf { it.width.toDouble() }.toFloat()
+            val stretch = maxOf(1f, availableMeasuresWidth / naturalWidth)
             var measureStartX = MARGIN_X + headerOffset
-            sysMeasures.forEachIndexed { localIdx, measure ->
-                val globalMeasureIdx = sysIdx * measuresPerSystem + localIdx
-                val mWidth = availableMeasuresWidth * (measureWeights[localIdx] / totalWeight)
+            // Une mesure isolée très dense garde les proportions entre symboles et espacements.
+            if (naturalWidth > availableMeasuresWidth) {
+                val ratio = (availableMeasuresWidth / naturalWidth).coerceAtLeast(0.001f)
+                content.appendLine("q $ratio 0 0 1 ${fmt(measureStartX * (1f - ratio))} 0 cm")
+            }
+            system.measures.forEach { spec ->
+                val globalMeasureIdx = spec.index
+                val measure = spec.measure
+                val mWidth = spec.width * stretch
                 val measureEndX = measureStartX + mWidth
 
                 // Petit numéro de mesure en italique au-dessus de la portée
                 drawText(
                     sb = content,
                     x = measureStartX + 3f,
-                    y = systemTopY + 6.5f,
+                    y = system.numberY,
                     size = 8f,
                     text = "${globalMeasureIdx + 1}",
                     font = Font.TIMES_ITALIC,
@@ -240,16 +236,11 @@ object ScorePdfGenerator {
                     b = 0.39f,
                 )
 
-                val padX = if (measuresPerSystem >= 4) 8f else 14f
-                val innerWidth = (mWidth - 2 * padX).coerceAtLeast(16f)
-                val eventFactors = measure.events.map { MusicTheory.gourlaySpacingFactor(it.length) }
-                val factorSum = eventFactors.sum().coerceAtLeast(1f)
-
                 val accidentals = MeasureAccidentals(written.key)
-                var eventCursorX = measureStartX + padX
+                var eventCursorX = measureStartX + 6f * stretch
                 measure.events.forEachIndexed { eIdx, event ->
-                    val slotW = innerWidth * (eventFactors[eIdx] / factorSum)
-                    val cx = eventCursorX + slotW * (if (measure.events.size == 1) 0.32f else 0.42f)
+                    val slotW = spec.slots[eIdx] * stretch
+                    val cx = eventCursorX + slotW * 0.5f
                     eventCursorX += slotW
 
                     when (event) {
@@ -316,7 +307,7 @@ object ScorePdfGenerator {
                                 drawText(
                                     sb = content,
                                     x = cx + rx + 5f,
-                                    y = systemTopY + 3.5f,
+                                    y = system.numberY - 3f,
                                     size = 13f,
                                     text = "'",
                                     font = Font.TIMES_BOLD,
@@ -329,7 +320,7 @@ object ScorePdfGenerator {
                             // Nom de note discret sous la portée (décalé sous la tête si note grave sur ligne supplémentaire)
                             val noteLabel = stepFrench(event.pitch.step) +
                                 (if (event.pitch.alter > 0) "#" else if (event.pitch.alter < 0) "b" else "")
-                            val labelY = minOf(bottomLineY - 16f, cy - 13f)
+                            val labelY = system.labelY
                             drawText(
                                 sb = content,
                                 x = cx - 5f,
@@ -345,10 +336,10 @@ object ScorePdfGenerator {
                             // Paroles syllabiques centrées sous la portée
                             val lyricText = event.lyric?.trim()
                             if (!lyricText.isNullOrEmpty()) {
-                                val approxWidth = lyricText.length * 4.2f
+                                val fullWidth = lyricWidth(lyricText)
                                 drawText(
                                     sb = content,
-                                    x = cx - approxWidth / 2f,
+                                    x = cx - fullWidth / 2f,
                                     y = labelY - 11f,
                                     size = 8.5f,
                                     text = lyricText,
@@ -377,8 +368,7 @@ object ScorePdfGenerator {
 
                 measureStartX = measureEndX
             }
-
-            systemTopY -= 88f
+            if (naturalWidth > availableMeasuresWidth) content.appendLine("Q")
         }
 
         // 4. QR de reprise sur la dernière page
@@ -397,7 +387,7 @@ object ScorePdfGenerator {
 
         val footerY = 36f
         val hasQr = qrMatrices.isNotEmpty() && qrMatrices.size == qrChunks.size
-        val qrBoxSize = if (qrMatrices.size <= 1) 72f else 58f
+        val qrBoxSize = 74f
         val qrGap = 8f
         val totalQrWidth = if (hasQr) {
             qrMatrices.size * qrBoxSize + (qrMatrices.size - 1) * qrGap
@@ -446,9 +436,9 @@ object ScorePdfGenerator {
                 drawQrMatrix(
                     sb = content,
                     qr = qrMatrix,
-                    x = boxX + 5f,
-                    y = qrBoxY + 5f,
-                    boxSize = qrBoxSize - 10f,
+                    x = boxX + 1f,
+                    y = qrBoxY + 1f,
+                    boxSize = qrBoxSize - 2f,
                 )
                 if (qrMatrices.size > 1) {
                     drawText(
@@ -494,7 +484,7 @@ object ScorePdfGenerator {
         y: Float,
         boxSize: Float,
     ) {
-        val cell = boxSize / qr.size.toFloat()
+        val cell = boxSize / (qr.size + 8)
         sb.appendLine("0.118 0.114 0.102 rg") // Encre #1E1D1A
         for (row in 0 until qr.size) {
             // Regroupe les modules sombres adjacents sur une même ligne pour alléger le flux PDF
@@ -504,8 +494,8 @@ object ScorePdfGenerator {
                     val startCol = col
                     while (col < qr.size && qr[col, row]) col++
                     val runLen = col - startCol
-                    val rx = x + startCol * cell
-                    val ry = y + (qr.size - 1 - row) * cell
+                    val rx = x + (4 + startCol) * cell
+                    val ry = y + (4 + qr.size - 1 - row) * cell
                     sb.appendLine("${fmt(rx)} ${fmt(ry)} ${fmt(runLen * cell + 0.04f)} ${fmt(cell + 0.04f)} re")
                 } else {
                     col++
