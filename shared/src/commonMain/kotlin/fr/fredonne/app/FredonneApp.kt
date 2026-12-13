@@ -454,6 +454,28 @@ fun FredonneApp(
 
     SystemBackHandler(enabled = readingMode) { readingMode = false }
     SystemBackHandler(enabled = showLibraryScreen) { showLibraryScreen = false }
+    if (showSaveError) {
+        AlertDialog(
+            onDismissRequest = { showSaveError = false },
+            title = { Text("Enregistrement impossible") },
+            text = {
+                Text(
+                    "La partition reste ouverte. Vérifiez l’espace disponible avant de réessayer. " +
+                        "Le bouton ci-dessous enregistre uniquement la partition en cours.",
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        showSaveError = false
+                        persist()
+                    },
+                ) { Text("Enregistrer à nouveau") }
+            },
+            dismissButton = { TextButton(onClick = { showSaveError = false }) { Text("Fermer") } },
+        )
+    }
+
     if (readingMode) {
         PupitreScreen(
             state = state,
@@ -1047,28 +1069,6 @@ fun FredonneApp(
 
     if (showAboutDialog) {
         AboutDialog(onDismiss = { showAboutDialog = false })
-    }
-
-    if (showSaveError) {
-        AlertDialog(
-            onDismissRequest = { showSaveError = false },
-            title = { Text("Enregistrement impossible") },
-            text = {
-                Text(
-                    "La partition reste ouverte. Vérifiez l’espace disponible avant de réessayer. " +
-                        "Le bouton ci-dessous enregistre uniquement la partition en cours.",
-                )
-            },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        showSaveError = false
-                        persist()
-                    },
-                ) { Text("Enregistrer à nouveau") }
-            },
-            dismissButton = { TextButton(onClick = { showSaveError = false }) { Text("Fermer") } },
-        )
     }
 
     if (showLibraryScreen) {
