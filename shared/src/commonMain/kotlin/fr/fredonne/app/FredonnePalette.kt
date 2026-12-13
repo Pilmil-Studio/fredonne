@@ -1,17 +1,13 @@
 package fr.fredonne.app
 
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.setValue
+import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
 
-/**
- * Couleurs de la charte (papier ivoire, encre anthracite, sauge, terre cuite) en clair et en sombre.
- * `dark` est un état Compose : le lire dans un dessin ou une composition suffit à les redessiner au changement.
- */
-object FredonnePalette {
-    var dark by mutableStateOf(false)
+internal val LocalFredonnePalette = staticCompositionLocalOf { FredonnePalette(dark = false) }
 
+@Immutable
+internal data class FredonnePalette(val dark: Boolean) {
     val paper: Color get() = if (dark) Color(0xFF1C1B18) else Color(0xFFFAF8F4)
     val paperTint: Color get() = if (dark) Color(0xFF161513) else Color(0xFFF3EFE6)
     val card: Color get() = if (dark) Color(0xFF262420) else Color(0xFFFFFFFF)

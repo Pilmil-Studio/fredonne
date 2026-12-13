@@ -78,6 +78,7 @@ import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -179,14 +180,6 @@ import kotlinx.coroutines.withContext
 import kotlin.math.roundToInt
 import kotlin.time.TimeSource
 
-private val PaperBg: Color get() = FredonnePalette.paper
-private val CardBg: Color get() = FredonnePalette.card
-private val InkColor: Color get() = FredonnePalette.ink
-private val MutedInk: Color get() = FredonnePalette.muted
-private val AccentSage: Color get() = FredonnePalette.sage
-private val WarnRed: Color get() = FredonnePalette.warnRed
-private val WarnAmber: Color get() = FredonnePalette.warnAmber
-private val CursorTeal: Color get() = FredonnePalette.cursorTeal
 
 private val FredonneLightColorScheme = lightColorScheme(
     primary = Color(0xFF285D4D),
@@ -214,11 +207,12 @@ private val FredonneDarkColorScheme = darkColorScheme(
 @Composable
 fun FredonneTheme(content: @Composable () -> Unit) {
     val dark = isSystemInDarkTheme()
-    FredonnePalette.dark = dark
-    MaterialTheme(
-        colorScheme = if (dark) FredonneDarkColorScheme else FredonneLightColorScheme,
-        content = content,
-    )
+    CompositionLocalProvider(LocalFredonnePalette provides FredonnePalette(dark)) {
+        MaterialTheme(
+            colorScheme = if (dark) FredonneDarkColorScheme else FredonneLightColorScheme,
+            content = content,
+        )
+    }
 }
 
 private const val AUTOSAVE_DELAY_MS = 700L
@@ -238,6 +232,7 @@ fun FredonneApp(
     initialOnboarded: Boolean? = null,
     initialEditorState: EditorState? = null,
 ) {
+    val palette = LocalFredonnePalette.current
     val prefs = rememberFredonnePrefs()
     val sessionStoreHolder = rememberSessionStore()
     val libraryStoreHolder = rememberScoreFolderStore(SCORES_FOLDER)
@@ -461,18 +456,18 @@ fun FredonneApp(
 
     Scaffold(
         modifier = Modifier.onSizeChanged { windowSize = it },
-        containerColor = PaperBg,
+        containerColor = palette.paper,
         topBar = {
             if (!hideTitle) TopAppBar(
                 colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = PaperBg,
-                    titleContentColor = InkColor,
+                    containerColor = palette.paper,
+                    titleContentColor = palette.ink,
                 ),
                 title = {
                     Column {
                         Text(
                             text = if (lastWriteFailed) "Échec de l’enregistrement" else state.title.ifBlank { "Fredonne" },
-                            color = if (lastWriteFailed) WarnAmber else InkColor,
+                            color = if (lastWriteFailed) palette.warnAmber else palette.ink,
                             fontWeight = FontWeight.SemiBold,
                             fontSize = 19.sp,
                             maxLines = 1,
@@ -489,7 +484,7 @@ fun FredonneApp(
                                 ) + " · ${state.melody.time.beats}/${state.melody.time.unit}" +
                                 (state.instrument?.let { " · ${instrumentLabel(it)}" } ?: " · Sons réels (Ut)"),
                             fontSize = 12.sp,
-                            color = MutedInk,
+                            color = palette.muted,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )
@@ -500,7 +495,7 @@ fun FredonneApp(
                         Icon(
                             imageVector = Icons.Default.LibraryMusic,
                             contentDescription = "Mes partitions",
-                            tint = InkColor,
+                            tint = palette.ink,
                         )
                     }
                     IconButton(
@@ -516,7 +511,7 @@ fun FredonneApp(
                         Icon(
                             imageVector = if (isPlaying) Icons.Default.Stop else Icons.Default.PlayArrow,
                             contentDescription = if (isPlaying) "Arrêter" else "Écouter",
-                            tint = AccentSage,
+                            tint = palette.sage,
                         )
                     }
                     IconButton(
@@ -591,9 +586,9 @@ fun FredonneApp(
                 .background(
                     Brush.verticalGradient(
                         colors = listOf(
-                            AccentSage.copy(alpha = 0.08f),
-                            PaperBg,
-                            FredonnePalette.paperTint,
+                            palette.sage.copy(alpha = 0.08f),
+                            palette.paper,
+                            palette.paperTint,
                         ),
                     )
                 )
@@ -704,7 +699,7 @@ fun FredonneApp(
                     Text(
                         text = "Mode pupitre · ${state.tempoBpm} BPM",
                         fontSize = 12.sp,
-                        color = MutedInk,
+                        color = palette.muted,
                     )
                     TextButton(onClick = { readingMode = false }) {
                         Text("Éditer")
@@ -718,9 +713,9 @@ fun FredonneApp(
                     .fillMaxWidth()
                     .weight(1f),
                 shape = RoundedCornerShape(14.dp),
-                color = CardBg,
+                color = palette.card,
                 shadowElevation = 2.dp,
-                border = BorderStroke(1.dp, FredonnePalette.border),
+                border = BorderStroke(1.dp, palette.border),
             ) {
                 Column(modifier = Modifier.fillMaxSize()) {
                     StaffCanvas(
@@ -732,7 +727,7 @@ fun FredonneApp(
                             .weight(1f),
                     )
                     if (!compactLyrics) {
-                        HorizontalDivider(color = FredonnePalette.divider)
+                        HorizontalDivider(color = palette.divider)
                         VerifierBar(issues = state.issues, tempoBpm = state.tempoBpm)
                     }
                 }
@@ -749,7 +744,7 @@ fun FredonneApp(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
-                    Text("Tempo ${state.tempoBpm}", fontSize = 12.sp, color = MutedInk, modifier = Modifier.width(72.dp))
+                    Text("Tempo ${state.tempoBpm}", fontSize = 12.sp, color = palette.muted, modifier = Modifier.width(72.dp))
                     Slider(
                         value = state.tempoBpm.toFloat(),
                         onValueChange = { state = state.setTempo(it.roundToInt()) },
@@ -1127,6 +1122,7 @@ private fun ScoreLibraryScreen(
     onDeleteForever: (SavedScoreEntry) -> Unit,
     onDismiss: () -> Unit,
 ) {
+    val palette = LocalFredonnePalette.current
     var titleDraft by remember(currentScoreId, currentState.title) {
         mutableStateOf(currentState.title)
     }
@@ -1137,15 +1133,15 @@ private fun ScoreLibraryScreen(
 
     Surface(
         modifier = Modifier.fillMaxSize(),
-        color = PaperBg,
+        color = palette.paper,
     ) {
         Scaffold(
-            containerColor = PaperBg,
+            containerColor = palette.paper,
             topBar = {
                 TopAppBar(
                     colors = TopAppBarDefaults.topAppBarColors(
-                        containerColor = PaperBg,
-                        titleContentColor = InkColor,
+                        containerColor = palette.paper,
+                        titleContentColor = palette.ink,
                     ),
                     navigationIcon = {
                         IconButton(onClick = onDismiss) {
@@ -1165,10 +1161,10 @@ private fun ScoreLibraryScreen(
                                 Icons.Default.Add,
                                 contentDescription = null,
                                 modifier = Modifier.size(18.dp),
-                                tint = AccentSage,
+                                tint = palette.sage,
                             )
                             Spacer(Modifier.width(4.dp))
-                            Text("Nouvelle", color = AccentSage, fontWeight = FontWeight.SemiBold)
+                            Text("Nouvelle", color = palette.sage, fontWeight = FontWeight.SemiBold)
                         }
                     },
                 )
@@ -1190,8 +1186,8 @@ private fun ScoreLibraryScreen(
                 ) {
                 Surface(
                     shape = RoundedCornerShape(14.dp),
-                    color = CardBg,
-                    border = BorderStroke(1.dp, AccentSage.copy(alpha = 0.25f)),
+                    color = palette.card,
+                    border = BorderStroke(1.dp, palette.sage.copy(alpha = 0.25f)),
                     modifier = Modifier.fillMaxWidth(),
                 ) {
                     Column(
@@ -1202,7 +1198,7 @@ private fun ScoreLibraryScreen(
                             text = if (currentScoreId != null) "Partition ouverte (enregistrement automatique)" else "Partition en cours",
                             fontWeight = FontWeight.SemiBold,
                             fontSize = 14.sp,
-                            color = AccentSage,
+                            color = palette.sage,
                         )
                         OutlinedTextField(
                             value = titleDraft,
@@ -1218,7 +1214,7 @@ private fun ScoreLibraryScreen(
                         ) {
                             Button(
                                 onClick = { onSaveCurrent(titleDraft, false) },
-                                colors = ButtonDefaults.buttonColors(containerColor = AccentSage),
+                                colors = ButtonDefaults.buttonColors(containerColor = palette.sage),
                                 modifier = Modifier.weight(1f),
                             ) {
                                 Icon(Icons.Default.Save, contentDescription = null, modifier = Modifier.size(18.dp))
@@ -1240,19 +1236,19 @@ private fun ScoreLibraryScreen(
                     text = "Partitions enregistrées (${entries.size})",
                     fontWeight = FontWeight.SemiBold,
                     fontSize = 15.sp,
-                    color = InkColor,
+                    color = palette.ink,
                 )
 
                 if (entries.isEmpty()) {
                     Surface(
                         shape = RoundedCornerShape(14.dp),
-                        color = CardBg,
-                        border = BorderStroke(1.dp, MutedInk.copy(alpha = 0.2f)),
+                        color = palette.card,
+                        border = BorderStroke(1.dp, palette.muted.copy(alpha = 0.2f)),
                         modifier = Modifier.fillMaxWidth(),
                     ) {
                         Text(
                             text = "Aucune partition enregistrée pour l'instant. Donnez un titre ci-dessus puis touchez « Enregistrer ».",
-                            color = MutedInk,
+                            color = palette.muted,
                             fontSize = 14.sp,
                             modifier = Modifier.padding(16.dp),
                         )
@@ -1275,10 +1271,10 @@ private fun ScoreLibraryScreen(
                         }
                         Surface(
                             shape = RoundedCornerShape(14.dp),
-                            color = CardBg,
+                            color = palette.card,
                             border = BorderStroke(
                                 width = if (isOpen) 1.5.dp else 1.dp,
-                                color = if (isOpen) AccentSage else MutedInk.copy(alpha = 0.2f),
+                                color = if (isOpen) palette.sage else palette.muted.copy(alpha = 0.2f),
                             ),
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -1300,20 +1296,20 @@ private fun ScoreLibraryScreen(
                                             text = s.title.ifBlank { "Sans titre" },
                                             fontWeight = FontWeight.SemiBold,
                                             fontSize = 16.sp,
-                                            color = InkColor,
+                                            color = palette.ink,
                                             maxLines = 1,
                                             overflow = TextOverflow.Ellipsis,
                                         )
                                         if (isOpen) {
                                             Surface(
                                                 shape = RoundedCornerShape(6.dp),
-                                                color = AccentSage.copy(alpha = 0.14f),
+                                                color = palette.sage.copy(alpha = 0.14f),
                                             ) {
                                                 Text(
                                                     text = "Ouverte",
                                                     fontSize = 11.sp,
                                                     fontWeight = FontWeight.Medium,
-                                                    color = AccentSage,
+                                                    color = palette.sage,
                                                     modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
                                                 )
                                             }
@@ -1322,7 +1318,7 @@ private fun ScoreLibraryScreen(
                                     Text(
                                         text = subtitle,
                                         fontSize = 12.sp,
-                                        color = MutedInk,
+                                        color = palette.muted,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis,
                                     )
@@ -1331,14 +1327,14 @@ private fun ScoreLibraryScreen(
                                     Icon(
                                         imageVector = Icons.Default.History,
                                         contentDescription = "Historique de ${s.title.ifBlank { "Sans titre" }}",
-                                        tint = AccentSage,
+                                        tint = palette.sage,
                                     )
                                 }
                                 IconButton(onClick = { pendingDelete = entry }) {
                                     Icon(
                                         imageVector = Icons.Default.Delete,
                                         contentDescription = "Mettre à la corbeille ${s.title.ifBlank { "Sans titre" }}",
-                                        tint = WarnRed,
+                                        tint = palette.warnRed,
                                     )
                                 }
                             }
@@ -1349,7 +1345,7 @@ private fun ScoreLibraryScreen(
                 if (deletedEntries == null) {
                     Text(
                         text = "La corbeille ne peut pas être lue pour le moment. Fermez puis rouvrez cet écran.",
-                        color = MutedInk,
+                        color = palette.muted,
                         fontSize = 14.sp,
                     )
                 } else if (deletedEntries.isNotEmpty()) {
@@ -1360,7 +1356,7 @@ private fun ScoreLibraryScreen(
                             } else {
                                 "Afficher la corbeille (${deletedEntries.size})"
                             },
-                            color = AccentSage,
+                            color = palette.sage,
                         )
                     }
                     if (showDeleted) {
@@ -1368,18 +1364,18 @@ private fun ScoreLibraryScreen(
                             val name = entry.state.title.ifBlank { "Sans titre" }
                             Surface(
                                 shape = RoundedCornerShape(14.dp),
-                                color = CardBg,
-                                border = BorderStroke(1.dp, MutedInk.copy(alpha = 0.2f)),
+                                color = palette.card,
+                                border = BorderStroke(1.dp, palette.muted.copy(alpha = 0.2f)),
                                 modifier = Modifier.fillMaxWidth(),
                             ) {
                                 Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp)) {
-                                    Text(name, fontWeight = FontWeight.SemiBold, fontSize = 16.sp, color = InkColor)
-                                    Text(scoreSummary(entry.state), fontSize = 12.sp, color = MutedInk)
+                                    Text(name, fontWeight = FontWeight.SemiBold, fontSize = 16.sp, color = palette.ink)
+                                    Text(scoreSummary(entry.state), fontSize = 12.sp, color = palette.muted)
                                     TextButton(onClick = { onRestoreDeleted(entry) }) {
-                                        Text("Restaurer", color = AccentSage)
+                                        Text("Restaurer", color = palette.sage)
                                     }
                                     TextButton(onClick = { pendingPurge = entry }) {
-                                        Text("Supprimer définitivement", color = WarnRed)
+                                        Text("Supprimer définitivement", color = palette.warnRed)
                                     }
                                 }
                             }
@@ -1405,7 +1401,7 @@ private fun ScoreLibraryScreen(
                         pendingDelete = null
                     },
                 ) {
-                    Text("Mettre à la corbeille", color = WarnRed)
+                    Text("Mettre à la corbeille", color = palette.warnRed)
                 }
             },
             dismissButton = {
@@ -1430,7 +1426,7 @@ private fun ScoreLibraryScreen(
                         pendingPurge = null
                     },
                 ) {
-                    Text("Supprimer définitivement", color = WarnRed)
+                    Text("Supprimer définitivement", color = palette.warnRed)
                 }
             },
             dismissButton = { TextButton(onClick = { pendingPurge = null }) { Text("Annuler") } },
@@ -1464,14 +1460,14 @@ private fun ScoreLibraryScreen(
                                         fontWeight = FontWeight.SemiBold,
                                     )
                                     Text(version.state.title.ifBlank { "Sans titre" }, fontSize = 13.sp)
-                                    Text(scoreSummary(version.state), fontSize = 12.sp, color = MutedInk)
+                                    Text(scoreSummary(version.state), fontSize = 12.sp, color = palette.muted)
                                     TextButton(
                                         onClick = {
                                             historyId = null
                                             onRestoreVersion(version)
                                         },
                                     ) {
-                                        Text("Restaurer en copie", color = AccentSage)
+                                        Text("Restaurer en copie", color = palette.sage)
                                     }
                                 }
                             }
@@ -1498,6 +1494,7 @@ private fun StaffCanvas(
     onSelectCursor: (Int, Int) -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val palette = LocalFredonnePalette.current
     val melody = state.displayedMelody
     val issues = state.issues
     val textMeasurer = rememberTextMeasurer()
@@ -1541,8 +1538,8 @@ private fun StaffCanvas(
     fun measureText(text: String, style: TextStyle) =
         textMeasurer.measure(text = text, style = style, softWrap = false, maxLines = 1)
 
-    val beatsLayout = measureText("${melody.time.beats}", glyphStyle(2.6f, InkColor))
-    val unitLayout = measureText("${melody.time.unit}", glyphStyle(2.6f, InkColor))
+    val beatsLayout = measureText("${melody.time.beats}", glyphStyle(2.6f, palette.ink))
+    val unitLayout = measureText("${melody.time.unit}", glyphStyle(2.6f, palette.ink))
     val timeWidth = maxOf(beatsLayout.size.width, unitLayout.size.width).toFloat()
     val staffStartX = lineSpacing * 0.8f
     val clefX = staffStartX + lineSpacing * 0.35f
@@ -1550,15 +1547,15 @@ private fun StaffCanvas(
     val clefAreaPx = timeX + timeWidth + lineSpacing * 0.5f
 
     // Hauteur d'une ligne : place réservée aux notes réellement présentes, puis aux paroles sous la portée.
-    val lyricStyle = labelStyle(1.2f, InkColor)
-    val pedalStyle = labelStyle(1.1f, WarnAmber, FontWeight.Bold)
+    val lyricStyle = labelStyle(1.2f, palette.ink)
+    val pedalStyle = labelStyle(1.1f, palette.warnAmber, FontWeight.Bold)
     val notePositions = melody.measures.flatMap { it.events }
         .filterIsInstance<Note>()
         .map { it.pitch.diatonic - clef.bottomLinePitch.diatonic }
     val highestPosition = notePositions.maxOrNull() ?: 0
     val lowestPosition = notePositions.minOrNull() ?: 0
     // Distances mesurées depuis la ligne supérieure (au-dessus) et la ligne inférieure (en dessous).
-    val numberStyle = labelStyle(1f, MutedInk, FontWeight.Normal)
+    val numberStyle = labelStyle(1f, palette.muted, FontWeight.Normal)
     val numberHeight = measureText("123", numberStyle).size.height
     val spaceAbove = lineSpacing * maxOf(2f, (highestPosition - 8) * 0.5f + 1.65f) + numberHeight
     val lyricOffset = lineSpacing * maxOf(2f, -lowestPosition * 0.5f + 1.6f)
@@ -1775,7 +1772,7 @@ private fun StaffCanvas(
                     for (line in 0..4) {
                         val y = staffTop + line * lineSpacing
                         drawLine(
-                            color = InkColor.copy(alpha = 0.78f),
+                            color = palette.ink.copy(alpha = 0.78f),
                             start = Offset(staffStartX, y),
                             end = Offset(systemEndX, y),
                             strokeWidth = thinStroke,
@@ -1784,7 +1781,7 @@ private fun StaffCanvas(
 
                     // Barre de début de système
                     drawLine(
-                        color = AccentSage.copy(alpha = 0.85f),
+                        color = palette.sage.copy(alpha = 0.85f),
                         start = Offset(staffStartX, staffTop),
                         end = Offset(staffStartX, bottomLineY),
                         strokeWidth = lineSpacing * 0.13f,
@@ -1793,7 +1790,7 @@ private fun StaffCanvas(
                     // Clé (Sol, Sol 8vb, Fa, Ut 3 ou Ut 4) + armure + chiffrage
                     for (mark in header.symbols) {
                         translate(clefX + mark.x * lineSpacing, bottomLineY - mark.y * lineSpacing) {
-                            drawPath(paths.getValue(mark.symbol), color = InkColor)
+                            drawPath(paths.getValue(mark.symbol), color = palette.ink)
                         }
                     }
                     if (system.systemIndex == 0) {
@@ -1810,7 +1807,7 @@ private fun StaffCanvas(
 
                         if (hasLengthIssue && measure.events.isNotEmpty()) {
                             drawLine(
-                                color = WarnAmber.copy(alpha = 0.75f),
+                                color = palette.warnAmber.copy(alpha = 0.75f),
                                 start = Offset(layout.startX + lineSpacing * 0.2f, bottomLineY + warningOffset),
                                 end = Offset(layout.endX - lineSpacing * 0.2f, bottomLineY + warningOffset),
                                 strokeWidth = lineSpacing * 0.18f,
@@ -1819,7 +1816,7 @@ private fun StaffCanvas(
 
                         // Barre de mesure à droite
                         drawLine(
-                            color = InkColor.copy(alpha = 0.7f),
+                            color = palette.ink.copy(alpha = 0.7f),
                             start = Offset(layout.endX, staffTop),
                             end = Offset(layout.endX, bottomLineY),
                             strokeWidth = if (layout.index == melody.measures.lastIndex) lineSpacing * 0.18f else thinStroke,
@@ -1866,10 +1863,10 @@ private fun StaffCanvas(
                                 is Note -> {
                                     val cy = yForPitch(event.pitch)
                                     val noteColor = when {
-                                        isPlayingNow -> CursorTeal
-                                        isOutOfRange -> WarnRed
-                                        isLeverChange || pedalIssue != null -> WarnAmber
-                                        else -> InkColor
+                                        isPlayingNow -> palette.cursorTeal
+                                        isOutOfRange -> palette.warnRed
+                                        isLeverChange || pedalIssue != null -> palette.warnAmber
+                                        else -> palette.ink
                                     }
                                     val d = event.pitch.diatonic
                                     val rx = lineSpacing * 0.62f
@@ -1883,7 +1880,7 @@ private fun StaffCanvas(
                                         while (ld >= d) {
                                             val ly = bottomLineY - (ld - bottomLineDiatonic) * stepHalf
                                             drawLine(
-                                                color = InkColor,
+                                                color = palette.ink,
                                                 start = Offset(cx - ledgerHalfW, ly),
                                                 end = Offset(cx + ledgerHalfW, ly),
                                                 strokeWidth = thinStroke,
@@ -1895,7 +1892,7 @@ private fun StaffCanvas(
                                         while (ld <= d) {
                                             val ly = bottomLineY - (ld - bottomLineDiatonic) * stepHalf
                                             drawLine(
-                                                color = InkColor,
+                                                color = palette.ink,
                                                 start = Offset(cx - ledgerHalfW, ly),
                                                 end = Offset(cx + ledgerHalfW, ly),
                                                 strokeWidth = thinStroke,
@@ -1974,7 +1971,7 @@ private fun StaffCanvas(
 
                                     if (event.breathMark) {
                                         drawText(
-                                            textLayoutResult = measureText("'", glyphStyle(2.1f, AccentSage)),
+                                            textLayoutResult = measureText("'", glyphStyle(2.1f, palette.sage)),
                                             topLeft = Offset(cx + rx + lineSpacing * 0.2f, sysTopOffset),
                                         )
                                     }
@@ -1989,7 +1986,7 @@ private fun StaffCanvas(
                                     }
                                 }
                                 is Rest -> {
-                                    val restColor = if (isPlayingNow) CursorTeal else MutedInk
+                                    val restColor = if (isPlayingNow) palette.cursorTeal else palette.muted
                                     val rest = event.staffMark()
                                     translate(cx + rest.x * lineSpacing, bottomLineY - rest.y * lineSpacing) {
                                         drawPath(paths.getValue(rest.symbol), color = restColor)
@@ -2008,7 +2005,7 @@ private fun StaffCanvas(
                                     lineTo(segment.startX, -segment.startY + half)
                                     close()
                                 }
-                                drawPath(path, color = InkColor)
+                                drawPath(path, color = palette.ink)
                             }
                         }
 
@@ -2019,18 +2016,18 @@ private fun StaffCanvas(
                                 val playX = layout.eventXs[playIdx]
                                 val bandHalfW = (eventStepPx * 0.36f).coerceIn(lineSpacing * 0.5f, lineSpacing * 0.9f)
                                 drawRect(
-                                    color = CursorTeal.copy(alpha = 0.14f),
+                                    color = palette.cursorTeal.copy(alpha = 0.14f),
                                     topLeft = Offset(playX - bandHalfW, staffTop - lineSpacing * 0.85f),
                                     size = Size(bandHalfW * 2f, (bottomLineY - staffTop) + lineSpacing * 1.7f),
                                 )
                                 drawLine(
-                                    color = CursorTeal,
+                                    color = palette.cursorTeal,
                                     start = Offset(playX, staffTop - lineSpacing * 0.9f),
                                     end = Offset(playX, bottomLineY + lineSpacing * 0.9f),
                                     strokeWidth = lineSpacing * 0.15f,
                                 )
                                 drawCircle(
-                                    color = CursorTeal,
+                                    color = palette.cursorTeal,
                                     radius = lineSpacing * 0.22f,
                                     center = Offset(playX, staffTop - lineSpacing * 0.95f),
                                 )
@@ -2043,7 +2040,7 @@ private fun StaffCanvas(
                                 else -> (layout.eventXs[state.cursorEventIndex - 1] + layout.eventXs[state.cursorEventIndex]) / 2f
                             }
                             drawLine(
-                                color = CursorTeal,
+                                color = palette.cursorTeal,
                                 start = Offset(cursorX, staffTop - lineSpacing * 0.85f),
                                 end = Offset(cursorX, bottomLineY + lineSpacing * 0.85f),
                                 strokeWidth = lineSpacing * 0.15f,
@@ -2075,6 +2072,7 @@ private data class SystemLayout(
 
 @Composable
 private fun VerifierBar(issues: List<Issue>, tempoBpm: Int) {
+    val palette = LocalFredonnePalette.current
     val message = when (val first = issues.firstOrNull()) {
         null -> "Mesures et tessiture conformes · $tempoBpm BPM"
         is MeasureTooShort -> "Mesure ${first.measure + 1} : incomplète (manque ${first.missing.numerator}/${first.missing.denominator})"
@@ -2089,9 +2087,9 @@ private fun VerifierBar(issues: List<Issue>, tempoBpm: Int) {
         is HighRoughnessInterval -> "Mesure ${first.measure + 1} : intervalle à forte rugosité acoustique"
     }
     val textColor = when (issues.firstOrNull()) {
-        null -> AccentSage
-        is OutOfRange, is ParallelFifths, is ParallelOctaves -> WarnRed
-        else -> WarnAmber
+        null -> palette.sage
+        is OutOfRange, is ParallelFifths, is ParallelOctaves -> palette.warnRed
+        else -> palette.warnAmber
     }
     Row(
         modifier = Modifier
@@ -2180,6 +2178,7 @@ private fun PianoKeyboard(
     onShiftOctave: (Int) -> Unit,
     onKeyPressed: (Pitch) -> Unit,
 ) {
+    val palette = LocalFredonnePalette.current
     BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
         // Sans choix explicite : une octave sur écran étroit pour garder des touches larges.
         val octaves = octavesChoice ?: if (maxWidth < 600.dp) 1 else 2
@@ -2199,7 +2198,7 @@ private fun PianoKeyboard(
             Text(
                 text = "Clavier : Do$baseOctave – Si$lastOctave",
                 fontSize = 12.sp,
-                color = MutedInk,
+                color = palette.muted,
             )
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -2252,7 +2251,7 @@ private fun PianoKeyboard(
                     .height(126.dp)
                     .shadow(3.dp, RoundedCornerShape(10.dp))
                     .clip(RoundedCornerShape(10.dp))
-                    .border(1.dp, FredonnePalette.borderStrong, RoundedCornerShape(10.dp))
+                    .border(1.dp, palette.borderStrong, RoundedCornerShape(10.dp))
                     .semantics { isTraversalGroup = true },
             ) {
                 val whiteWidth: Dp = maxWidth / whiteKeys.size
@@ -2299,21 +2298,22 @@ private fun PianoKey(
     modifier: Modifier,
     onClick: () -> Unit,
 ) {
+    val palette = LocalFredonnePalette.current
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
     val shape = if (black) RoundedCornerShape(bottomStart = 5.dp, bottomEnd = 5.dp) else RoundedCornerShape(0.dp)
     val colors = when {
-        black && pressed -> FredonnePalette.blackKeyPressed
-        black -> FredonnePalette.blackKey
-        pressed -> FredonnePalette.whiteKeyPressed
-        else -> FredonnePalette.whiteKey
+        black && pressed -> palette.blackKeyPressed
+        black -> palette.blackKey
+        pressed -> palette.whiteKeyPressed
+        else -> palette.whiteKey
     }
     Box(
         modifier = modifier
             .then(if (black) Modifier.shadow(2.dp, shape) else Modifier)
             .clip(shape)
             .background(Brush.verticalGradient(colors = colors))
-            .then(if (black) Modifier else Modifier.border(0.5.dp, FredonnePalette.keyBorder))
+            .then(if (black) Modifier else Modifier.border(0.5.dp, palette.keyBorder))
             .clickable(
                 interactionSource = interaction,
                 indication = LocalIndication.current,
@@ -2331,7 +2331,7 @@ private fun PianoKey(
             Text(
                 text = label,
                 fontSize = 12.sp,
-                color = MutedInk,
+                color = Color(0xFF25231E),
                 maxLines = 1,
                 modifier = Modifier.clearAndSetSemantics {},
             )
@@ -2345,6 +2345,7 @@ private fun KeyAndTransposeDialog(
     onDismiss: () -> Unit,
     onUpdateState: (EditorState) -> Unit,
 ) {
+    val palette = LocalFredonnePalette.current
     var selectedDirection by remember { mutableStateOf(Direction.NEAREST) }
     val keys = listOf(
         Triple(Step.C, 0, "Do majeur"),
@@ -2437,19 +2438,19 @@ private fun KeyAndTransposeDialog(
                     OutlinedButton(
                         onClick = { onUpdateState(state.transposeToKey(step, alter, selectedDirection)) },
                         modifier = Modifier.fillMaxWidth(),
-                        border = BorderStroke(1.dp, if (isCurrent) AccentSage else FredonnePalette.borderStrong),
+                        border = BorderStroke(1.dp, if (isCurrent) palette.sage else palette.borderStrong),
                     ) {
-                        Text(label, color = if (isCurrent) AccentSage else InkColor)
+                        Text(label, color = if (isCurrent) palette.sage else palette.ink)
                     }
                 }
                 OutlinedButton(
                     onClick = { onUpdateState(state.applyDetectedKey()) },
                     modifier = Modifier.fillMaxWidth(),
-                    border = BorderStroke(1.dp, AccentSage.copy(alpha = 0.6f)),
+                    border = BorderStroke(1.dp, palette.sage.copy(alpha = 0.6f)),
                 ) {
                     Text(
                         "Tonalité estimée : ${formatKeyLabel(state.detectedKey)} (adapter l'armure)",
-                        color = AccentSage,
+                        color = palette.sage,
                         fontSize = 12.sp,
                     )
                 }
@@ -2478,6 +2479,7 @@ private fun InstrumentDialog(
     onSelect: (Instrument?) -> Unit,
     onDismiss: () -> Unit,
 ) {
+    val palette = LocalFredonnePalette.current
     val options: List<Instrument?> = listOf(null) + Instruments.ALL
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -2492,11 +2494,11 @@ private fun InstrumentDialog(
                     OutlinedButton(
                         onClick = { onSelect(inst) },
                         modifier = Modifier.fillMaxWidth(),
-                        border = BorderStroke(1.dp, if (selected) AccentSage else FredonnePalette.borderStrong),
+                        border = BorderStroke(1.dp, if (selected) palette.sage else palette.borderStrong),
                     ) {
                         Text(
                             text = inst?.let { instrumentLabel(it) } ?: "Concert (Ut, sons réels)",
-                            color = if (selected) AccentSage else InkColor,
+                            color = if (selected) palette.sage else palette.ink,
                         )
                     }
                 }
@@ -2515,6 +2517,7 @@ private fun OnboardingScreen(
     onRequestMicAndFinish: (Instrument?, withSample: Boolean) -> Unit,
     onFinish: (Instrument?, withSample: Boolean) -> Unit,
 ) {
+    val palette = LocalFredonnePalette.current
     // Conservés à la rotation ; l'instrument est mémorisé par son identifiant (null = concert).
     var step by rememberSaveable { mutableIntStateOf(0) }
     var chosenInstrumentId by rememberSaveable { mutableStateOf(initialInstrument?.id) }
@@ -2537,9 +2540,9 @@ private fun OnboardingScreen(
             .background(
                 Brush.verticalGradient(
                     colors = listOf(
-                        AccentSage.copy(alpha = 0.12f),
-                        PaperBg,
-                        FredonnePalette.paperTint,
+                        palette.sage.copy(alpha = 0.12f),
+                        palette.paper,
+                        palette.paperTint,
                     ),
                 )
             )
@@ -2551,9 +2554,9 @@ private fun OnboardingScreen(
                 .widthIn(max = 560.dp)
                 .fillMaxWidth(),
             shape = RoundedCornerShape(18.dp),
-            color = CardBg,
+            color = palette.card,
             shadowElevation = 3.dp,
-            border = BorderStroke(1.dp, FredonnePalette.border),
+            border = BorderStroke(1.dp, palette.border),
         ) {
             Column(
                 modifier = Modifier.padding(24.dp),
@@ -2567,19 +2570,19 @@ private fun OnboardingScreen(
                     },
                     fontSize = 22.sp,
                     fontWeight = FontWeight.Bold,
-                    color = InkColor,
+                    color = palette.ink,
                 )
                 if (step == 0) {
                     Text(
                         text = "Un bloc-notes mélodique à une voix pour saisir vos idées au clavier virtuel, les écouter aussitôt et transposer sans effort.",
                         fontSize = 15.sp,
-                        color = MutedInk,
+                        color = palette.muted,
                         lineHeight = 22.sp,
                     )
                     Text(
                         text = "100 % hors-ligne : aucune permission réseau, aucun compte, aucun traceur. Les règles de solfège vérifient mesures et tessiture sans jamais vous bloquer.",
                         fontSize = 14.sp,
-                        color = MutedInk,
+                        color = palette.muted,
                         lineHeight = 20.sp,
                     )
                     Spacer(Modifier.height(4.dp))
@@ -2595,7 +2598,7 @@ private fun OnboardingScreen(
                     Text(
                         text = "La portée affichera automatiquement l'écriture transposée pour cet instrument (modifiable à tout moment).",
                         fontSize = 14.sp,
-                        color = MutedInk,
+                        color = palette.muted,
                     )
                     Column(
                         modifier = Modifier
@@ -2609,11 +2612,11 @@ private fun OnboardingScreen(
                             OutlinedButton(
                                 onClick = { chosenInstrumentId = inst?.id },
                                 modifier = Modifier.fillMaxWidth(),
-                                border = BorderStroke(1.dp, if (selected) AccentSage else FredonnePalette.borderStrong),
+                                border = BorderStroke(1.dp, if (selected) palette.sage else palette.borderStrong),
                             ) {
                                 Text(
                                     text = inst?.let { instrumentLabel(it) } ?: "Concert (Ut, sons réels)",
-                                    color = if (selected) AccentSage else InkColor,
+                                    color = if (selected) palette.sage else palette.ink,
                                 )
                             }
                         }
@@ -2651,13 +2654,13 @@ private fun OnboardingScreen(
                     Text(
                         text = "Pour fredonner une mélodie directement sur la portée et afficher l'accordeur chromatique, Fredonne a besoin d'accéder au microphone.",
                         fontSize = 15.sp,
-                        color = MutedInk,
+                        color = palette.muted,
                         lineHeight = 22.sp,
                     )
                     Text(
                         text = "Tout le traitement audio reste 100 % sur votre appareil : rien n'est enregistré ni envoyé. Si vous refusez, l'accordeur et la dictée vocale resteront masqués et vous pourrez les activer plus tard dans À propos / Réglages.",
                         fontSize = 14.sp,
-                        color = MutedInk,
+                        color = palette.muted,
                         lineHeight = 20.sp,
                     )
                     Row(
@@ -2692,6 +2695,7 @@ private fun FormatsDialog(
     onUpdateState: (EditorState) -> Unit,
     onDismiss: () -> Unit,
 ) {
+    val palette = LocalFredonnePalette.current
     var activeTab by remember { mutableStateOf(FormatsTab.EXPORT) }
     var statusMessage by remember { mutableStateOf<String?>(null) }
     var showQrScanner by remember { mutableStateOf(false) }
@@ -2790,7 +2794,7 @@ private fun FormatsDialog(
                     Text(
                         text = msg,
                         fontSize = 12.sp,
-                        color = AccentSage,
+                        color = palette.sage,
                         fontWeight = FontWeight.Medium,
                     )
                 }
@@ -2808,6 +2812,7 @@ private fun ExportTabContent(
     exporter: ScoreExporter,
     onStatus: (String) -> Unit,
 ) {
+    val palette = LocalFredonnePalette.current
     val shareCodeText = remember(state.melody, state.instrument, state.tempoBpm) {
         state.exportShareCode()
     }
@@ -2853,7 +2858,7 @@ private fun ExportTabContent(
             },
             modifier = Modifier.weight(1f),
             contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp),
-            colors = ButtonDefaults.buttonColors(containerColor = AccentSage),
+            colors = ButtonDefaults.buttonColors(containerColor = palette.sage),
         ) {
             Icon(Icons.Default.Download, contentDescription = null, modifier = Modifier.size(18.dp))
             Spacer(Modifier.width(6.dp))
@@ -2892,7 +2897,7 @@ private fun ExportTabContent(
     Text(
         text = "Partition A4 avec transposition et QR code de reprise.",
         fontSize = 12.sp,
-        color = MutedInk,
+        color = palette.muted,
     )
 
     HorizontalDivider()
@@ -2906,7 +2911,7 @@ private fun ExportTabContent(
                 modifier = Modifier
                     .size(144.dp)
                     .background(Color.White, RoundedCornerShape(8.dp))
-                    .border(1.dp, FredonnePalette.borderStrong, RoundedCornerShape(8.dp))
+                    .border(1.dp, palette.borderStrong, RoundedCornerShape(8.dp))
                     .padding(8.dp),
             ) {
                 val cellW = size.width / qrMatrix.size
@@ -2938,7 +2943,7 @@ private fun ExportTabContent(
                     text = "QR ${qrPageIndex + 1} / ${qrChunks.size}",
                     fontSize = 12.sp,
                     fontWeight = FontWeight.Medium,
-                    color = MutedInk,
+                    color = palette.muted,
                 )
                 TextButton(
                     onClick = { if (qrPageIndex < qrChunks.lastIndex) qrPageIndex++ },
@@ -2950,7 +2955,7 @@ private fun ExportTabContent(
         Text(
             text = "Mélodie trop longue pour un QR code : exportez en PDF ou MusicXML.",
             fontSize = 12.sp,
-            color = MutedInk,
+            color = palette.muted,
         )
     }
 
@@ -3050,7 +3055,7 @@ private fun ExportTabContent(
     Text(
         text = "Écoute de la mélodie avec le son de l'instrument choisi.",
         fontSize = 12.sp,
-        color = MutedInk,
+        color = palette.muted,
     )
 }
 
@@ -3062,33 +3067,34 @@ private fun ImportTabContent(
     onImported: (EditorState, String) -> Unit,
     onError: (String) -> Unit,
 ) {
+    val palette = LocalFredonnePalette.current
     var showAdvancedPaste by remember { mutableStateOf(false) }
     var pasteText by remember { mutableStateOf("") }
 
     Button(
         onClick = onPickFile,
         modifier = Modifier.fillMaxWidth(),
-        colors = ButtonDefaults.buttonColors(containerColor = AccentSage),
+        colors = ButtonDefaults.buttonColors(containerColor = palette.sage),
     ) {
         Text("Ouvrir un fichier")
     }
     Text(
         text = "Formats acceptés : .musicxml, .mxl, .mid, .abc",
         fontSize = 12.sp,
-        color = MutedInk,
+        color = palette.muted,
     )
 
     OutlinedButton(
         onClick = onScanQr,
         modifier = Modifier.fillMaxWidth(),
-        border = BorderStroke(1.dp, AccentSage),
+        border = BorderStroke(1.dp, palette.sage),
     ) {
-        Text("Scanner un QR code", color = AccentSage)
+        Text("Scanner un QR code", color = palette.sage)
     }
     Text(
         text = "Depuis une partition papier ou l'écran d'un autre musicien.",
         fontSize = 12.sp,
-        color = MutedInk,
+        color = palette.muted,
     )
 
     HorizontalDivider()
@@ -3099,7 +3105,7 @@ private fun ImportTabContent(
         Text(
             text = if (showAdvancedPaste) "Masquer le collage de texte" else "Avancé : coller du texte (ABC, MusicXML)…",
             fontSize = 12.sp,
-            color = MutedInk,
+            color = palette.muted,
         )
     }
     if (showAdvancedPaste) {
@@ -3133,9 +3139,9 @@ private fun ImportTabContent(
                     }
             },
             modifier = Modifier.fillMaxWidth(),
-            border = BorderStroke(1.dp, AccentSage),
+            border = BorderStroke(1.dp, palette.sage),
         ) {
-            Text("Importer ce texte", color = AccentSage)
+            Text("Importer ce texte", color = palette.sage)
         }
     }
 }
@@ -3147,6 +3153,7 @@ private fun RehearsalDialog(
     onUpdateState: (EditorState) -> Unit,
     onDismiss: () -> Unit,
 ) {
+    val palette = LocalFredonnePalette.current
     val tracker = remember { TapTempoTracker() }
     val clockStart = remember { TimeSource.Monotonic.markNow() }
     var metronomeRunning by remember { mutableStateOf(false) }
@@ -3205,9 +3212,9 @@ private fun RehearsalDialog(
                         for (b in 0 until beatsPerBar) {
                             val active = b == currentBeat
                             val color = when {
-                                active && b == 0 -> AccentSage
-                                active -> CursorTeal
-                                else -> FredonnePalette.border
+                                active && b == 0 -> palette.sage
+                                active -> palette.cursorTeal
+                                else -> palette.border
                             }
                             Box(
                                 modifier = Modifier
@@ -3246,7 +3253,7 @@ private fun RehearsalDialog(
                         Text(
                             "Mesures ${state.loopStartMeasure + 1} à ${state.loopEndMeasure + 1}",
                             fontSize = 13.sp,
-                            color = AccentSage,
+                            color = palette.sage,
                             fontWeight = FontWeight.Medium,
                         )
                     }
@@ -3363,6 +3370,7 @@ private fun LyricsInputBar(
     compact: Boolean,
     singleRow: Boolean,
 ) {
+    val palette = LocalFredonnePalette.current
     val note = state.noteBeforeCursor
     var draft by remember(state.cursorMeasure, state.cursorEventIndex, note?.lyric) {
         mutableStateOf(note?.lyric.orEmpty())
@@ -3370,8 +3378,8 @@ private fun LyricsInputBar(
 
     Surface(
         shape = RoundedCornerShape(14.dp),
-        color = CardBg,
-        border = BorderStroke(1.dp, AccentSage.copy(alpha = 0.3f)),
+        color = palette.card,
+        border = BorderStroke(1.dp, palette.sage.copy(alpha = 0.3f)),
         modifier = Modifier.fillMaxWidth(),
     ) {
         Column(
@@ -3406,7 +3414,7 @@ private fun LyricsInputBar(
                         },
                         contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
                     ) {
-                        Text("Clavier", fontSize = 12.sp, color = AccentSage)
+                        Text("Clavier", fontSize = 12.sp, color = palette.sage)
                     }
                 }
             }
@@ -3420,7 +3428,7 @@ private fun LyricsInputBar(
                         text = noteLabel,
                         fontWeight = FontWeight.SemiBold,
                         fontSize = 13.sp,
-                        color = AccentSage,
+                        color = palette.sage,
                     )
                     actions()
                 }
@@ -3496,7 +3504,7 @@ private fun LyricsInputBar(
                 Text(
                     text = "Ajoutez d'abord des notes en mode Notes, ou touchez une note sur la portée.",
                     fontSize = 13.sp,
-                    color = MutedInk,
+                    color = palette.muted,
                 )
             }
         }
@@ -3544,6 +3552,7 @@ private fun TunerDialog(
     referenceA4Hz: Double,
     onDismiss: () -> Unit,
 ) {
+    val palette = LocalFredonnePalette.current
     val tuner = remember(referenceA4Hz) { ChromaticTuner(referenceA4Hz = referenceA4Hz) }
     var reading by remember { mutableStateOf<TunerReading?>(null) }
 
@@ -3579,16 +3588,16 @@ private fun TunerDialog(
             ) {
                 val r = reading
                 if (!micAvailable) {
-                    Text("Impossible de démarrer le microphone.", color = WarnAmber)
+                    Text("Impossible de démarrer le microphone.", color = palette.warnAmber)
                 } else if (r == null) {
-                    Text("Jouez ou fredonnez une note…", color = MutedInk)
+                    Text("Jouez ou fredonnez une note…", color = palette.muted)
                 } else {
                     val noteName = frenchNoteName(r.nearestPitch.step) + when (r.nearestPitch.alter) {
                         1 -> "#"
                         -1 -> "b"
                         else -> ""
                     } + r.nearestPitch.octave
-                    Text(noteName, fontSize = 32.sp, fontWeight = FontWeight.Bold, color = AccentSage)
+                    Text(noteName, fontSize = 32.sp, fontWeight = FontWeight.Bold, color = palette.sage)
                     val cents = kotlin.math.round(r.centsOffset).toInt()
                     val statusLabel = when (r.status) {
                         TuningStatus.IN_TUNE -> "Juste"
@@ -3596,7 +3605,7 @@ private fun TunerDialog(
                         TuningStatus.SHARP -> "Trop haut (+$cents cents)"
                     }
                     Text(statusLabel, fontWeight = FontWeight.SemiBold)
-                    Text("${kotlin.math.round(r.frequencyHz * 10) / 10.0} Hz", fontSize = 13.sp, color = MutedInk)
+                    Text("${kotlin.math.round(r.frequencyHz * 10) / 10.0} Hz", fontSize = 13.sp, color = palette.muted)
                 }
             }
         },
@@ -3614,6 +3623,7 @@ private fun HumDialog(
     onApplyMelody: (Melody) -> Unit,
     onDismiss: () -> Unit,
 ) {
+    val palette = LocalFredonnePalette.current
     var recording by remember { mutableStateOf(false) }
     var status by remember { mutableStateOf("Appuyez sur Enregistrer puis fredonnez une courte phrase.") }
     var busy by remember { mutableStateOf(false) }
@@ -3751,7 +3761,7 @@ private fun HumDialog(
                     .verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                Text(status, fontSize = 14.sp, color = MutedInk)
+                Text(status, fontSize = 14.sp, color = palette.muted)
 
                 val preview = previewMelody
                 if (preview == null || recording || busy) {
@@ -3824,7 +3834,7 @@ private fun HumDialog(
                             text = (1..beats).joinToString(" ") { if (it <= countdownBeat) "$it…" else "·" },
                             fontSize = 32.sp,
                             fontWeight = FontWeight.Bold,
-                            color = AccentSage,
+                            color = palette.sage,
                             modifier = Modifier.fillMaxWidth(),
                             textAlign = TextAlign.Center,
                         )
@@ -3835,7 +3845,7 @@ private fun HumDialog(
                             text = reading?.midi?.let { humLiveNoteLabel(it) } ?: "…",
                             fontSize = 32.sp,
                             fontWeight = FontWeight.Bold,
-                            color = AccentSage,
+                            color = palette.sage,
                             modifier = Modifier.fillMaxWidth(),
                             textAlign = TextAlign.Center,
                         )
@@ -3871,9 +3881,9 @@ private fun HumDialog(
 
                     Surface(
                         modifier = Modifier.fillMaxWidth(),
-                        color = PaperBg,
+                        color = palette.paper,
                         shape = RoundedCornerShape(10.dp),
-                        border = BorderStroke(1.dp, FredonnePalette.border),
+                        border = BorderStroke(1.dp, palette.border),
                     ) {
                         Column(
                             modifier = Modifier.padding(12.dp),
@@ -3883,13 +3893,13 @@ private fun HumDialog(
                                 text = "$noteCount ${if (noteCount > 1) "notes" else "note"} · $measureCount ${if (measureCount > 1) "mesures" else "mesure"}",
                                 fontSize = 14.sp,
                                 fontWeight = FontWeight.SemiBold,
-                                color = InkColor,
+                                color = palette.ink,
                             )
                             if (previewNotesText.isNotEmpty()) {
                                 Text(
                                     text = "Notes : $previewNotesText",
                                     fontSize = 13.sp,
-                                    color = MutedInk,
+                                    color = palette.muted,
                                 )
                             }
                             val activePos = previewPlayingPos
@@ -3907,7 +3917,7 @@ private fun HumDialog(
                                     text = playingLabel,
                                     fontSize = 13.sp,
                                     fontWeight = FontWeight.Medium,
-                                    color = AccentSage,
+                                    color = palette.sage,
                                 )
                             }
                             OutlinedButton(
@@ -3957,7 +3967,7 @@ private fun HumDialog(
                         Text(
                             text = "Valider remplacera la portée actuelle (annulable ensuite avec Annuler).",
                             fontSize = 13.sp,
-                            color = MutedInk,
+                            color = palette.muted,
                         )
                     }
 
@@ -4023,23 +4033,24 @@ private fun SettingsDialog(
     micPermission: MicPermissionState,
     onDismiss: () -> Unit,
 ) {
+    val palette = LocalFredonnePalette.current
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("Réglages") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Text("Microphone & Accordeur", fontWeight = FontWeight.SemiBold, fontSize = 15.sp, color = InkColor)
+                Text("Microphone & Accordeur", fontWeight = FontWeight.SemiBold, fontSize = 15.sp, color = palette.ink)
                 if (micPermission.granted) {
                     Text(
                         "Microphone autorisé : l'accordeur et la dictée « Fredonner » sont actifs dans la barre d'outils.",
                         fontSize = 13.sp,
-                        color = MutedInk,
+                        color = palette.muted,
                     )
                 } else {
                     Text(
                         "Microphone non autorisé : l'accordeur et la dictée vocale demanderont l'autorisation à leur premier usage.",
                         fontSize = 13.sp,
-                        color = MutedInk,
+                        color = palette.muted,
                     )
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         androidx.compose.material3.Button(onClick = micPermission.request) {
@@ -4050,8 +4061,8 @@ private fun SettingsDialog(
                         }
                     }
                 }
-                HorizontalDivider(color = FredonnePalette.divider)
-                Text("Diapason (La)", fontWeight = FontWeight.SemiBold, fontSize = 15.sp, color = InkColor)
+                HorizontalDivider(color = palette.divider)
+                Text("Diapason (La)", fontWeight = FontWeight.SemiBold, fontSize = 15.sp, color = palette.ink)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     listOf(440.0, 442.0).forEach { hz ->
                         FilterChip(
