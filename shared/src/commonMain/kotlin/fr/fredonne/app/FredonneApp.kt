@@ -118,6 +118,7 @@ import fr.fredonne.core.music.Clef
 import fr.fredonne.core.music.StaffHeader
 import fr.fredonne.core.music.BRAVURA_LICENSE
 import fr.fredonne.core.music.MeasureAccidentals
+import fr.fredonne.core.music.MxlArchive
 import fr.fredonne.core.music.StaffSymbol
 import fr.fredonne.core.music.staffMark
 import fr.fredonne.core.music.StaffOutline
@@ -2583,9 +2584,12 @@ private fun FormatsDialog(
                     file.bytes[1] == 'T'.code.toByte() &&
                     file.bytes[2] == 'h'.code.toByte() &&
                     file.bytes[3] == 'd'.code.toByte())
+            val isMxl = file.fileName.endsWith(".mxl", ignoreCase = true) || MxlArchive.isZip(file.bytes)
             runCatching {
                 if (isMidi) {
                     state.importMidi(file.bytes)
+                } else if (isMxl) {
+                    state.importShareCode(MxlArchive.extractScoreXml(file.bytes))
                 } else {
                     state.importShareCode(file.bytes.decodeToString())
                 }
@@ -2901,7 +2905,7 @@ private fun ImportTabContent(
         Text("Ouvrir un fichier")
     }
     Text(
-        text = "Formats acceptés : .musicxml, .mid, .abc",
+        text = "Formats acceptés : .musicxml, .mxl, .mid, .abc",
         fontSize = 12.sp,
         color = MutedInk,
     )
