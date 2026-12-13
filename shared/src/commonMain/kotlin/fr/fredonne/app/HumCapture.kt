@@ -15,12 +15,31 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
 import kotlin.concurrent.Volatile
 import kotlin.math.abs
+import kotlin.math.log10
+import kotlin.math.sqrt
 
 internal const val HUM_SAMPLE_RATE = 16_000
 internal const val MIN_HUM_SAMPLES = 4_000
 internal const val MIN_HUM_PEAK = 0.008f
+private const val LIVE_WINDOW = 2048
+private const val LIVE_MIN_WINDOW = 1024
+private const val LIVE_STEP = HUM_SAMPLE_RATE * 80 / 1000
+
+/** [midi] est null quand la fenêtre n'est pas voisée ; [level] va de 0 à 1 (échelle en dB). */
+internal data class HumLiveReading(val midi: Int?, val level: Float)
+
+private val LIVE_NOTE_NAMES =
+    arrayOf("Do", "Do#", "Ré", "Ré#", "Mi", "Fa", "Fa#", "Sol", "Sol#", "La", "La#", "Si")
+
+internal fun humLiveNoteLabel(midi: Int): String =
+    "${LIVE_NOTE_NAMES[midi.mod(12)]} ${midi.floorDiv(12) - 1}"
+
+internal fun humLevelFromRms(rms: Double): Float =
+    ((20 * log10(maxOf(rms, 1e-6)) + 60) / 60).coerceIn(0.0, 1.0).toFloat()
 
 internal sealed interface HumTranscriptionOutcome {
     data object TooShort : HumTranscriptionOutcome
@@ -117,10 +136,38 @@ internal class HumCapture(scope: CoroutineScope, maxSamples: Int = HUM_SAMPLE_RA
     @Volatile
     private var closed = false
 
+    private val liveState = MutableStateFlow<HumLiveReading?>(null)
+
+    /** Dernière lecture, calculée dans la coroutine de collecte : `offer` n'attend jamais l'analyse. */
+    val live: StateFlow<HumLiveReading?> get() = liveState
+
     private val result = scope.async(Dispatchers.Default) {
         val buffer = FloatArray(limit)
         var size = 0
+        val detector = AudioPitchDetector(sampleRate = HUM_SAMPLE_RATE)
+        val ring = FloatArray(LIVE_WINDOW)
+        var ringPos = 0
+        var ringFilled = 0
+        var sinceAnalysis = 0
         for (chunk in chunks) {
+            for (sample in chunk) {
+                ring[ringPos] = if (sample.isFinite()) sample else 0f
+                ringPos = (ringPos + 1) % LIVE_WINDOW
+                if (ringFilled < LIVE_WINDOW) ringFilled++
+            }
+            sinceAnalysis += chunk.size
+            if (sinceAnalysis >= LIVE_STEP && ringFilled >= LIVE_MIN_WINDOW) {
+                sinceAnalysis = 0
+                val start = if (ringFilled < LIVE_WINDOW) 0 else ringPos
+                val window = FloatArray(ringFilled) { ring[(start + it) % LIVE_WINDOW] }
+                var sumSq = 0.0
+                for (v in window) sumSq += v * v
+                val estimate = detector.estimate(window)
+                liveState.value = HumLiveReading(
+                    midi = if (estimate.isVoiced) estimate.nearestMidi else null,
+                    level = humLevelFromRms(sqrt(sumSq / window.size)),
+                )
+            }
             if (size >= limit) continue
             val n = minOf(chunk.size, limit - size)
             if (n > 0) {
