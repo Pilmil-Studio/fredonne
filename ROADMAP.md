@@ -1,14 +1,59 @@
-# Feuille de route : Fredonne
+# Feuille de route de Fredonne
 
-> Dernière mise à jour : novembre 2026. Référence de conception : [docs/conception.md](docs/conception.md).
+Mise à jour du 13 décembre 2026. Voir les [principes de conception](docs/conception.md).
 
-## État au 16 novembre 2026
+## Cap produit
 
-- **Version 1.0 publiée** : étiquettes `v1.0.0` à `v1.0.8`. La dernière version du code est la 1.0.8, de code de version 10008 (calcul dans `scripts/version-from-tag.sh`). Il n'existe pas d'étiquette `v1.0.5`.
-- **Publication** : chaque étiquette `v*` lance le workflow de publication (version GitHub et, si la signature et le compte Google Play sont configurés, envoi sur le test interne).
-- **Plateforme** : Android. La coque iOS (`iosApp`) n'est pas aboutie.
+Permettre de fredonner, de corriger puis de jouer ou partager une mélodie pour son instrument, même sans connaître le solfège. Conserver la gratuité, le fonctionnement local sans réseau, sans compte, sans publicité et sans traceur. Garder les formats ouverts et le traitement audio sur l’appareil.
 
-## 1. Fonctionnalités implémentées (v1.0 / v1.x)
+Les versions ci-dessous sont des lots proposés. Une case reste ouverte jusqu’à validation, y compris si une première implémentation existe. Android est publié. Sur iOS, le micro, la lecture, les fichiers, la bibliothèque et le QR ont des implémentations à éprouver sur appareil.
+
+## P0 · 1.1 · Préserver le travail et produire une partition fiable
+
+- [ ] Enregistrer chaque partition et chaque brouillon automatiquement, y compris lors des changements et du passage en arrière-plan. Retrouver la bonne version après redémarrage, sans doublon. Afficher l’état de sauvegarde et signaler les erreurs sans perdre les modifications.
+- [ ] Permettre de restaurer des versions antérieures et les partitions mises à la corbeille.
+- [ ] Protéger la mélodie lors de la dictée. Refuser les résultats vides ou trop bruités, proposer écoute, nouvel essai, annulation et remplacement explicite réversible. Signaler les échecs du micro.
+- [ ] Enregistrer le PDF à la destination choisie dans Fichiers sur iOS. Distinguer annulation, erreur et succès, puis vérifier que le fichier peut être rouvert et partagé.
+- [ ] Utiliser les symboles SMuFL de Bravura hors ligne pour la portée et le PDF. Positionner les clés et armures, soigner les ligatures, les groupements rythmiques, les espacements et les collisions.
+- [ ] Imprimer le vrai titre, supprimer la promotion en pied de page et paginer sans omettre de mesures. Vérifier la lisibilité des paroles, des notes extrêmes et du QR.
+
+### Preuves attendues avant diffusion
+
+- [ ] Tester sur données fabriquées la reprise après interruption, les changements entre deux partitions, une écriture refusée, le silence et une prise annulée.
+- [ ] Comparer écran et PDF sur plusieurs clés, armures et instruments transpositeurs. Vérifier les première et dernière mesures d’une longue partition, puis ouvrir le PDF dans un lecteur indépendant.
+- [ ] Faire passer les tests communs, Android et simulateur iOS en CI. Sur iPhone et iPad, essayer le refus des permissions, les écouteurs Bluetooth, les interruptions, les changements de sortie, l’export local et le partage AirDrop.
+
+## P1 · 1.2 · Créer sans apprentissage préalable
+
+- [ ] Ouvrir directement sur « Fredonner une idée », « Jouer une mélodie » et « Écrire une partition ». Garder import, exemple et compositions accessibles. Demander le micro à la première utilisation.
+- [ ] Organiser la navigation autour de Mes partitions, Créer, Répéter et Outils. Proposer vignettes musicales, recherche, favoris et dossiers. Réunir accordeur, métronome et transposition rapide.
+- [ ] Donner la priorité à la portée dans l’éditeur plein écran. Agrandir les touches, rendre visibles les actions principales, distinguer tonalité réelle et écrite, déplacer les notes par glissement vertical avec loupe.
+- [ ] Pendant la prise, visualiser le signal et la hauteur en direct. Détecter le tempo, régler la quantification, signaler et corriger les notes incertaines, comparer chant et transcription, enchaîner des phrases, ajouter ou créer une partition et transposer aussitôt.
+- [ ] Mesurer les erreurs de hauteur et de rythme avec voix synthétiques, bruits variés et essais consentis sur appareil. Ne conserver aucune prise réelle dans le dépôt.
+- [ ] Unifier l’interface autour du papier ivoire, de l’encre anthracite, du vert sauge et de la terre cuite. Utiliser la typographie système, un mode sombre, des animations discrètes et des retours haptiques.
+- [ ] Adapter l’interface au paysage et à l’iPad. Soigner les gestes de retour et de fermeture, les menus contextuels, les tailles de texte et VoiceOver, y compris pour la portée et les touches noires.
+
+## P1 · 1.3 · Répéter, échanger et élargir le public
+
+- [ ] Importer le MusicXML compressé (.mxl), exporter le son en WAV ou AAC et proposer aperçu PDF, impression dont AirPrint, AirDrop et partage vers d’autres applications.
+- [ ] Créer un mode pupitre plein écran avec boucle, ralentissement, métronome visuel et accompagnement. Faciliter le partage par QR et l’export de parties pour plusieurs instruments.
+- [ ] Pour les élèves et professeurs, proposer exercices courts, noms de notes facultatifs et échange de partitions. Pour les débutants, proposer un clavier simplifié et des corrections guidées.
+- [ ] Extraire les textes de l’interface, traduire en anglais puis en espagnol, allemand, italien et portugais. Adapter les noms de notes et conventions musicales.
+- [ ] Préparer les fiches App Store et Google Play et actualiser le site autour du parcours chant, partition, instrument. Tester ce parcours sans aide avec des élèves, musiciens d’harmonie et débutants, sans télémétrie.
+- [ ] Accélérer la capture depuis un widget et les raccourcis Siri.
+
+## P2 · 2.0 · Élargir la création musicale
+
+- [ ] Éditer deux portées et deux voix simultanées, dont le piano, avec vérification par `Verifier.checkTwoVoices`, chiffrage d’accords, accompagnement automatique et capodastre.
+- [ ] Saisir par MIDI Bluetooth et USB. Sur iPad, sélectionner, déplacer et annoter avec Apple Pencil, ajouter des raccourcis clavier.
+- [ ] Proposer les modulations métriques en fractions exactes, les chiffrages irréguliers et les tuplets imbriqués après les parcours courants.
+
+## P3 · Exploration
+
+- [ ] Évaluer la reconnaissance locale de partitions photographiées, la correction des erreurs et le coût sur appareil.
+
+## Acquis de la version Android 1.0
+
 - **Moteur théorique & formats (`core:music`)** :
   - Modèle musical en fractions exactes (`Fraction`), transposition et instruments transpositeurs (`Instrument`, `Instruments`).
   - Import et export **MusicXML 4.0** (`MusicXmlCodec`, `<score-partwise version="4.0">` avec gestion de `<transpose>`, des points et des tuplets `<time-modification>`).
@@ -22,13 +67,3 @@
 - **Synthèse acoustique & interface (`shared`, `app`, `iosApp`)** :
   - Synthétiseur multi-timbres à 44,1 kHz (`ToneSynthesizer` : piano feutré à double corde, flûte, anche, cuivre, cordes), pondération d'isosonie **ISO 226:2023** et réverbération à filtres passe-tout (`RoomReverb`).
   - Portée interactive avec espacement logarithmique des durées, mini clavier de piano, historique annuler/rétablir, dialogue d'import/export MusicXML, MIDI et PDF (`FredonneApp.kt`, `ScoreExporter`).
-
-## 2. Prochaines étapes (v2.0)
-- **Modulation métrique** (rapports de tempo exacts en fractions à la Elliott Carter) et interface dédiée aux chiffrages irréguliers / tuplets imbriqués.
-- **Éditeur graphique à deux portées / deux voix simultanées** branché sur `Verifier.checkTwoVoices` et chiffrages d'accords. (Les paroles à une voix sont déjà implémentées.)
-- **Lecture de fichiers `.mxl` compressés (ZIP)**. Le format n'est pas encore lu : seul le MusicXML non compressé l'est.
-- **Police musicale SMuFL Bravura** embarquée et saisie directe par glissement vertical sur la portée avec loupe.
-
-## 3. Version 1.x : restent à faire
-- **Capodastre** : absent du code.
-- **Impression depuis l'appli** : absente du code. Le PDF est exporté, mais l'appli n'a pas de fonction d'impression.
