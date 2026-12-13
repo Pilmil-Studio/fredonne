@@ -17,6 +17,12 @@ Les versions ci-dessous sont des lots proposés. Une case reste ouverte jusqu’
 - [ ] Utiliser les symboles SMuFL de Bravura hors ligne pour la portée et le PDF. Positionner les clés et armures, soigner les ligatures, les groupements rythmiques, les espacements et les collisions.
 - [ ] Imprimer le vrai titre, supprimer la promotion en pied de page et paginer sans omettre de mesures. Vérifier la lisibilité des paroles, des notes extrêmes et du QR.
 
+### Premier lot en attente de validation
+
+La branche de travail contient la sauvegarde par partition et brouillon, la préécoute avant remplacement, le choix de destination du PDF sur iOS et la pagination. Les clés, armures, altérations accidentelles et silences utilisent les mêmes contours de [Bravura](https://github.com/steinbergmedia/bravura) à l’écran et dans le PDF. Les tracés sont extraits avec `python3 scripts/extraire-bravura.py /chemin/vers/Bravura.otf` et fontTools. La [licence](core/music/licenses/Bravura-OFL.txt) est accessible dans À propos.
+
+Restent notamment la corbeille, les versions restaurables, le réglage de la détection en milieu bruyant, les ligatures et la gestion des collisions. Contrôler sur appareil le seuil de silence, les gros documents et les temps de sauvegarde pendant la saisie.
+
 ### Preuves attendues avant diffusion
 
 - [ ] Tester sur données fabriquées la reprise après interruption, les changements entre deux partitions, une écriture refusée, le silence et une prise annulée.
