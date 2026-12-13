@@ -87,6 +87,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Offset
@@ -444,7 +446,14 @@ fun FredonneApp(
                             overflow = TextOverflow.Ellipsis,
                         )
                         Text(
-                            text = "${formatKeyLabel(state.displayedMelody.key)} · ${state.melody.time.beats}/${state.melody.time.unit}" +
+                            text = (
+                                if (state.isTransposingInstrument) {
+                                    "Écrit : ${formatKeyLabel(state.writtenKey)}" +
+                                        " · Réel : ${formatKeyLabel(state.soundingKey)}"
+                                } else {
+                                    formatKeyLabel(state.displayedMelody.key)
+                                }
+                                ) + " · ${state.melody.time.beats}/${state.melody.time.unit}" +
                                 (state.instrument?.let { " · ${instrumentLabel(it)}" } ?: " · Sons réels (Ut)"),
                             fontSize = 12.sp,
                             color = MutedInk,
@@ -582,6 +591,20 @@ fun FredonneApp(
                         Text(state.instrument?.let { instrumentLabel(it) } ?: "Instrument : En Ut (standard)")
                     },
                 )
+                if (state.isTransposingInstrument) {
+                    FilterChip(
+                        selected = state.concertPitchView,
+                        onClick = { state = state.toggleConcertPitchView() },
+                        label = { Text(if (state.concertPitchView) "Sons réels" else "Notes écrites") },
+                        modifier = Modifier.semantics {
+                            contentDescription = if (state.concertPitchView) {
+                                "Affichage et saisie en sons réels. Passer aux notes écrites pour l'instrument"
+                            } else {
+                                "Affichage et saisie en notes écrites pour l'instrument. Passer aux sons réels"
+                            }
+                        },
+                    )
+                }
                 AssistChip(
                     onClick = { showFormatsDialog = true },
                     label = { Text("Exporter · Importer") },
@@ -779,11 +802,11 @@ fun FredonneApp(
                         onShiftOctave = { delta -> baseOctave = (baseOctave + delta).coerceIn(1, 5) },
                         onKeyPressed = { pitch ->
                             player.playSingleNote(
-                                midi = pitch.midi,
+                                midi = state.soundingPitchFor(pitch).midi,
                                 timbre = ToneSynthesizer.timbreForInstrument(state.instrument),
                                 referenceA4Hz = state.tunerReferenceA4Hz,
                             )
-                            state = state.insertNote(pitch)
+                            state = state.insertDisplayedNote(pitch)
                         },
                     )
                 }
