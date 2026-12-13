@@ -12,6 +12,7 @@ import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -74,6 +75,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -177,29 +179,46 @@ import kotlinx.coroutines.withContext
 import kotlin.math.roundToInt
 import kotlin.time.TimeSource
 
-private val PaperBg = Color(0xFFFAF8F4)
-private val CardBg = Color(0xFFFFFFFF)
-private val InkColor = Color(0xFF1E1D1A)
-private val MutedInk = Color(0xFF6B675E)
-private val AccentSage = Color(0xFF285D4D)
-private val WarnRed = Color(0xFFB33A3A)
-private val WarnAmber = Color(0xFFB87018)
-private val CursorTeal = Color(0xFF1F6E8C)
+private val PaperBg: Color get() = FredonnePalette.paper
+private val CardBg: Color get() = FredonnePalette.card
+private val InkColor: Color get() = FredonnePalette.ink
+private val MutedInk: Color get() = FredonnePalette.muted
+private val AccentSage: Color get() = FredonnePalette.sage
+private val WarnRed: Color get() = FredonnePalette.warnRed
+private val WarnAmber: Color get() = FredonnePalette.warnAmber
+private val CursorTeal: Color get() = FredonnePalette.cursorTeal
 
-private val FredonneColorScheme = lightColorScheme(
-    primary = AccentSage,
+private val FredonneLightColorScheme = lightColorScheme(
+    primary = Color(0xFF285D4D),
     onPrimary = Color.White,
-    background = PaperBg,
-    surface = CardBg,
-    onBackground = InkColor,
-    onSurface = InkColor,
+    background = Color(0xFFFAF8F4),
+    surface = Color(0xFFFFFFFF),
+    onBackground = Color(0xFF1E1D1A),
+    onSurface = Color(0xFF1E1D1A),
     surfaceVariant = Color(0xFFEEECE6),
-    onSurfaceVariant = MutedInk,
+    onSurfaceVariant = Color(0xFF6B675E),
 )
 
+private val FredonneDarkColorScheme = darkColorScheme(
+    primary = Color(0xFF8DC2AE),
+    onPrimary = Color(0xFF10231C),
+    background = Color(0xFF1C1B18),
+    surface = Color(0xFF262420),
+    onBackground = Color(0xFFECE8DD),
+    onSurface = Color(0xFFECE8DD),
+    surfaceVariant = Color(0xFF34312B),
+    onSurfaceVariant = Color(0xFFB0AB9F),
+)
+
+/** Suit le réglage du système ; les écrans lisent la palette, qui suit `dark`. */
 @Composable
 fun FredonneTheme(content: @Composable () -> Unit) {
-    MaterialTheme(colorScheme = FredonneColorScheme, content = content)
+    val dark = isSystemInDarkTheme()
+    FredonnePalette.dark = dark
+    MaterialTheme(
+        colorScheme = if (dark) FredonneDarkColorScheme else FredonneLightColorScheme,
+        content = content,
+    )
 }
 
 private const val AUTOSAVE_DELAY_MS = 700L
@@ -574,7 +593,7 @@ fun FredonneApp(
                         colors = listOf(
                             AccentSage.copy(alpha = 0.08f),
                             PaperBg,
-                            Color(0xFFF3EFE6),
+                            FredonnePalette.paperTint,
                         ),
                     )
                 )
@@ -701,7 +720,7 @@ fun FredonneApp(
                 shape = RoundedCornerShape(14.dp),
                 color = CardBg,
                 shadowElevation = 2.dp,
-                border = BorderStroke(1.dp, Color(0xFFE0DDD5)),
+                border = BorderStroke(1.dp, FredonnePalette.border),
             ) {
                 Column(modifier = Modifier.fillMaxSize()) {
                     StaffCanvas(
@@ -713,7 +732,7 @@ fun FredonneApp(
                             .weight(1f),
                     )
                     if (!compactLyrics) {
-                        HorizontalDivider(color = Color(0xFFECE9E2))
+                        HorizontalDivider(color = FredonnePalette.divider)
                         VerifierBar(issues = state.issues, tempoBpm = state.tempoBpm)
                     }
                 }
@@ -2233,7 +2252,7 @@ private fun PianoKeyboard(
                     .height(126.dp)
                     .shadow(3.dp, RoundedCornerShape(10.dp))
                     .clip(RoundedCornerShape(10.dp))
-                    .border(1.dp, Color(0xFFD5D1C7), RoundedCornerShape(10.dp))
+                    .border(1.dp, FredonnePalette.borderStrong, RoundedCornerShape(10.dp))
                     .semantics { isTraversalGroup = true },
             ) {
                 val whiteWidth: Dp = maxWidth / whiteKeys.size
@@ -2284,17 +2303,17 @@ private fun PianoKey(
     val pressed by interaction.collectIsPressedAsState()
     val shape = if (black) RoundedCornerShape(bottomStart = 5.dp, bottomEnd = 5.dp) else RoundedCornerShape(0.dp)
     val colors = when {
-        black && pressed -> listOf(Color(0xFF5A564D), Color(0xFF3A3832))
-        black -> listOf(Color(0xFF34322D), Color(0xFF1A1916))
-        pressed -> listOf(Color(0xFFDCD8CC), Color(0xFFD0CCBF), Color(0xFFD8D4C8))
-        else -> listOf(Color(0xFFF6F4EE), Color.White, Color(0xFFEDEAE2))
+        black && pressed -> FredonnePalette.blackKeyPressed
+        black -> FredonnePalette.blackKey
+        pressed -> FredonnePalette.whiteKeyPressed
+        else -> FredonnePalette.whiteKey
     }
     Box(
         modifier = modifier
             .then(if (black) Modifier.shadow(2.dp, shape) else Modifier)
             .clip(shape)
             .background(Brush.verticalGradient(colors = colors))
-            .then(if (black) Modifier else Modifier.border(0.5.dp, Color(0xFFD8D5CC)))
+            .then(if (black) Modifier else Modifier.border(0.5.dp, FredonnePalette.keyBorder))
             .clickable(
                 interactionSource = interaction,
                 indication = LocalIndication.current,
@@ -2418,7 +2437,7 @@ private fun KeyAndTransposeDialog(
                     OutlinedButton(
                         onClick = { onUpdateState(state.transposeToKey(step, alter, selectedDirection)) },
                         modifier = Modifier.fillMaxWidth(),
-                        border = BorderStroke(1.dp, if (isCurrent) AccentSage else Color(0xFFD5D1C7)),
+                        border = BorderStroke(1.dp, if (isCurrent) AccentSage else FredonnePalette.borderStrong),
                     ) {
                         Text(label, color = if (isCurrent) AccentSage else InkColor)
                     }
@@ -2473,7 +2492,7 @@ private fun InstrumentDialog(
                     OutlinedButton(
                         onClick = { onSelect(inst) },
                         modifier = Modifier.fillMaxWidth(),
-                        border = BorderStroke(1.dp, if (selected) AccentSage else Color(0xFFD5D1C7)),
+                        border = BorderStroke(1.dp, if (selected) AccentSage else FredonnePalette.borderStrong),
                     ) {
                         Text(
                             text = inst?.let { instrumentLabel(it) } ?: "Concert (Ut, sons réels)",
@@ -2520,7 +2539,7 @@ private fun OnboardingScreen(
                     colors = listOf(
                         AccentSage.copy(alpha = 0.12f),
                         PaperBg,
-                        Color(0xFFF3EFE6),
+                        FredonnePalette.paperTint,
                     ),
                 )
             )
@@ -2534,7 +2553,7 @@ private fun OnboardingScreen(
             shape = RoundedCornerShape(18.dp),
             color = CardBg,
             shadowElevation = 3.dp,
-            border = BorderStroke(1.dp, Color(0xFFE0DDD5)),
+            border = BorderStroke(1.dp, FredonnePalette.border),
         ) {
             Column(
                 modifier = Modifier.padding(24.dp),
@@ -2590,7 +2609,7 @@ private fun OnboardingScreen(
                             OutlinedButton(
                                 onClick = { chosenInstrumentId = inst?.id },
                                 modifier = Modifier.fillMaxWidth(),
-                                border = BorderStroke(1.dp, if (selected) AccentSage else Color(0xFFD5D1C7)),
+                                border = BorderStroke(1.dp, if (selected) AccentSage else FredonnePalette.borderStrong),
                             ) {
                                 Text(
                                     text = inst?.let { instrumentLabel(it) } ?: "Concert (Ut, sons réels)",
@@ -2887,7 +2906,7 @@ private fun ExportTabContent(
                 modifier = Modifier
                     .size(144.dp)
                     .background(Color.White, RoundedCornerShape(8.dp))
-                    .border(1.dp, Color(0xFFD8D5CC), RoundedCornerShape(8.dp))
+                    .border(1.dp, FredonnePalette.borderStrong, RoundedCornerShape(8.dp))
                     .padding(8.dp),
             ) {
                 val cellW = size.width / qrMatrix.size
@@ -2896,7 +2915,7 @@ private fun ExportTabContent(
                     for (x in 0 until qrMatrix.size) {
                         if (qrMatrix[x, y]) {
                             drawRect(
-                                color = InkColor,
+                                color = Color(0xFF1E1D1A), // QR : modules sombres sur blanc, quel que soit le thème
                                 topLeft = Offset(x * cellW, y * cellH),
                                 size = Size(cellW + 0.5f, cellH + 0.5f),
                             )
@@ -3188,7 +3207,7 @@ private fun RehearsalDialog(
                             val color = when {
                                 active && b == 0 -> AccentSage
                                 active -> CursorTeal
-                                else -> Color(0xFFE0DDD5)
+                                else -> FredonnePalette.border
                             }
                             Box(
                                 modifier = Modifier
@@ -3854,7 +3873,7 @@ private fun HumDialog(
                         modifier = Modifier.fillMaxWidth(),
                         color = PaperBg,
                         shape = RoundedCornerShape(10.dp),
-                        border = BorderStroke(1.dp, Color(0xFFE0DDD5)),
+                        border = BorderStroke(1.dp, FredonnePalette.border),
                     ) {
                         Column(
                             modifier = Modifier.padding(12.dp),
@@ -4031,7 +4050,7 @@ private fun SettingsDialog(
                         }
                     }
                 }
-                HorizontalDivider(color = Color(0xFFECE9E2))
+                HorizontalDivider(color = FredonnePalette.divider)
                 Text("Diapason (La)", fontWeight = FontWeight.SemiBold, fontSize = 15.sp, color = InkColor)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     listOf(440.0, 442.0).forEach { hz ->
