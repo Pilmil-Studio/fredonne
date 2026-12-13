@@ -187,6 +187,17 @@ class AbcAndQrChunkerTest {
         val hugeMelody = Melody(Key(Step.C, 0, Mode.MAJOR), TimeSignature(4, 4), List(150) { measure })
         val hugePdf = ScorePdfGenerator.generate(hugeMelody, title = "Tres longue").decodeToString()
         assertTrue(hugePdf.startsWith("%PDF-1.4"))
+        assertTrue(hugePdf.contains("/Count 7 "))
+        assertTrue(hugePdf.substringAfterLast("\nstream\n").contains("(150) Tj"))
+        val xref = hugePdf.substringAfterLast("startxref\n").substringBefore("\n").toInt()
+        val bytes = hugePdf.encodeToByteArray()
+        val table = bytes.decodeToString(xref).lines()
+        assertTrue(table.first() == "xref")
+        val count = table[1].substringAfter("0 ").toInt()
+        for (id in 1 until count) {
+            val offset = table[id + 2].take(10).toInt()
+            assertTrue(bytes.decodeToString(offset, offset + 12).startsWith("$id 0 obj"))
+        }
         assertTrue(hugePdf.contains("Partition longue : exportez en ABC ou MusicXML"))
     }
 

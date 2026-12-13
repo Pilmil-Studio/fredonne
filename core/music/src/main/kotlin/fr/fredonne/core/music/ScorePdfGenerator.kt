@@ -11,7 +11,7 @@ import kotlin.math.roundToInt
  * - Logo vectoriel de Fredonne (carré arrondi ambré et double croche ligaturée)
  * - Typographie d'édition musicale (Times-Bold pour le titre et les chiffrages, Helvetica pour les métadonnées)
  * - Gravure avec espacement logarithmique de Gourlay (1987) et règles de hampes d'Elaine Gould (2011)
- * - Signature de pied de page discrète avec mini-logo pour faire connaître l'application lors du partage.
+ * - QR de reprise sur la dernière page.
  */
 object ScorePdfGenerator {
 
@@ -152,10 +152,18 @@ object ScorePdfGenerator {
         val bottomLineDiatonic = clef.bottomLinePitch.diatonic
         val staffUsableWidth = PAGE_WIDTH - 2 * MARGIN_X
 
-        var systemTopY = headerBottomY - 38f
+        val header = content.toString()
+        val pages = mutableListOf<String>()
+        val firstSystemY = headerBottomY - 38f
+        var systemTopY = firstSystemY
 
         systems.forEachIndexed { sysIdx, sysMeasures ->
-            if (systemTopY < 122f) return@forEachIndexed
+            if (systemTopY < 172f) {
+                pages.add(content.toString())
+                content.clear()
+                content.append(header)
+                systemTopY = firstSystemY
+            }
             val bottomLineY = systemTopY - 4f * lineSpacing
 
             // 5 lignes de la portée
@@ -411,7 +419,7 @@ object ScorePdfGenerator {
             systemTopY -= 88f
         }
 
-        // 4. Signature éditoriale en pied de page avec mini-logo Fredonne et QR code(s) ABC de reprise hors-ligne
+        // 4. QR de reprise sur la dernière page
         val sharePayload = AbcCodec.encode(
             melody = melody,
             instrument = instrument,
@@ -439,27 +447,15 @@ object ScorePdfGenerator {
         val lineEndX = if (hasQr) firstQrX - 12f else PAGE_WIDTH - MARGIN_X
 
         drawLine(content, MARGIN_X, footerY + 34f, lineEndX, footerY + 34f, 0.6f, 0.86f, 0.84f, 0.79f)
-        drawFredonneLogo(content, MARGIN_X, footerY + 6f, size = 20f)
-        drawText(
-            sb = content,
-            x = MARGIN_X + 26f,
-            y = footerY + 17f,
-            size = 8.5f,
-            text = "Fredonne  ·  Écrire, vérifier et transposer une mélodie hors-ligne (Pilmil Studio)",
-            font = Font.HELVETICA_BOLD,
-            r = 0.157f,
-            g = 0.365f,
-            b = 0.302f,
-        )
         val footerSubtext = when {
             !hasQr -> "Partition longue : exportez en ABC ou MusicXML pour la réimporter dans Fredonne"
-            qrMatrices.size == 1 -> "Format ouvert ABC (MPL-2.0), sans compte ni Internet  ·  Scannez le QR code à droite pour modifier"
-            else -> "Format ouvert ABC en ${qrMatrices.size} QR codes  ·  Scannez les ${qrMatrices.size} codes dans Fredonne pour modifier"
+            qrMatrices.size == 1 -> "Format ouvert ABC  ·  Scannez le QR code pour modifier"
+            else -> "Format ouvert ABC en ${qrMatrices.size} QR codes  ·  Scannez les codes dans l’ordre"
         }
         drawText(
             sb = content,
-            x = MARGIN_X + 26f,
-            y = footerY + 7f,
+            x = MARGIN_X,
+            y = footerY + 14f,
             size = 7.5f,
             text = footerSubtext,
             font = Font.HELVETICA,
@@ -508,7 +504,8 @@ object ScorePdfGenerator {
             }
         }
 
-        return buildSinglePagePdf(content.toString())
+        pages.add(content.toString())
+        return buildPdf(pages)
     }
 
     private fun drawQrMatrix(
@@ -744,27 +741,33 @@ object ScorePdfGenerator {
         return ascii
     }
 
-    private fun buildSinglePagePdf(streamContent: String): ByteArray {
-        val streamBytes = streamContent.encodeToByteArray()
-        val objects = listOf(
-            "1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n",
-            "2 0 obj\n<< /Type /Pages /Kids [3 0 R] /Count 1 >>\nendobj\n",
-            "3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 4 0 R /F2 5 0 R /F3 6 0 R /F4 7 0 R >> >> /Contents 8 0 R >>\nendobj\n",
-            "4 0 obj\n<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>\nendobj\n",
-            "5 0 obj\n<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold /Encoding /WinAnsiEncoding >>\nendobj\n",
-            "6 0 obj\n<< /Type /Font /Subtype /Type1 /BaseFont /Times-Bold /Encoding /WinAnsiEncoding >>\nendobj\n",
-            "7 0 obj\n<< /Type /Font /Subtype /Type1 /BaseFont /Times-Italic /Encoding /WinAnsiEncoding >>\nendobj\n",
-            "8 0 obj\n<< /Length ${streamBytes.size} >>\nstream\n$streamContent\nendstream\nendobj\n",
-        )
-
-        val sb = StringBuilder()
-        sb.append("%PDF-1.4\n")
-        val offsets = IntArray(objects.size)
-        for (i in objects.indices) {
-            offsets[i] = sb.toString().encodeToByteArray().size
-            sb.append(objects[i])
+    private fun buildPdf(pages: List<String>): ByteArray {
+        val objects = mutableListOf<String>()
+        fun addObject(body: String) {
+            objects.add("${objects.size + 1} 0 obj\n$body\nendobj\n")
         }
-        val xrefOffset = sb.toString().encodeToByteArray().size
+        val kids = pages.indices.joinToString(" ") { "${7 + 2 * it} 0 R" }
+        addObject("<< /Type /Catalog /Pages 2 0 R >>")
+        addObject("<< /Type /Pages /Kids [$kids] /Count ${pages.size} >>")
+        val fonts = listOf("Helvetica", "Helvetica-Bold", "Times-Bold", "Times-Italic")
+        for (font in fonts) {
+            addObject("<< /Type /Font /Subtype /Type1 /BaseFont /$font /Encoding /WinAnsiEncoding >>")
+        }
+        val resources = "<< /Font << /F1 3 0 R /F2 4 0 R /F3 5 0 R /F4 6 0 R >> >>"
+        for (page in pages) {
+            val streamId = objects.size + 2
+            addObject("<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources $resources /Contents $streamId 0 R >>")
+            addObject("<< /Length ${page.encodeToByteArray().size} >>\nstream\n$page\nendstream")
+        }
+
+        val sb = StringBuilder("%PDF-1.4\n")
+        val offsets = IntArray(objects.size)
+        var xrefOffset = sb.length
+        for (i in objects.indices) {
+            offsets[i] = xrefOffset
+            sb.append(objects[i])
+            xrefOffset += objects[i].encodeToByteArray().size
+        }
         sb.append("xref\n")
         sb.append("0 ${objects.size + 1}\n")
         sb.append("0000000000 65535 f \n")

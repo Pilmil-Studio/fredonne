@@ -490,7 +490,7 @@ data class EditorState(
         )
     }
 
-    fun exportPdf(title: String = "Partition Fredonne"): ByteArray =
+    fun exportPdf(title: String = this.title.trim().ifBlank { "Partition Fredonne" }): ByteArray =
         ScorePdfGenerator.generate(melody = melody, instrument = instrument, tempoBpm = tempoBpm, title = title)
 
     fun exportAbc(title: String = "Partition Fredonne"): String =
