@@ -25,6 +25,10 @@ La branche contient aussi l’historique restaurable par partition (20 versions 
 
 Restent à contrôler sur appareil les seuils de fiabilité de la dictée avec de vraies voix et des bruits variés, les gros documents et les temps de sauvegarde pendant la saisie.
 
+### Premiers éléments P1 en attente de validation
+
+La branche ajoute aussi l’import du MusicXML compressé (.mxl), l’export audio WAV, la saisie et l’affichage au choix en notes écrites ou en sons réels pour les instruments transpositeurs, la hauteur et le niveau en direct pendant la dictée avec un décompte d’une mesure, un métronome audible et un décompte avant la lecture, et un clavier d’une ou deux octaves aux touches décrites pour TalkBack et VoiceOver. Ces éléments ne sont ni compilés ni essayés sur appareil.
+
 ### Preuves attendues avant diffusion
 
 - [ ] Tester sur données fabriquées la reprise après interruption, les changements entre deux partitions, une écriture refusée, le silence et une prise annulée.
