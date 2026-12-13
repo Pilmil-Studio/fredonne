@@ -65,6 +65,12 @@ object ScorePdfGenerator {
 
         // Kicker & Titre de la partition
         val textStartX = logoX + 48f
+        val instLabel = instrumentDisplayName(instrument)
+        val badgeW = (instLabel.length * 5.2f + 22f).coerceIn(88f, 165f)
+        val badgeX = PAGE_WIDTH - MARGIN_X - badgeW - 14f
+        val titleWidth = badgeX - textStartX - 8f
+        val cleanTitle = title.replace(Regex("\\s+"), " ").trim()
+        val titleSize = (titleWidth / titleUnits(cleanTitle).coerceAtLeast(1f)).coerceIn(12f, 19f)
         drawText(
             sb = content,
             x = textStartX,
@@ -80,15 +86,14 @@ object ScorePdfGenerator {
             sb = content,
             x = textStartX,
             y = headerBottomY + 27f,
-            size = 19f,
-            text = title,
+            size = titleSize,
+            text = fitTitle(cleanTitle, titleWidth / titleSize),
             font = Font.TIMES_BOLD,
             r = 0.118f,
             g = 0.114f,
             b = 0.102f, // #1E1D1A
         )
 
-        val instLabel = instrumentDisplayName(instrument)
         val keyLabel = formatKeyFrench(written.key)
         val pedalSuffix = if (instrument?.pedalHarp == true) {
             "   ·   Pédales : " + HarpPedals.initialDiagram(written.key).replace("♮", "")
@@ -109,8 +114,6 @@ object ScorePdfGenerator {
         )
 
         // Pastille d'instrument en haut à droite du cartouche
-        val badgeW = (instLabel.length * 5.2f + 22f).coerceIn(88f, 165f)
-        val badgeX = PAGE_WIDTH - MARGIN_X - badgeW - 14f
         val badgeY = headerBottomY + 26f
         drawRoundedRect(
             sb = content,
@@ -689,32 +692,55 @@ object ScorePdfGenerator {
         sb.appendLine("ET")
     }
 
-    private fun escapePdfText(s: String): String {
-        val ascii = s
-            .replace("\\", "\\\\")
-            .replace("(", "\\(")
-            .replace(")", "\\)")
-            .replace("é", "\\351")
-            .replace("è", "\\350")
-            .replace("ê", "\\352")
-            .replace("à", "\\340")
-            .replace("ù", "\\371")
-            .replace("î", "\\356")
-            .replace("ô", "\\364")
-            .replace("ç", "\\347")
-            .replace("â", "\\342")
-            .replace("û", "\\373")
-            .replace("ü", "\\374")
-            .replace("ë", "\\353")
-            .replace("ï", "\\357")
-            .replace("ö", "\\366")
-            .replace("É", "\\311")
-            .replace("’", "'")
-            .replace("♭", "b")
-            .replace("♯", "#")
-            .replace("—", "-")
-            .replace("·", "\\267")
-        return ascii
+    // Majorants de largeur en cadratins pour Times-Bold.
+    private fun titleUnits(title: String): Float = title.fold(0f) { width, c ->
+        width + when (c) {
+            ' ' -> 0.25f
+            in "il.,:;!'" -> 0.34f
+            in "mwMWŒœ" -> 1.05f
+            in 'a'..'z', in '0'..'9' -> 0.56f
+            in 'A'..'Z' -> 0.8f
+            else -> 1.05f
+        }
+    }
+
+    private fun fitTitle(title: String, units: Float): String {
+        if (titleUnits(title) <= units + 0.001f) return title
+        var available = units - 1.05f
+        return title.takeWhile { c ->
+            available -= titleUnits(c.toString())
+            available >= 0f
+        }.trimEnd() + "…"
+    }
+
+    private fun escapePdfText(s: String): String = buildString {
+        for (c in s) {
+            when (c) {
+                '\\', '(', ')' -> append('\\').append(c)
+                in ' '..'~' -> append(c)
+                '♭' -> append('b')
+                '♯' -> append('#')
+                else -> {
+                    // Les polices standard du PDF utilisent WinAnsi (Windows-1252).
+                    val code = when (c) {
+                        in '\u00a0'..'\u00ff' -> c.code
+                        'Œ' -> 140
+                        'œ' -> 156
+                        '…' -> 133
+                        '‘' -> 145
+                        '’' -> 146
+                        '“' -> 147
+                        '”' -> 148
+                        '–' -> 150
+                        '—' -> 151
+                        'Ÿ' -> 159
+                        '€' -> 128
+                        else -> 63
+                    }
+                    append('\\').append(code.toString(8).padStart(3, '0'))
+                }
+            }
+        }
     }
 
     private fun buildPdf(pages: List<String>): ByteArray {
