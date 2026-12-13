@@ -812,7 +812,7 @@ fun FredonneApp(
                         baseOctave = baseOctave,
                         octavesChoice = keyboardOctaves,
                         onChooseOctaves = { keyboardOctaves = it; prefs.keyboardOctaves = it },
-                        onShiftOctave = { delta -> baseOctave = (baseOctave + delta).coerceIn(1, 5) },
+                        onShiftOctave = { delta -> baseOctave = (baseOctave + delta).coerceIn(1, 6) },
                         onKeyPressed = { pitch ->
                             player.playSingleNote(
                                 midi = state.soundingPitchFor(pitch).midi,
@@ -2192,7 +2192,7 @@ private fun PianoKeyboard(
                 }
                 TextButton(
                     onClick = { onShiftOctave(+1) },
-                    enabled = baseOctave < 5,
+                    enabled = lastOctave < 6,
                     modifier = Modifier
                         .weight(1f)
                         .heightIn(min = 48.dp)
