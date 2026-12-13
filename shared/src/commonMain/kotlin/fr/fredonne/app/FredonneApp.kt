@@ -14,6 +14,9 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
@@ -238,11 +241,7 @@ fun FredonneApp(
     val libraryStoreHolder = rememberScoreFolderStore(SCORES_FOLDER)
     val trashStoreHolder = rememberScoreFolderStore(TRASH_FOLDER)
     val historyStoreHolder = rememberScoreFolderStore(HISTORY_FOLDER)
-    var onboarded by remember { mutableStateOf(initialOnboarded ?: prefs.onboarded) }
-    // Conservés à la rotation : la demande d'autorisation micro peut survivre à l'activité.
-    var finishOnboardingAfterMic by rememberSaveable { mutableStateOf(false) }
-    var pendingOnboardingInstrumentId by rememberSaveable { mutableStateOf<String?>(null) }
-    var pendingOnboardingSample by rememberSaveable { mutableStateOf(false) }
+    var onboarded by rememberSaveable { mutableStateOf(initialOnboarded ?: prefs.onboarded) }
     val sessionRepository = remember { SessionRepository(sessionStoreHolder) }
     val libraryRepository = remember {
         ScoreLibraryRepository(libraryStoreHolder, trashStoreHolder, ScoreHistory(historyStoreHolder))
@@ -292,23 +291,10 @@ fun FredonneApp(
     }
     OnAppBackground { persist() }
 
-    fun completeOnboarding(instrument: Instrument?, withSample: Boolean) {
-        prefs.preferredInstrumentId = instrument?.id
-        prefs.onboarded = true
-        currentScoreId = null
-        state = EditorState(
-            melody = if (withSample) EditorState.sampleMelody() else EditorState.defaultMelody(),
-            instrument = instrument,
-            cursorMeasure = if (withSample) 1 else 0,
-            cursorEventIndex = if (withSample) 3 else 0,
-        )
-        onboarded = true
-    }
-
     var showTunerDialog by rememberSaveable { mutableStateOf(false) }
     var showHumDialog by rememberSaveable { mutableStateOf(false) }
     // Outil micro demandé avant l'autorisation : ouvert si elle est accordée, message sinon.
-    var pendingMicTool by remember { mutableStateOf<String?>(null) }
+    var pendingMicTool by rememberSaveable { mutableStateOf<String?>(null) }
     var showMicDeniedDialog by rememberSaveable { mutableStateOf(false) }
     val micPermission = rememberMicPermissionState { granted ->
         val tool = pendingMicTool
@@ -322,26 +308,37 @@ fun FredonneApp(
                 showHumDialog = true
             }
         }
-        if (finishOnboardingAfterMic) {
-            finishOnboardingAfterMic = false
-            completeOnboarding(pendingOnboardingInstrumentId?.let(Instruments::byId), pendingOnboardingSample)
-        }
     }
 
+    var showKeyDialog by rememberSaveable { mutableStateOf(false) }
+    var showFormatsDialog by rememberSaveable { mutableStateOf(false) }
+    var formatsStartInImport by rememberSaveable { mutableStateOf(false) }
     if (!onboarded) {
-        OnboardingScreen(
-            initialInstrument = state.instrument,
-            micGranted = micPermission.granted,
-            onRequestMicAndFinish = { instrument, withSample ->
-                pendingOnboardingInstrumentId = instrument?.id
-                pendingOnboardingSample = withSample
-                finishOnboardingAfterMic = true
-                micPermission.request()
-            },
-            onFinish = { instrument, withSample ->
-                completeOnboarding(instrument, withSample)
-            },
-        )
+        OnboardingScreen { action ->
+            state = startEditorState(action, state.instrument)
+            currentScoreId = null
+            prefs.onboarded = true
+            onboarded = true
+            when (action) {
+                StartAction.HUM -> if (micPermission.granted) {
+                    showHumDialog = true
+                } else {
+                    pendingMicTool = MIC_TOOL_HUM
+                    micPermission.request()
+                }
+                StartAction.WRITE -> showKeyDialog = true
+                StartAction.IMPORT -> {
+                    formatsStartInImport = true
+                    showFormatsDialog = true
+                }
+                StartAction.LIBRARY -> {
+                    libraryEntries = libraryRepository.list()
+                    deletedEntries = libraryRepository.deleted()
+                    showLibraryScreen = true
+                }
+                StartAction.PLAY, StartAction.SAMPLE -> Unit
+            }
+        }
         return
     }
 
@@ -350,9 +347,7 @@ fun FredonneApp(
     var isPlaying by remember { mutableStateOf(false) }
     var playingPosition by remember { mutableStateOf<Pair<Int, Int>?>(null) }
 
-    var showKeyDialog by rememberSaveable { mutableStateOf(false) }
     var showInstrumentDialog by rememberSaveable { mutableStateOf(false) }
-    var showFormatsDialog by rememberSaveable { mutableStateOf(false) }
     var showRehearsalDialog by rememberSaveable { mutableStateOf(false) }
     var showLyricDialog by rememberSaveable { mutableStateOf(false) }
     var showAboutDialog by rememberSaveable { mutableStateOf(false) }
@@ -668,7 +663,10 @@ fun FredonneApp(
                         )
                     }
                     AssistChip(
-                        onClick = { showFormatsDialog = true },
+                        onClick = {
+                            formatsStartInImport = false
+                            showFormatsDialog = true
+                        },
                         label = { Text("Exporter · Importer") },
                     )
                     AssistChip(
@@ -899,6 +897,7 @@ fun FredonneApp(
             current = state.instrument,
             onSelect = { inst ->
                 state = state.setInstrument(inst)
+                if (persistenceEnabled) prefs.preferredInstrumentId = inst?.id
                 if (inst != null) {
                     baseOctave = when (inst.id) {
                         "bass_electric", "contrabass" -> 1
@@ -917,6 +916,7 @@ fun FredonneApp(
         FormatsDialog(
             state = state,
             exporter = exporter,
+            startInImport = formatsStartInImport,
             onUpdateState = {
                 openContent(it)
                 showFormatsDialog = false
@@ -2530,177 +2530,44 @@ private fun InstrumentDialog(
 }
 
 @Composable
-private fun OnboardingScreen(
-    initialInstrument: Instrument?,
-    micGranted: Boolean,
-    onRequestMicAndFinish: (Instrument?, withSample: Boolean) -> Unit,
-    onFinish: (Instrument?, withSample: Boolean) -> Unit,
-) {
+private fun OnboardingScreen(onStart: (StartAction) -> Unit) {
     val palette = LocalFredonnePalette.current
-    // Conservés à la rotation ; l'instrument est mémorisé par son identifiant (null = concert).
-    var step by rememberSaveable { mutableIntStateOf(0) }
-    var chosenInstrumentId by rememberSaveable { mutableStateOf(initialInstrument?.id) }
-    val chosenInstrument = chosenInstrumentId?.let(Instruments::byId)
-    var chosenWithSample by rememberSaveable { mutableStateOf(false) }
-    SystemBackHandler(enabled = step > 0) { step -= 1 }
-    val quickInstruments: List<Instrument?> = listOf(
-        null,
-        Instruments.FLUTE,
-        Instruments.CLARINET_BB,
-        Instruments.SAX_ALTO,
-        Instruments.TRUMPET_BB,
-        Instruments.HORN_F,
-        Instruments.VIOLIN,
-    )
-
     Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(
-                Brush.verticalGradient(
-                    colors = listOf(
-                        palette.sage.copy(alpha = 0.12f),
-                        palette.paper,
-                        palette.paperTint,
-                    ),
-                )
-            )
-            .padding(24.dp),
+        modifier = Modifier.fillMaxSize()
+            .background(Brush.verticalGradient(listOf(palette.sage.copy(alpha = 0.12f), palette.paper, palette.paperTint)))
+            .windowInsetsPadding(WindowInsets.safeDrawing)
+            .padding(horizontal = 24.dp),
         contentAlignment = Alignment.Center,
     ) {
-        Surface(
-            modifier = Modifier
-                .widthIn(max = 560.dp)
-                .fillMaxWidth(),
-            shape = RoundedCornerShape(18.dp),
-            color = palette.card,
-            shadowElevation = 3.dp,
-            border = BorderStroke(1.dp, palette.border),
+        Column(
+            modifier = Modifier.widthIn(max = 440.dp).fillMaxWidth()
+                .verticalScroll(rememberScrollState()).padding(vertical = 24.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            Column(
-                modifier = Modifier.padding(24.dp),
-                verticalArrangement = Arrangement.spacedBy(14.dp),
+            Text("Fredonne", style = MaterialTheme.typography.headlineLarge, color = palette.ink)
+            Text("Notez une mélodie, écoutez-la et transposez-la. Tout reste sur cet appareil.", color = palette.muted)
+            Button(
+                onClick = { onStart(StartAction.HUM) },
+                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
             ) {
-                Text(
-                    text = when (step) {
-                        0 -> "Bienvenue dans Fredonne"
-                        1 -> "Votre instrument de départ"
-                        else -> "Microphone (optionnel)"
-                    },
-                    fontSize = 22.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = palette.ink,
-                )
-                if (step == 0) {
-                    Text(
-                        text = "Un bloc-notes mélodique à une voix pour saisir vos idées au clavier virtuel, les écouter aussitôt et transposer sans effort.",
-                        fontSize = 15.sp,
-                        color = palette.muted,
-                        lineHeight = 22.sp,
-                    )
-                    Text(
-                        text = "100 % hors-ligne : aucune permission réseau, aucun compte, aucun traceur. Les règles de solfège vérifient mesures et tessiture sans jamais vous bloquer.",
-                        fontSize = 14.sp,
-                        color = palette.muted,
-                        lineHeight = 20.sp,
-                    )
-                    Spacer(Modifier.height(4.dp))
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.End,
-                    ) {
-                        androidx.compose.material3.Button(onClick = { step = 1 }) {
-                            Text("Continuer")
-                        }
-                    }
-                } else if (step == 1) {
-                    Text(
-                        text = "La portée affichera automatiquement l'écriture transposée pour cet instrument (modifiable à tout moment).",
-                        fontSize = 14.sp,
-                        color = palette.muted,
-                    )
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(210.dp)
-                            .verticalScroll(rememberScrollState()),
-                        verticalArrangement = Arrangement.spacedBy(6.dp),
-                    ) {
-                        quickInstruments.forEach { inst ->
-                            val selected = chosenInstrument?.id == inst?.id
-                            OutlinedButton(
-                                onClick = { chosenInstrumentId = inst?.id },
-                                modifier = Modifier.fillMaxWidth(),
-                                border = BorderStroke(1.dp, if (selected) palette.sage else palette.borderStrong),
-                            ) {
-                                Text(
-                                    text = inst?.let { instrumentLabel(it) } ?: "Concert (Ut, sons réels)",
-                                    color = if (selected) palette.sage else palette.ink,
-                                )
-                            }
-                        }
-                    }
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        OutlinedButton(
-                            onClick = {
-                                if (micGranted) onFinish(chosenInstrument, false)
-                                else {
-                                    chosenWithSample = false
-                                    step = 2
-                                }
-                            },
-                            modifier = Modifier.weight(1f),
-                        ) {
-                            Text("Portée vierge")
-                        }
-                        androidx.compose.material3.Button(
-                            onClick = {
-                                if (micGranted) onFinish(chosenInstrument, true)
-                                else {
-                                    chosenWithSample = true
-                                    step = 2
-                                }
-                            },
-                            modifier = Modifier.weight(1f),
-                        ) {
-                            Text("Avec exemple")
-                        }
-                    }
-                } else {
-                    Text(
-                        text = "Pour fredonner une mélodie directement sur la portée et afficher l'accordeur chromatique, Fredonne a besoin d'accéder au microphone.",
-                        fontSize = 15.sp,
-                        color = palette.muted,
-                        lineHeight = 22.sp,
-                    )
-                    Text(
-                        text = "Tout le traitement audio reste 100 % sur votre appareil : rien n'est enregistré ni envoyé. Si vous refusez, l'accordeur et la dictée vocale resteront masqués et vous pourrez les activer plus tard dans À propos / Réglages.",
-                        fontSize = 14.sp,
-                        color = palette.muted,
-                        lineHeight = 20.sp,
-                    )
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        OutlinedButton(
-                            onClick = { onFinish(chosenInstrument, chosenWithSample) },
-                            modifier = Modifier.weight(1f),
-                        ) {
-                            Text("Plus tard")
-                        }
-                        androidx.compose.material3.Button(
-                            onClick = { onRequestMicAndFinish(chosenInstrument, chosenWithSample) },
-                            modifier = Modifier.weight(1f),
-                        ) {
-                            Text("Autoriser le micro")
-                        }
-                    }
-                }
+                Text("Fredonner une idée")
             }
+            OutlinedButton(
+                onClick = { onStart(StartAction.PLAY) },
+                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+            ) {
+                Text("Jouer une mélodie")
+            }
+            OutlinedButton(
+                onClick = { onStart(StartAction.WRITE) },
+                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+            ) {
+                Text("Écrire une partition")
+            }
+            HorizontalDivider(color = palette.divider)
+            TextButton(onClick = { onStart(StartAction.SAMPLE) }) { Text("Ouvrir un exemple") }
+            TextButton(onClick = { onStart(StartAction.IMPORT) }) { Text("Importer une partition") }
+            TextButton(onClick = { onStart(StartAction.LIBRARY) }) { Text("Mes partitions") }
         }
     }
 }
@@ -2711,11 +2578,13 @@ private enum class FormatsTab { EXPORT, IMPORT }
 private fun FormatsDialog(
     state: EditorState,
     exporter: ScoreExporter,
+    startInImport: Boolean,
     onUpdateState: (EditorState) -> Unit,
     onDismiss: () -> Unit,
 ) {
     val palette = LocalFredonnePalette.current
-    var activeTab by remember { mutableStateOf(FormatsTab.EXPORT) }
+    var importTab by rememberSaveable(startInImport) { mutableStateOf(startInImport) }
+    val activeTab = if (importTab) FormatsTab.IMPORT else FormatsTab.EXPORT
     var statusMessage by remember { mutableStateOf<String?>(null) }
     var showQrScanner by remember { mutableStateOf(false) }
     val importer = rememberScoreImporter(
@@ -2779,13 +2648,13 @@ private fun FormatsDialog(
                 ) {
                     FilterChip(
                         selected = activeTab == FormatsTab.EXPORT,
-                        onClick = { activeTab = FormatsTab.EXPORT },
+                        onClick = { importTab = false },
                         label = { Text("Exporter") },
                         modifier = Modifier.weight(1f),
                     )
                     FilterChip(
                         selected = activeTab == FormatsTab.IMPORT,
-                        onClick = { activeTab = FormatsTab.IMPORT },
+                        onClick = { importTab = true },
                         label = { Text("Importer") },
                         modifier = Modifier.weight(1f),
                     )
