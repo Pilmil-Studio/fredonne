@@ -100,7 +100,7 @@ data class EditorState(
         get() = if (concertPitchView || !isTransposingInstrument) {
             melody.respellPractical()
         } else {
-            melody.transposed(-instrument.transposition).respellPractical()
+            melody.transposed(-instrument!!.transposition).respellPractical()
         }
 
     /** Tonalité détectée automatiquement par le modèle cognitif de Krumhansl-Schmuckler (1990). */
