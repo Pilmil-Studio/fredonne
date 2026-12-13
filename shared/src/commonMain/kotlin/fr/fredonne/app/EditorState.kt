@@ -47,6 +47,8 @@ data class EditorState(
     val loopEndMeasure: Int = 0,
     val playbackSpeed: Double = 1.0,
     val tunerReferenceA4Hz: Double = 440.0,
+    /** Réglage d'affichage : false = notes écrites pour l'instrument, true = sons réels. */
+    val concertPitchView: Boolean = false,
     val undoStack: List<EditorSnapshot> = emptyList(),
     val redoStack: List<EditorSnapshot> = emptyList(),
 ) {
@@ -79,9 +81,20 @@ data class EditorState(
     val issues: List<Issue>
         get() = Verifier.check(melody, instrument = instrument)
 
-    /** Mélodie écrite pour l'instrument sélectionné (transposée et ré-orthographiée si l'armure dépasse 6 altérations). */
+    /** Vrai si l'instrument choisi lit une partie transposée. */
+    val isTransposingInstrument: Boolean
+        get() = instrument != null && instrument.transposition != Interval.UNISON
+
+    /** Tonalité écrite pour l'instrument, indépendamment de la vue choisie. */
+    val writtenKey: Key
+        get() = (if (isTransposingInstrument) melody.transposed(-instrument!!.transposition) else melody).respellPractical().key
+
+    val soundingKey: Key
+        get() = melody.respellPractical().key
+
+    /** Mélodie affichée : écrite pour l'instrument (transposée, ré-orthographiée si l'armure dépasse 6 altérations), ou en sons réels. */
     val displayedMelody: Melody
-        get() = if (instrument == null || instrument.transposition == Interval.UNISON) {
+        get() = if (concertPitchView || !isTransposingInstrument) {
             melody.respellPractical()
         } else {
             melody.transposed(-instrument.transposition).respellPractical()
@@ -118,6 +131,29 @@ data class EditorState(
         }
         return null
     }
+
+    /** Son réel d'une touche lue dans la vue courante (identité en sons réels ou sans transpositeur). */
+    fun soundingPitchFor(displayedPitch: Pitch): Pitch {
+        val inst = instrument
+        if (concertPitchView || inst == null || inst.transposition == Interval.UNISON) return displayedPitch
+        val sounding = inst.toSounding(displayedPitch)
+        // Garde l'orthographe issue de l'intervalle (do écrit -> si♭ réel) sauf enharmonie peu lisible.
+        val readable = when (sounding.alter) {
+            0 -> true
+            1 -> sounding.step != Step.E && sounding.step != Step.B
+            -1 -> sounding.step != Step.C && sounding.step != Step.F
+            else -> false
+        }
+        return if (readable) sounding else MusicTheory.spellPitch(sounding.midi, melody.key, prevMidi = previousNoteMidi())
+    }
+
+    /** Insère une touche lue dans la vue courante ; le son réel est stocké. */
+    fun insertDisplayedNote(displayedPitch: Pitch): EditorState {
+        if (concertPitchView || !isTransposingInstrument) return insertNote(displayedPitch)
+        return insertEvent(Note(soundingPitchFor(displayedPitch), effectiveDuration))
+    }
+
+    fun toggleConcertPitchView(): EditorState = copy(concertPitchView = !concertPitchView)
 
     fun insertNote(soundingPitch: Pitch): EditorState {
         val spelled = if (soundingPitch.alter != 0) {
