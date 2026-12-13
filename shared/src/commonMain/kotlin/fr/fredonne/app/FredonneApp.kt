@@ -2417,16 +2417,24 @@ private fun ExportTabContent(
     ) {
         Button(
             onClick = {
-                val pdf = state.exportPdf()
-                exporter.saveBytes(
-                    fileName = pdfFileName,
-                    mimeType = "application/pdf",
-                    bytes = pdf,
-                ) { savedPath ->
-                    onStatus(
-                        if (savedPath != null) "PDF enregistré ($savedPath)"
-                        else "Enregistrement du PDF annulé",
-                    )
+                val pdf = runCatching { state.exportPdf() }.getOrNull()
+                if (pdf == null) {
+                    onStatus("Impossible de créer le PDF")
+                } else {
+                    exporter.saveBytes(
+                        fileName = pdfFileName,
+                        mimeType = "application/pdf",
+                        bytes = pdf,
+                    ) { result ->
+                        onStatus(
+                            when (result) {
+                                is ExportResult.Done ->
+                                    "PDF enregistré" + result.location?.let { " ($it)" }.orEmpty()
+                                ExportResult.Cancelled -> "Enregistrement du PDF annulé"
+                                ExportResult.Opened, ExportResult.Failed -> "Impossible d'enregistrer le PDF"
+                            },
+                        )
+                    }
                 }
             },
             modifier = Modifier.weight(1f),
@@ -2439,13 +2447,25 @@ private fun ExportTabContent(
         }
         OutlinedButton(
             onClick = {
-                val pdf = state.exportPdf()
-                val path = exporter.exportBytes(
-                    fileName = pdfFileName,
-                    mimeType = "application/pdf",
-                    bytes = pdf,
-                )
-                onStatus("PDF A4 partagé ($path)")
+                val pdf = runCatching { state.exportPdf() }.getOrNull()
+                if (pdf == null) {
+                    onStatus("Impossible de créer le PDF")
+                } else {
+                    exporter.shareBytes(
+                        fileName = pdfFileName,
+                        mimeType = "application/pdf",
+                        bytes = pdf,
+                    ) { result ->
+                        onStatus(
+                            when (result) {
+                                is ExportResult.Done -> "PDF A4 partagé"
+                                ExportResult.Opened -> "Partage du PDF ouvert"
+                                ExportResult.Cancelled -> "Partage du PDF annulé"
+                                ExportResult.Failed -> "Impossible de partager le PDF"
+                            },
+                        )
+                    }
+                }
             },
             modifier = Modifier.weight(1f),
             contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp),

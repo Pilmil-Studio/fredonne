@@ -21,41 +21,51 @@ import java.io.File
 
 class AndroidScoreExporter(
     private val context: Context,
-    private val onLaunchCreateDocument: (fileName: String, bytes: ByteArray, onResult: (String?) -> Unit) -> Unit,
+    private val onLaunchCreateDocument: (fileName: String, bytes: ByteArray, onResult: (ExportResult) -> Unit) -> Unit,
 ) : ScoreExporter {
 
     override fun exportBytes(fileName: String, mimeType: String, bytes: ByteArray): String {
-        val dir = File(context.cacheDir, "exports").apply { mkdirs() }
-        val file = File(dir, fileName)
-        file.writeBytes(bytes)
-
-        runCatching {
-            val uri = FileProvider.getUriForFile(
-                context,
-                "${context.packageName}.fileprovider",
-                file,
-            )
-            val sendIntent = Intent(Intent.ACTION_SEND).apply {
-                type = mimeType
-                putExtra(Intent.EXTRA_TITLE, fileName)
-                putExtra(Intent.EXTRA_STREAM, uri)
-                if (mimeType.contains("xml") || mimeType.startsWith("text/")) {
-                    putExtra(Intent.EXTRA_TEXT, bytes.decodeToString())
-                }
-                clipData = ClipData.newRawUri(fileName, uri)
-                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            }
-            val chooser = Intent.createChooser(sendIntent, fileName).apply {
-                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            }
-            context.startActivity(chooser)
-        }
+        val file = writeExportFile(fileName, bytes)
+        runCatching { openChooser(file, mimeType, bytes) }
         return file.absolutePath
     }
 
-    override fun saveBytes(fileName: String, mimeType: String, bytes: ByteArray, onResult: (String?) -> Unit) {
+    override fun shareBytes(fileName: String, mimeType: String, bytes: ByteArray, onResult: (ExportResult) -> Unit) {
+        val opened = runCatching { openChooser(writeExportFile(fileName, bytes), mimeType, bytes) }.isSuccess
+        onResult(if (opened) ExportResult.Opened else ExportResult.Failed)
+    }
+
+    private fun writeExportFile(fileName: String, bytes: ByteArray): File {
+        val dir = File(context.cacheDir, "exports").apply { mkdirs() }
+        return File(dir, fileName).apply { writeBytes(bytes) }
+    }
+
+    private fun openChooser(file: File, mimeType: String, bytes: ByteArray) {
+        val fileName = file.name
+        val uri = FileProvider.getUriForFile(
+            context,
+            "${context.packageName}.fileprovider",
+            file,
+        )
+        val sendIntent = Intent(Intent.ACTION_SEND).apply {
+            type = mimeType
+            putExtra(Intent.EXTRA_TITLE, fileName)
+            putExtra(Intent.EXTRA_STREAM, uri)
+            if (mimeType.contains("xml") || mimeType.startsWith("text/")) {
+                putExtra(Intent.EXTRA_TEXT, bytes.decodeToString())
+            }
+            clipData = ClipData.newRawUri(fileName, uri)
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        val chooser = Intent.createChooser(sendIntent, fileName).apply {
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        context.startActivity(chooser)
+    }
+
+    override fun saveBytes(fileName: String, mimeType: String, bytes: ByteArray, onResult: (ExportResult) -> Unit) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             val saved = runCatching {
                 val values = ContentValues().apply {
@@ -80,7 +90,7 @@ class AndroidScoreExporter(
                 }
             }.getOrNull()
             if (saved != null) {
-                onResult(saved)
+                onResult(ExportResult.Done(saved))
                 return
             }
         }
@@ -94,23 +104,23 @@ actual fun rememberScoreExporter(): ScoreExporter {
     val registryOwner = LocalActivityResultRegistryOwner.current
     if (registryOwner == null) {
         return remember(context) {
-            AndroidScoreExporter(context) { _, _, onResult -> onResult(null) }
+            AndroidScoreExporter(context) { _, _, onResult -> onResult(ExportResult.Failed) }
         }
     }
-    var pendingSave by remember { mutableStateOf<Triple<String, ByteArray, (String?) -> Unit>?>(null) }
+    var pendingSave by remember { mutableStateOf<Triple<String, ByteArray, (ExportResult) -> Unit>?>(null) }
     val createDocLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.CreateDocument("application/pdf"),
     ) { uri ->
         val task = pendingSave
         pendingSave = null
         if (uri == null || task == null) {
-            task?.third?.invoke(null)
+            task?.third?.invoke(ExportResult.Cancelled)
             return@rememberLauncherForActivityResult
         }
         val ok = runCatching {
             context.contentResolver.openOutputStream(uri)?.use { it.write(task.second) } != null
         }.getOrDefault(false)
-        task.third(if (ok) task.first else null)
+        task.third(if (ok) ExportResult.Done(task.first) else ExportResult.Failed)
     }
     return remember(context, createDocLauncher) {
         AndroidScoreExporter(context) { fileName, bytes, onResult ->

@@ -9,71 +9,125 @@ import kotlinx.cinterop.useContents
 import kotlinx.cinterop.usePinned
 import platform.CoreGraphics.CGRectMake
 import platform.Foundation.NSData
-import platform.Foundation.NSDocumentDirectory
-import platform.Foundation.NSSearchPathForDirectoriesInDomains
+import platform.Foundation.NSFileManager
 import platform.Foundation.NSTemporaryDirectory
 import platform.Foundation.NSURL
-import platform.Foundation.NSUserDomainMask
 import platform.Foundation.create
 import platform.Foundation.writeToFile
 import platform.UIKit.UIActivityViewController
 import platform.UIKit.UIApplication
+import platform.UIKit.UIDocumentPickerDelegateProtocol
+import platform.UIKit.UIDocumentPickerViewController
 import platform.UIKit.UISceneActivationStateForegroundActive
 import platform.UIKit.UIViewController
 import platform.UIKit.UIWindow
 import platform.UIKit.UIWindowScene
 import platform.UIKit.popoverPresentationController
+import platform.darwin.NSObject
+
+private val exportDirectory: String get() = NSTemporaryDirectory() + "fredonne-export"
 
 class IosScoreExporter : ScoreExporter {
 
+    // UIKit ne retient pas le délégué du sélecteur.
+    private var activeDelegate: NSObject? = null
+
     override fun exportBytes(fileName: String, mimeType: String, bytes: ByteArray): String {
-        val path = NSTemporaryDirectory() + fileName
-        if (bytes.isNotEmpty()) {
-            val data = bytes.usePinned { pinned ->
-                NSData.create(bytes = pinned.addressOf(0), length = bytes.size.toULong())
-            }
-            data?.writeToFile(path, atomically = true)
-        }
-        val url = NSURL.fileURLWithPath(path)
-        val rootVc = findRootViewController()
-        if (rootVc != null) {
-            val activityVc = UIActivityViewController(
-                activityItems = listOf(url),
-                applicationActivities = null,
-            )
-            activityVc.popoverPresentationController?.let { popover ->
-                popover.sourceView = rootVc.view
-                rootVc.view.bounds.useContents {
-                    popover.sourceRect = CGRectMake(
-                        size.width / 2.0,
-                        size.height / 2.0,
-                        0.0,
-                        0.0,
-                    )
-                }
-                popover.permittedArrowDirections = 0uL
-            }
-            rootVc.presentViewController(activityVc, animated = true, completion = null)
-        }
-        return path
+        shareBytes(fileName, mimeType, bytes) {}
+        return fileName
     }
 
-    override fun saveBytes(fileName: String, mimeType: String, bytes: ByteArray, onResult: (String?) -> Unit) {
-        val docsDir = NSSearchPathForDirectoriesInDomains(NSDocumentDirectory, NSUserDomainMask, true).firstOrNull() as? String
-        if (docsDir == null) {
-            onResult(null)
+    override fun shareBytes(fileName: String, mimeType: String, bytes: ByteArray, onResult: (ExportResult) -> Unit) {
+        val url = writeTemporaryFile(fileName, bytes)
+        val rootVc = findRootViewController()
+        if (url == null || rootVc == null) {
+            removeTemporaryFiles()
+            onResult(ExportResult.Failed)
             return
         }
-        val path = "$docsDir/$fileName"
-        val ok = if (bytes.isNotEmpty()) {
-            val data = bytes.usePinned { pinned ->
-                NSData.create(bytes = pinned.addressOf(0), length = bytes.size.toULong())
-            }
-            data?.writeToFile(path, atomically = true) == true
-        } else {
-            false
+        val activityVc = UIActivityViewController(
+            activityItems = listOf(url),
+            applicationActivities = null,
+        )
+        activityVc.completionWithItemsHandler = { activityType, completed, _, error ->
+            // Une activité abandonnée peut laisser la feuille ouverte : le fichier doit rester disponible.
+            if (completed || activityType == null || error != null) removeTemporaryFiles()
+            onResult(
+                when {
+                    error != null -> ExportResult.Failed
+                    completed -> ExportResult.Done()
+                    else -> ExportResult.Cancelled
+                },
+            )
         }
-        onResult(if (ok) "Fichiers/$fileName" else null)
+        activityVc.popoverPresentationController?.let { popover ->
+            popover.sourceView = rootVc.view
+            rootVc.view.bounds.useContents {
+                popover.sourceRect = CGRectMake(
+                    size.width / 2.0,
+                    size.height / 2.0,
+                    0.0,
+                    0.0,
+                )
+            }
+            popover.permittedArrowDirections = 0uL
+        }
+        rootVc.presentViewController(activityVc, animated = true, completion = null)
+    }
+
+    override fun saveBytes(fileName: String, mimeType: String, bytes: ByteArray, onResult: (ExportResult) -> Unit) {
+        val url = writeTemporaryFile(fileName, bytes)
+        val rootVc = findRootViewController()
+        if (url == null || rootVc == null) {
+            removeTemporaryFiles()
+            onResult(ExportResult.Failed)
+            return
+        }
+        val picker = UIDocumentPickerViewController(forExportingURLs = listOf(url), asCopy = true)
+        val delegate = object : NSObject(), UIDocumentPickerDelegateProtocol {
+            override fun documentPicker(
+                controller: UIDocumentPickerViewController,
+                didPickDocumentsAtURLs: List<*>,
+            ) {
+                val saved = didPickDocumentsAtURLs.firstOrNull() as? NSURL
+                finish(if (saved != null) ExportResult.Done(saved.lastPathComponent) else ExportResult.Failed)
+            }
+
+            override fun documentPickerWasCancelled(controller: UIDocumentPickerViewController) {
+                finish(ExportResult.Cancelled)
+            }
+
+            private fun finish(result: ExportResult) {
+                activeDelegate = null
+                removeTemporaryFiles()
+                onResult(result)
+            }
+        }
+        activeDelegate = delegate
+        picker.delegate = delegate
+        rootVc.presentViewController(picker, animated = true, completion = null)
+    }
+
+    /** Vide les restes d'un export précédent puis écrit le fichier ; null en cas d'échec. */
+    private fun writeTemporaryFile(fileName: String, bytes: ByteArray): NSURL? {
+        removeTemporaryFiles()
+        if (bytes.isEmpty()) return null
+        val created = NSFileManager.defaultManager.createDirectoryAtPath(
+            exportDirectory,
+            withIntermediateDirectories = true,
+            attributes = null,
+            error = null,
+        )
+        if (!created) return null
+        val path = "$exportDirectory/$fileName"
+        val data = bytes.usePinned { pinned ->
+            NSData.create(bytes = pinned.addressOf(0), length = bytes.size.toULong())
+        }
+        return if (data?.writeToFile(path, atomically = true) == true) NSURL.fileURLWithPath(path) else null
+    }
+
+    private fun removeTemporaryFiles() {
+        NSFileManager.defaultManager.removeItemAtPath(exportDirectory, error = null)
     }
 
     @Suppress("DEPRECATION")
