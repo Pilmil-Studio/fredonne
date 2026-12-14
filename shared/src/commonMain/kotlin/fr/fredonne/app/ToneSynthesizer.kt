@@ -399,6 +399,32 @@ object ToneSynthesizer {
         return mixClicks(total, timings, melody, bpm, click, (elapsedSamples * 1000L) / SAMPLE_RATE)
     }
 
+    /**
+     * Mélange deux voix : la voix 2 est rendue seule puis ajoutée à la voix 1 (moyenne des échantillons, donc
+     * sans écrêtage). Les timings sont ceux de la voix 1 ; le décompte éventuel décale la voix 2 d'autant.
+     */
+    fun synthesizeTwoVoices(
+        upper: Melody,
+        lower: Melody,
+        bpm: Int,
+        timbre: InstrumentTimbre = InstrumentTimbre.WARM_KEYS,
+        referenceA4Hz: Double = 440.0,
+        click: ClickOptions = ClickOptions(),
+    ): Pair<ShortArray, List<MelodyEventTiming>> {
+        val (upperPcm, timings) = synthesizeMelody(upper, bpm, timbre, referenceA4Hz, click)
+        val (lowerPcm, _) = synthesizeMelody(lower, bpm, timbre, referenceA4Hz)
+        val countInMs = (click.countInBars.coerceAtLeast(0) * measureDurationMs(upper.time, bpm)).roundToLong()
+        val lowerOffset = ((countInMs * SAMPLE_RATE) / 1000L).toInt()
+        val mixed = ShortArray(maxOf(upperPcm.size, lowerPcm.size + lowerOffset))
+        for (i in mixed.indices) {
+            val a = if (i < upperPcm.size) upperPcm[i].toInt() else 0
+            val j = i - lowerOffset
+            val b = if (j >= 0 && j < lowerPcm.size) lowerPcm[j].toInt() else 0
+            mixed[i] = ((a + b) / 2).toShort()
+        }
+        return mixed to timings
+    }
+
     /** Insère le décompte, décale les timings d'autant et superpose les clics sans réverbération. */
     private fun mixClicks(
         total: FloatArray,

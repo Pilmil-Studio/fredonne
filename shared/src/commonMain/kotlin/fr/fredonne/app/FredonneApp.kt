@@ -422,6 +422,7 @@ fun FredonneApp(
                 countInBars = if (firstPass && current.countInBeforePlayback) 1 else 0,
                 metronome = current.metronomeDuringPlayback,
             ),
+            lowerVoice = current.playbackLowerVoice,
         )
     }
 
@@ -637,6 +638,13 @@ fun FredonneApp(
                             },
                         )
                         androidx.compose.material3.DropdownMenuItem(
+                            text = { Text(if (state.lowerVoice == null) tr("Ajouter une voix 2", "Add voice 2") else tr("Retirer la voix 2", "Remove voice 2")) },
+                            onClick = {
+                                showOverflowMenu = false
+                                state = if (state.lowerVoice == null) state.enableLowerVoice() else state.disableLowerVoice()
+                            },
+                        )
+                        androidx.compose.material3.DropdownMenuItem(
                             text = { Text(tr("Réglages & Micro", "Settings & Microphone")) },
                             onClick = {
                                 showOverflowMenu = false
@@ -779,6 +787,38 @@ fun FredonneApp(
                             Text(tr("Paroles$detail", "Lyrics$detail"))
                         },
                     )
+                    FilterChip(
+                        selected = state.lowerVoice != null,
+                        onClick = {
+                            state = if (state.lowerVoice == null) state.enableLowerVoice() else state.disableLowerVoice()
+                        },
+                        label = { Text(tr("Voix 2", "Voice 2")) },
+                        modifier = Modifier.heightIn(min = 48.dp).semantics {
+                            contentDescription = if (state.lowerVoice == null) {
+                                tr("Ajouter une deuxième voix", "Add a second voice")
+                            } else {
+                                tr("Deuxième voix activée. La retirer", "Second voice on. Remove it")
+                            }
+                        },
+                    )
+                    if (state.lowerVoice != null) {
+                        FilterChip(
+                            selected = state.activeVoice == 0,
+                            onClick = { state = state.selectVoice(0) },
+                            label = { Text(tr("Voix 1", "Voice 1")) },
+                            modifier = Modifier.heightIn(min = 48.dp).semantics {
+                                contentDescription = tr("Écrire sur la voix 1", "Edit voice 1")
+                            },
+                        )
+                        FilterChip(
+                            selected = state.activeVoice == 1,
+                            onClick = { state = state.selectVoice(1) },
+                            label = { Text(tr("Voix 2", "Voice 2")) },
+                            modifier = Modifier.heightIn(min = 48.dp).semantics {
+                                contentDescription = tr("Écrire sur la voix 2", "Edit voice 2")
+                            },
+                        )
+                    }
                 }
             }
 
@@ -807,6 +847,21 @@ fun FredonneApp(
                                 )
                             },
                         )
+                        if (!compactLyrics && state.lowerVoice != null) {
+                            val lowerIssues = state.lowerVoiceIssues
+                            Text(
+                                text = tr(
+                                    "Voix 2 active${if (state.activeVoice == 1) " (édition)" else ""} : en phase 1, elle se lit et se vérifie mais ne s’affiche pas encore sur sa portée.",
+                                    "Voice 2 on${if (state.activeVoice == 1) " (editing)" else ""}: in phase 1 it plays and is checked but is not yet shown on its own staff.",
+                                ) + if (lowerIssues.isEmpty()) "" else tr(
+                                    " Voix 2 : ${lowerIssues.size} point(s) à revoir, dès la mesure ${lowerIssues.minOf { it.measure } + 1}.",
+                                    " Voice 2: ${lowerIssues.size} issue(s) to review, from measure ${lowerIssues.minOf { it.measure } + 1}.",
+                                ),
+                                color = palette.muted,
+                                fontSize = 11.sp,
+                                modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp),
+                            )
+                        }
                         if (!compactLyrics) {
                             HorizontalDivider(color = palette.divider)
                             VerifierBar(
@@ -1840,6 +1895,8 @@ private fun StaffCanvas(
         val currentOnMoveNote by rememberUpdatedState(onMoveNote)
         val currentOnPreviewPitch by rememberUpdatedState(onPreviewPitch)
         fun selectedNoteIndex(s: EditorState): Int? {
+            // La portée montre la voix 1 : sa note ne se déplace pas pendant l'édition de la voix 2.
+            if (s.activeVoice == 1) return null
             val idx = s.cursorEventIndex - 1
             val note = s.displayedMelody.measures.getOrNull(s.cursorMeasure)?.events?.getOrNull(idx)
             return if (note is Note) idx else null

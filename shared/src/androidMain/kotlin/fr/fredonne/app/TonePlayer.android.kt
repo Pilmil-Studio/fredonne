@@ -70,6 +70,7 @@ actual class TonePlayer {
         timbre: InstrumentTimbre,
         referenceA4Hz: Double,
         click: ClickOptions,
+        lowerVoice: Melody?,
     ) {
         stop()
         val myGen = melodyGeneration.incrementAndGet()
@@ -81,13 +82,24 @@ actual class TonePlayer {
 
             var track: AudioTrack? = null
             try {
-                val (pcm, timings) = ToneSynthesizer.synthesizeMelody(
-                    melody = melody,
-                    bpm = bpm,
-                    timbre = timbre,
-                    referenceA4Hz = referenceA4Hz,
-                    click = click,
-                )
+                val (pcm, timings) = if (lowerVoice == null) {
+                    ToneSynthesizer.synthesizeMelody(
+                        melody = melody,
+                        bpm = bpm,
+                        timbre = timbre,
+                        referenceA4Hz = referenceA4Hz,
+                        click = click,
+                    )
+                } else {
+                    ToneSynthesizer.synthesizeTwoVoices(
+                        upper = melody,
+                        lower = lowerVoice,
+                        bpm = bpm,
+                        timbre = timbre,
+                        referenceA4Hz = referenceA4Hz,
+                        click = click,
+                    )
+                }
                 if (melodyGeneration.get() != myGen || !playing.get()) {
                     return@execute
                 }

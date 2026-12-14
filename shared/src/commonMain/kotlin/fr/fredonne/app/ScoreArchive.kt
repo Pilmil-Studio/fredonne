@@ -7,7 +7,7 @@ expect fun epochMillis(): Long
 
 /** Même contenu musical : le curseur, la boucle et les réglages de saisie ou d'écoute ne comptent pas. */
 internal fun EditorState.hasSameContentAs(other: EditorState): Boolean = title == other.title &&
-    melody == other.melody && instrument == other.instrument && tempoBpm == other.tempoBpm
+    melody == other.melody && lowerVoice == other.lowerVoice && instrument == other.instrument && tempoBpm == other.tempoBpm
 
 internal val EditorState.noteCount: Int
     get() = melody.measures.sumOf { measure -> measure.events.count { it is Note } }

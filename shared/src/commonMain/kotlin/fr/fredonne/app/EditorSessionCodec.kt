@@ -33,9 +33,12 @@ import fr.fredonne.core.music.Tuplet
  * view<TAB>1                    (vue en sons réels ; absente = notes écrites)
  * countin<TAB>1                  (décompte avant la lecture ; absente = non)
  * metro<TAB>1                    (métronome pendant la lecture ; absente = non)
+ * voice<TAB>1                    (voix active : 1 = voix 2 ; absente = voix 1)
  * measure
  * N<TAB>pas<TAB>octave<TAB>altération<TAB>num<TAB>den<TAB>tupletA<TAB>tupletN<TAB>souffle<TAB>paroles
  * R<TAB>num<TAB>den<TAB>tupletA<TAB>tupletN
+ * measure2                       (voix 2 facultative, même clé et chiffrage ; absente = une seule voix)
+ * N2<TAB>…  /  R2<TAB>…          (mêmes champs que N et R)
  * ```
  * Les lignes inconnues sont ignorées : un champ ajouté plus tard ne casse pas la lecture d'une
  * version 1. Toute autre anomalie lève une exception, que [SessionRepository] transforme en mise
@@ -72,22 +75,28 @@ object EditorSessionCodec {
         if (state.concertPitchView) line("view", 1)
         if (state.countInBeforePlayback) line("countin", 1)
         if (state.metronomeDuringPlayback) line("metro", 1)
-        for (measure in melody.measures) {
-            sb.append("measure\n")
-            for (event in measure.events) {
-                val tuplet = event.tuplet
-                val tupA = tuplet?.actual ?: 0
-                val tupN = tuplet?.normal ?: 0
-                when (event) {
-                    is Note -> line(
-                        "N", event.pitch.step.name, event.pitch.octave, event.pitch.alter,
-                        event.written.numerator, event.written.denominator, tupA, tupN,
-                        if (event.breathMark) 1 else 0, escape(event.lyric.orEmpty()),
-                    )
-                    is Rest -> line("R", event.written.numerator, event.written.denominator, tupA, tupN)
+        val lower = state.lowerVoice
+        if (lower != null && state.activeVoice == 1) line("voice", 1)
+        fun measures(voice: Melody, measureTag: String, noteTag: String, restTag: String) {
+            for (measure in voice.measures) {
+                sb.append(measureTag).append('\n')
+                for (event in measure.events) {
+                    val tuplet = event.tuplet
+                    val tupA = tuplet?.actual ?: 0
+                    val tupN = tuplet?.normal ?: 0
+                    when (event) {
+                        is Note -> line(
+                            noteTag, event.pitch.step.name, event.pitch.octave, event.pitch.alter,
+                            event.written.numerator, event.written.denominator, tupA, tupN,
+                            if (event.breathMark) 1 else 0, escape(event.lyric.orEmpty()),
+                        )
+                        is Rest -> line(restTag, event.written.numerator, event.written.denominator, tupA, tupN)
+                    }
                 }
             }
         }
+        measures(melody, "measure", "N", "R")
+        if (lower != null) measures(lower, "measure2", "N2", "R2")
         return sb.toString()
     }
 
@@ -110,6 +119,16 @@ object EditorSessionCodec {
         var time: TimeSignature? = null
         var state = EditorState()
         val measures = mutableListOf<MutableList<Event>>()
+        val lowerMeasures = mutableListOf<MutableList<Event>>()
+        var lowerActive = false
+
+        fun note(f: List<String>) = Note(
+            pitch = Pitch(Step.valueOf(f[1]), f[2].toInt(), f[3].toInt()),
+            written = fraction(f[4], f[5]),
+            tuplet = tuplet(f[6], f[7]),
+            lyric = unescape(f.getOrElse(9) { "" }).ifEmpty { null },
+            breathMark = f[8] == "1",
+        )
 
         for (raw in lines.drop(1)) {
             val f = raw.split('\t')
@@ -142,19 +161,23 @@ object EditorSessionCodec {
                 "view" -> state = state.copy(concertPitchView = f.getOrNull(1) == "1")
                 "countin" -> state = state.copy(countInBeforePlayback = f.getOrNull(1) == "1")
                 "metro" -> state = state.copy(metronomeDuringPlayback = f.getOrNull(1) == "1")
+                "voice" -> lowerActive = f.getOrNull(1) == "1"
                 "measure" -> measures.add(mutableListOf())
                 "N" -> {
                     val target = requireNotNull(measures.lastOrNull()) { "Note hors mesure" }
-                    target += Note(
-                        pitch = Pitch(Step.valueOf(f[1]), f[2].toInt(), f[3].toInt()),
-                        written = fraction(f[4], f[5]),
-                        tuplet = tuplet(f[6], f[7]),
-                        lyric = unescape(f.getOrElse(9) { "" }).ifEmpty { null },
-                        breathMark = f[8] == "1",
-                    )
+                    target += note(f)
                 }
                 "R" -> {
                     val target = requireNotNull(measures.lastOrNull()) { "Silence hors mesure" }
+                    target += Rest(fraction(f[1], f[2]), tuplet(f[3], f[4]))
+                }
+                "measure2" -> lowerMeasures.add(mutableListOf())
+                "N2" -> {
+                    val target = requireNotNull(lowerMeasures.lastOrNull()) { "Note de la voix 2 hors mesure" }
+                    target += note(f)
+                }
+                "R2" -> {
+                    val target = requireNotNull(lowerMeasures.lastOrNull()) { "Silence de la voix 2 hors mesure" }
                     target += Rest(fraction(f[1], f[2]), tuplet(f[3], f[4]))
                 }
             }
@@ -164,11 +187,27 @@ object EditorSessionCodec {
         val finalTime = requireNotNull(time) { "Chiffrage absent" }
         val finalMeasures = measures.map { Measure(it.toList()) }.ifEmpty { listOf(Measure(emptyList())) }
         val lastMeasure = finalMeasures.lastIndex
+        // La voix 2 est ramenée au nombre de mesures de la voix 1 (silences en complément, excédent écarté).
+        val finalLower = if (lowerMeasures.isEmpty()) {
+            null
+        } else {
+            Melody(
+                finalKey,
+                finalTime,
+                List(finalMeasures.size) { i ->
+                    lowerMeasures.getOrNull(i)?.let { Measure(it.toList()) } ?: silentMeasure(finalTime)
+                },
+            )
+        }
+        val activeVoice = if (finalLower != null && lowerActive) 1 else 0
         val cursorMeasure = state.cursorMeasure.coerceIn(0, lastMeasure)
+        val cursorMeasures = if (activeVoice == 1) finalLower!!.measures else finalMeasures
         return state.copy(
             melody = Melody(finalKey, finalTime, finalMeasures),
+            lowerVoice = finalLower,
+            activeVoice = activeVoice,
             cursorMeasure = cursorMeasure,
-            cursorEventIndex = state.cursorEventIndex.coerceIn(0, finalMeasures[cursorMeasure].events.size),
+            cursorEventIndex = state.cursorEventIndex.coerceIn(0, cursorMeasures[cursorMeasure].events.size),
             loopStartMeasure = state.loopStartMeasure.coerceIn(0, lastMeasure),
             loopEndMeasure = state.loopEndMeasure.coerceIn(0, lastMeasure),
         )

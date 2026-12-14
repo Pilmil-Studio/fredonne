@@ -276,4 +276,35 @@ class SessionPersistenceTest {
 
         assertEquals("ancienne", autosaver(session, library).restore()?.id)
     }
+
+    @Test
+    fun `la voix 2 fait l aller-retour avec sa voix active`() {
+        val base = EditorState().enableLowerVoice()
+        val upper = base.setCursor(0, 0).insertNote(Pitch(Step.C, 4, 0))
+        val lowerEdit = upper.selectVoice(1).setCursor(0, 0).insertNote(Pitch(Step.E, 3, 0))
+        val restored = EditorSessionCodec.decode(EditorSessionCodec.encode(lowerEdit))
+        assertEquals(lowerEdit.melody, restored.melody)
+        assertEquals(lowerEdit.lowerVoice, restored.lowerVoice)
+        assertEquals(1, restored.activeVoice)
+        assertEquals(lowerEdit.cursorEventIndex, restored.cursorEventIndex)
+    }
+
+    @Test
+    fun `sans voix 2 le document est inchangé et se relit sans voix 2`() {
+        val text = EditorSessionCodec.encode(EditorState())
+        assertFalse(text.contains("measure2"))
+        assertFalse(text.contains("voice"))
+        val restored = EditorSessionCodec.decode(text)
+        assertNull(restored.lowerVoice)
+        assertEquals(0, restored.activeVoice)
+    }
+
+    @Test
+    fun `une voix 2 trop courte est complétée de silences à la lecture`() {
+        val text = EditorSessionCodec.encode(EditorState().addMeasure()) +
+            "measure2\nR2\t1\t1\t0\t0\n"
+        val restored = EditorSessionCodec.decode(text)
+        assertEquals(2, restored.lowerVoice!!.measures.size)
+        assertEquals(listOf(Rest(Durations.WHOLE)), restored.lowerVoice!!.measures[1].events)
+    }
 }
