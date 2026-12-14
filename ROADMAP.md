@@ -1,12 +1,14 @@
 # Feuille de route de Fredonne
 
-Mise à jour du 13 décembre 2026. Voir les [principes de conception](docs/conception.md).
+Mise à jour du 14 décembre 2026. Voir les [principes de conception](docs/conception.md).
 
 ## Cap produit
 
 Permettre de fredonner, de corriger puis de jouer ou partager une mélodie pour son instrument, même sans connaître le solfège. Conserver la gratuité, le fonctionnement local sans réseau, sans compte, sans publicité et sans traceur. Garder les formats ouverts et le traitement audio sur l’appareil.
 
 Les versions ci-dessous sont des lots proposés. Une case reste ouverte jusqu’à validation, y compris si une première implémentation existe. Android est publié. Sur iOS, le micro, la lecture, les fichiers, la bibliothèque et le QR ont des implémentations à éprouver sur appareil.
+
+Le parcours à privilégier sur téléphone va de l’idée chantée à la partie jouable pour son instrument, puis à la répétition et au partage. Le vérifier avec des musiciens amateurs, des professeurs et leurs élèves, notamment en harmonie et en fanfare.
 
 ## P0 · 1.1 · Préserver le travail et produire une partition fiable
 
@@ -41,28 +43,72 @@ Contrôler sur iPhone et iPad la première ouverture avec micro refusé, la ferm
 - [ ] Comparer écran et PDF sur plusieurs clés, armures et instruments transpositeurs. Vérifier les première et dernière mesures d’une longue partition, puis ouvrir le PDF dans un lecteur indépendant.
 - [ ] Faire passer les tests communs, Android et simulateur iOS en CI. Sur iPhone et iPad, essayer le refus des permissions, les écouteurs Bluetooth, les interruptions, les changements de sortie, l’export local et le partage AirDrop.
 
-## P1 · 1.2 · Créer sans apprentissage préalable
+- [ ] Confronter les sorties à Dorico et MuseScore sur un corpus fabriqué. Contrôler chaque instrument, les changements d’octave, les tonalités et les durées, y compris les échanges MusicXML dans les deux sens.
+- [ ] Mesurer la régularité des clics, la latence des touches et les interruptions audio. Tester les limites de mémoire, les fichiers volumineux, les partitions longues et la récupération après arrêt brutal.
 
-- [ ] Ouvrir directement sur « Fredonner une idée », « Jouer une mélodie » et « Écrire une partition ». Garder import, exemple et compositions accessibles. Demander le micro à la première utilisation.
-- [ ] Organiser la navigation autour de Mes partitions, Créer, Répéter et Outils. Proposer vignettes musicales, recherche, favoris et dossiers. Réunir accordeur, métronome et transposition rapide.
-- [ ] Donner la priorité à la portée dans l’éditeur plein écran. Agrandir les touches, rendre visibles les actions principales, distinguer tonalité réelle et écrite, déplacer les notes par glissement vertical avec loupe.
-- [ ] Pendant la prise, visualiser le signal et la hauteur en direct. Détecter le tempo, régler la quantification, signaler et corriger les notes incertaines, comparer chant et transcription, enchaîner des phrases, ajouter ou créer une partition et transposer aussitôt.
-- [ ] Mesurer les erreurs de hauteur et de rythme avec voix synthétiques, bruits variés et essais consentis sur appareil. Ne conserver aucune prise réelle dans le dépôt.
-- [ ] Unifier l’interface autour du papier ivoire, de l’encre anthracite, du vert sauge et de la terre cuite. Utiliser la typographie système, un mode sombre, des animations discrètes et des retours haptiques.
-- [ ] Adapter l’interface au paysage et à l’iPad. Soigner les gestes de retour et de fermeture, les menus contextuels, les tailles de texte et VoiceOver, y compris pour la portée et les touches noires.
+### Objectifs proposés pour les essais
 
-## P1 · 1.3 · Répéter, échanger et élargir le public
+Ces seuils sont des cibles à valider. Publier le protocole, les appareils, les versions du système, le nombre d’essais et les résultats séparés par appareil. Utiliser des mesures locales et un corpus versionné de données fabriquées.
 
-- [ ] Importer le MusicXML compressé (.mxl), exporter le son en WAV ou AAC et proposer aperçu PDF, impression dont AirPrint, AirDrop et partage vers d’autres applications.
-- [ ] Créer un mode pupitre plein écran avec boucle, ralentissement, métronome visuel et accompagnement. Faciliter le partage par QR et l’export de parties pour plusieurs instruments.
-- [ ] Pour les élèves et professeurs, proposer exercices courts, noms de notes facultatifs et échange de partitions. Pour les débutants, proposer un clavier simplifié et des corrections guidées.
-- [ ] Extraire les textes de l’interface, traduire en anglais puis en espagnol, allemand, italien et portugais. Adapter les noms de notes et conventions musicales.
+| Indicateur | Cible | Mesure |
+|---|---:|---|
+| Démarrage à froid | < 1,5 s | Du lancement à la première action possible |
+| Accès au fredonnement | 1 action | Depuis l’accueil ou l’éditeur, autorisation déjà accordée |
+| Latence du clavier | < 30 ms | Du toucher au début du son sur haut-parleur intégré |
+| Fluidité | 60 images/s | Défilement et saisie sur partition longue, relever aussi les images manquées |
+| Transcription | < 3 s | De la fin d’une prise de 20 s à la préécoute disponible |
+| Hauteurs sur son propre | > 95 % | Notes correctement appariées, octave comprise, rapportées aux notes attendues. Compter aussi les notes ajoutées et les erreurs rythmiques |
+| Transposition | 100 % | Cas conformes aux hauteurs écrites et réelles de référence pour chaque instrument |
+| Reprise | 100 % | Scénarios d’interruption avec restitution du dernier état enregistré |
+| Import MusicXML | > 99 % | Fichiers pris en charge relus fidèlement, avec liste des écarts et formats exclus |
+| Hors ligne | 100 % | Parcours musicaux terminés en mode avion |
+
+## P1 · 1.2 · Créer et corriger sur téléphone
+
+- [ ] Ouvrir directement sur « Fredonner une idée », « Jouer une mélodie » et « Écrire une partition ». Garder import, exemple et compositions accessibles. Demander le micro au premier usage.
+- [ ] Afficher en direct niveau et hauteur. Détecter le tempo et la tonalité, corriger les sauts d’octave, atténuer vibrato et bruit, reconnaître le sifflement et les instruments monophoniques.
+- [ ] Recalculer une prise sans rechanter en ajustant la quantification, la sensibilité, le découpage et la durée minimale des notes. Dépasser la limite de 20 secondes en maîtrisant mémoire et temps de calcul. Importer les enregistrements de Dictaphone sur iOS.
+- [ ] Marquer les notes incertaines en orange avec un repère accessible, comparer en synchronisation le chant original et la restitution, corriger avant validation. Enchaîner les phrases, ajouter, remplacer ou créer une partition et transposer aussitôt.
+- [ ] Mesurer hauteur et rythme sur voix synthétiques, puis lors d’essais consentis avec différents registres, bruits et microphones. Garder les prises réelles hors du dépôt.
+- [ ] Toucher une note pour la sélectionner et l’entendre, glisser verticalement avec loupe pour changer sa hauteur et horizontalement pour la déplacer. Modifier la durée par double toucher, ouvrir les actions par appui long et zoomer par pincement.
+- [ ] Sélectionner plusieurs mesures, copier, déplacer, transposer et annuler. Jouer en continu en glissant sur le clavier avec retour sonore immédiat et vibrations discrètes.
+- [ ] Distinguer sons réels et notes écrites. Garder les commandes principales visibles et adapter le plein écran au paysage et à l’iPad. Soigner les gestes de retour, la taille du texte, les menus contextuels et VoiceOver pour la portée et toutes les touches.
+- [ ] Harmoniser papier ivoire, encre anthracite, vert sauge et terre cuite avec la typographie système, le mode sombre et des animations discrètes.
+
+### Gravure et impression
+
+- [ ] Dessiner les liaisons de prolongation et d’expression, les chiffres de triolets, les nuances, les articulations, les reprises et les fins alternatives. Respecter les anacrouses et la séparation syllabique des paroles.
+- [ ] Placer les accords au-dessus de la portée. Affiner collisions et sauts de page, permettre de choisir le papier et la taille des portées. Prévisualiser, imprimer avec AirPrint et partager par AirDrop.
+- [ ] Faire relire une partition imprimée par un professeur et vérifier qu’elle peut être distribuée telle quelle en cours.
+
+## P1 · 1.3 · Répéter et apprendre
+
+- [ ] Réunir accordeur, métronome et transposition rapide. En mode pupitre, proposer décompte, ralentissement, boucle, métronome visuel synchronisé et accompagnement facultatif.
+- [ ] « Joue avec moi » doit suivre la partition au micro, distinguer notes justes, écarts de hauteur, avance et retard avec repères visuels et accessibles. Identifier les passages difficiles, proposer une boucle et augmenter progressivement le tempo.
+- [ ] Expliquer la durée manquante dans une mesure. Proposer de compléter par des silences ou de prolonger la note précédente. Pour une tessiture dépassée, proposer un changement d’octave de la phrase. Préécoute, validation et annulation restent sous le contrôle du musicien.
+- [ ] Proposer des exercices courts, les noms de notes facultatifs, un clavier simplifié et l’enregistrement local de sa propre interprétation.
+
+### Son et expressivité
+
+- [ ] Évaluer à l’écoute le piano, la clarinette, la flûte et le saxophone en priorité. Comparer le synthétiseur avec des échantillons acoustiques libres dont la provenance, la licence et le poids sont documentés.
+- [ ] Prévoir plusieurs niveaux de vélocité, legato, staccato, tenuto, respirations des vents, nuances, réverbération réglable et variation humaine désactivable. Vérifier que la lecture de travail reste régulière et que l’export WAV ou AAC restitue les réglages.
+
+## P1 · 1.4 · Distribuer à un ensemble
+
+- [ ] Générer en une action les parties de flûte, clarinette, saxophone alto, trompette, cor et une référence en sons réels. Vérifier les tessitures, proposer les adaptations d’octave avant export groupé.
+- [ ] Permettre au professeur de distribuer un exercice par QR sans compte. Chaque élève choisit instrument et tempo, écoute l’exemple, travaille une boucle et peut partager son interprétation.
+- [ ] Organiser la navigation autour de Mes partitions, Créer, Répéter et Outils. Ajouter vignettes musicales, recherche, favoris, dossiers et listes de concert.
+- [ ] Faciliter les échanges avec d’autres applications par MusicXML, MusicXML compressé (.mxl), MIDI, ABC, PDF et audio. Vérifier les parcours depuis Fichiers et la feuille de partage.
+
+## En parallèle dès la stabilisation de la version 1.1
+
+- [ ] Extraire les textes de l’interface et traduire en anglais puis en espagnol, allemand, italien et portugais. Adapter les noms de notes et les conventions musicales.
 - [ ] Préparer les fiches App Store et Google Play et actualiser le site autour du parcours chant, partition, instrument. Tester ce parcours sans aide avec des élèves, musiciens d’harmonie et débutants, sans télémétrie.
 - [ ] Accélérer la capture depuis un widget et les raccourcis Siri.
 
-## P2 · 2.0 · Élargir la création musicale
+## P2 · 2.0 · Composer et arranger
 
-- [ ] Éditer deux portées et deux voix simultanées, dont le piano, avec vérification par `Verifier.checkTwoVoices`, chiffrage d’accords, accompagnement automatique et capodastre.
+- [ ] Éditer deux portées et deux voix simultanées, dont le piano, avec vérification par `Verifier.checkTwoVoices`, chiffrage d’accords, accompagnement harmonique automatique et capodastre.
 - [ ] Saisir par MIDI Bluetooth et USB. Sur iPad, sélectionner, déplacer et annoter avec Apple Pencil, ajouter des raccourcis clavier.
 - [ ] Proposer les modulations métriques en fractions exactes, les chiffrages irréguliers et les tuplets imbriqués après les parcours courants.
 
