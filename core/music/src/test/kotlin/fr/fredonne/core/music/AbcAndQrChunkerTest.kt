@@ -10,6 +10,19 @@ import kotlin.test.assertTrue
 class AbcAndQrChunkerTest {
 
     @Test
+    fun `les tempos limites de la dictée survivent au partage ABC et compact`() {
+        val melody = Melody(
+            Key(Step.C, 0, Mode.MAJOR),
+            TimeSignature(4, 4),
+            listOf(Measure(listOf(Note(Pitch(Step.C, 4), Durations.WHOLE)))),
+        )
+        for (bpm in listOf(30, 240)) {
+            assertEquals(bpm, ShareCodec.decodeAny(AbcCodec.encode(melody, tempoBpm = bpm)).tempoBpm)
+            assertEquals(bpm, ShareCodec.decodeAny(ShareCodec.encode(melody, tempoBpm = bpm)).tempoBpm)
+        }
+    }
+
+    @Test
     fun `AbcCodec encode et decode round-trip avec alterations octaves tuplets et instrument`() {
         val melody = Melody(
             key = Key(Step.D, 0, Mode.MAJOR), // F# et C# à l'armure

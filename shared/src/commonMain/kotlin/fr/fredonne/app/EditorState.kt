@@ -593,7 +593,8 @@ data class EditorState(
     /** Remplace la mélodie par une transcription (fredonnement) ; annulable comme les autres modifications. */
     fun applyTranscribedMelody(transcribed: Melody, bpm: Int = tempoBpm): EditorState {
         if (!transcribed.hasTranscribedNotes()) return this
-        val base = pushUndo(includeTempo = bpm != tempoBpm).setTempo(bpm)
+        val selectedTempo = bpm.coerceIn(30, 240)
+        val base = pushUndo(includeTempo = selectedTempo != tempoBpm).setTempo(selectedTempo)
         val maxIdx = transcribed.measures.lastIndex
         val clampedLoopStart = loopStartMeasure.coerceIn(0, maxIdx)
         val clampedLoopEnd = loopEndMeasure.coerceIn(clampedLoopStart, maxIdx)

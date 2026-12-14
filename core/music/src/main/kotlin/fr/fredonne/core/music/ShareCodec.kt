@@ -97,7 +97,7 @@ object ShareCodec {
         val unit = timeParts.getOrNull(1)?.toIntOrNull() ?: 4
         val time = TimeSignature(beats, if (unit in setOf(1, 2, 4, 8, 16, 32, 64)) unit else 4)
 
-        val bpm = headerParts[3].toIntOrNull()?.coerceIn(40, 200) ?: 96
+        val bpm = headerParts[3].toIntOrNull()?.coerceIn(30, 240) ?: 96
         val instId = headerParts[4]
         val instrument = if (instId == "-" || instId.isBlank()) null else Instruments.byId(instId)
 

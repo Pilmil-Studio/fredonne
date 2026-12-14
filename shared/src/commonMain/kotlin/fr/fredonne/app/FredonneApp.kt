@@ -3622,7 +3622,7 @@ private fun HumDialog(
     var session by remember { mutableStateOf<LiveMicSession?>(null) }
     var transcriptionJob by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
     var analysis by remember { mutableStateOf<HumAnalysis?>(null) }
-    var tempo by remember { mutableIntStateOf(state.tempoBpm) }
+    var tempo by remember { mutableIntStateOf(state.tempoBpm.coerceIn(30, 240)) }
     var grid by remember { mutableStateOf(HumGrid.EIGHTH) }
     var doubtfulAccepted by remember { mutableStateOf(false) }
     var previewMelody by remember { mutableStateOf<Melody?>(null) }
