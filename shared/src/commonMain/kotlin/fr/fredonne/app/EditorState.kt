@@ -33,6 +33,7 @@ data class EditorSnapshot(
     val melody: Melody,
     val cursorMeasure: Int,
     val cursorEventIndex: Int,
+    val tempoBpm: Int? = null,
 )
 
 data class EditorState(
@@ -135,8 +136,8 @@ data class EditorState(
     val canUndo: Boolean get() = undoStack.isNotEmpty()
     val canRedo: Boolean get() = redoStack.isNotEmpty()
 
-    private fun pushUndo(): EditorState {
-        val snapshot = EditorSnapshot(melody, cursorMeasure, cursorEventIndex)
+    private fun pushUndo(includeTempo: Boolean = false): EditorState {
+        val snapshot = EditorSnapshot(melody, cursorMeasure, cursorEventIndex, tempoBpm.takeIf { includeTempo })
         return copy(
             undoStack = (undoStack + snapshot).takeLast(50),
             redoStack = emptyList(),
@@ -497,9 +498,10 @@ data class EditorState(
     fun undo(): EditorState {
         if (undoStack.isEmpty()) return this
         val previous = undoStack.last()
-        val currentSnapshot = EditorSnapshot(melody, cursorMeasure, cursorEventIndex)
+        val currentSnapshot = EditorSnapshot(melody, cursorMeasure, cursorEventIndex, previous.tempoBpm?.let { tempoBpm })
         return copy(
             melody = previous.melody,
+            tempoBpm = previous.tempoBpm ?: tempoBpm,
             cursorMeasure = previous.cursorMeasure,
             cursorEventIndex = previous.cursorEventIndex,
             undoStack = undoStack.dropLast(1),
@@ -510,9 +512,10 @@ data class EditorState(
     fun redo(): EditorState {
         if (redoStack.isEmpty()) return this
         val next = redoStack.last()
-        val currentSnapshot = EditorSnapshot(melody, cursorMeasure, cursorEventIndex)
+        val currentSnapshot = EditorSnapshot(melody, cursorMeasure, cursorEventIndex, next.tempoBpm?.let { tempoBpm })
         return copy(
             melody = next.melody,
+            tempoBpm = next.tempoBpm ?: tempoBpm,
             cursorMeasure = next.cursorMeasure,
             cursorEventIndex = next.cursorEventIndex,
             undoStack = (undoStack + currentSnapshot).takeLast(50),
@@ -588,9 +591,9 @@ data class EditorState(
     }
 
     /** Remplace la mélodie par une transcription (fredonnement) ; annulable comme les autres modifications. */
-    fun applyTranscribedMelody(transcribed: Melody): EditorState {
+    fun applyTranscribedMelody(transcribed: Melody, bpm: Int = tempoBpm): EditorState {
         if (!transcribed.hasTranscribedNotes()) return this
-        val base = pushUndo()
+        val base = pushUndo(includeTempo = bpm != tempoBpm).setTempo(bpm)
         val maxIdx = transcribed.measures.lastIndex
         val clampedLoopStart = loopStartMeasure.coerceIn(0, maxIdx)
         val clampedLoopEnd = loopEndMeasure.coerceIn(clampedLoopStart, maxIdx)

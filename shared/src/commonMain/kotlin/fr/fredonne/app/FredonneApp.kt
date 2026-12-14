@@ -1036,8 +1036,8 @@ fun FredonneApp(
             state = state,
             player = player,
             onStopMainPlayback = { stopPlayback() },
-            onApplyMelody = { transcribed ->
-                state = state.applyTranscribedMelody(transcribed)
+            onApplyMelody = { transcribed, bpm ->
+                state = state.applyTranscribedMelody(transcribed, bpm)
                 showHumDialog = false
             },
             onDismiss = { showHumDialog = false },
@@ -3611,7 +3611,7 @@ private fun HumDialog(
     state: EditorState,
     player: TonePlayer,
     onStopMainPlayback: () -> Unit,
-    onApplyMelody: (Melody) -> Unit,
+    onApplyMelody: (Melody, Int) -> Unit,
     onDismiss: () -> Unit,
 ) {
     val palette = LocalFredonnePalette.current
@@ -3622,6 +3622,7 @@ private fun HumDialog(
     var session by remember { mutableStateOf<LiveMicSession?>(null) }
     var transcriptionJob by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
     var analysis by remember { mutableStateOf<HumAnalysis?>(null) }
+    var tempo by remember { mutableIntStateOf(state.tempoBpm) }
     var grid by remember { mutableStateOf(HumGrid.EIGHTH) }
     var doubtfulAccepted by remember { mutableStateOf(false) }
     var previewMelody by remember { mutableStateOf<Melody?>(null) }
@@ -3677,6 +3678,15 @@ private fun HumDialog(
         }
     }
 
+    fun adjustRhythm(newTempo: Int, newGrid: HumGrid) {
+        val prepared = analysis ?: return
+        if (tempo == newTempo && grid == newGrid) return
+        if (previewPlaying) stopPreviewPlayback()
+        tempo = newTempo
+        grid = newGrid
+        showTranscription(prepared.transcribe(grid, tempo))
+    }
+
     fun startRecording() {
         val mic = createLiveMicSession()
         if (mic == null) {
@@ -3698,7 +3708,7 @@ private fun HumDialog(
 
     fun startCountdownThenRecord() {
         val beats = state.melody.time.beats.coerceAtLeast(1)
-        val beatMs = (60_000L / state.tempoBpm.coerceAtLeast(1)).coerceAtLeast(1L)
+        val beatMs = (60_000L / tempo.coerceAtLeast(1)).coerceAtLeast(1L)
         clearTranscription()
         status = "Décompte… fredonnez dès la fin des clics."
         countdownJob = scope.launch {
@@ -3775,20 +3785,19 @@ private fun HumDialog(
                 Text(status, fontSize = 14.sp, color = palette.muted)
 
                 if (analysis != null && !recording && !busy) {
+                    Text("Tempo de la partition · $tempo BPM", fontSize = 14.sp, color = palette.ink)
+                    Slider(
+                        value = tempo.toFloat(),
+                        onValueChange = { adjustRhythm(it.roundToInt(), grid) },
+                        valueRange = 30f..240f,
+                        modifier = Modifier.semantics { contentDescription = "Tempo de la partition" },
+                    )
                     Text("Précision du rythme", fontSize = 14.sp, color = palette.ink)
                     androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         HumGrid.entries.forEach { option ->
                             FilterChip(
                                 selected = grid == option,
-                                onClick = {
-                                    if (grid != option) {
-                                        analysis?.let { prepared ->
-                                            stopPreviewPlayback()
-                                            grid = option
-                                            showTranscription(prepared.transcribe(option))
-                                        }
-                                    }
-                                },
+                                onClick = { adjustRhythm(tempo, option) },
                                 label = { Text(option.label) },
                             )
                         }
@@ -3815,7 +3824,7 @@ private fun HumDialog(
                                 capture = null
                                 busy = true
                                 status = "Transcription en cours…"
-                                val bpm = state.tempoBpm
+                                val bpm = tempo
                                 val time = state.melody.time
                                 val key = state.melody.key
                                 val selectedGrid = grid
@@ -3959,7 +3968,7 @@ private fun HumDialog(
                                         previewPlayingPos = null
                                         player.playMelody(
                                             melody = preview,
-                                            bpm = state.tempoBpm,
+                                            bpm = tempo,
                                             onEventPlaying = { m, e ->
                                                 scope.launch(Dispatchers.Main.immediate) {
                                                     if (previewToken == token && previewPlaying) {
@@ -4019,7 +4028,7 @@ private fun HumDialog(
                 Button(
                     onClick = {
                         cancelAllAudioAndTasks()
-                        onApplyMelody(preview)
+                        onApplyMelody(preview, tempo)
                     },
                 ) {
                     Text("Remplacer la portée")

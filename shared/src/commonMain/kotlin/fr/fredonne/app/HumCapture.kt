@@ -95,8 +95,11 @@ internal enum class HumGrid(val label: String, val duration: Fraction) {
     SIXTEENTH("Double croche", Fraction.of(1, 16)),
 }
 
-internal class HumAnalysis(private val quantize: (HumGrid) -> HumTranscriptionOutcome) {
-    fun transcribe(grid: HumGrid): HumTranscriptionOutcome = quantize(grid)
+internal class HumAnalysis(
+    private val initialBpm: Int,
+    private val quantize: (HumGrid, Int) -> HumTranscriptionOutcome,
+) {
+    fun transcribe(grid: HumGrid, bpm: Int = initialBpm): HumTranscriptionOutcome = quantize(grid, bpm)
 }
 
 internal fun transcribeHumSamples(
@@ -115,13 +118,13 @@ internal fun analyzeHumSamples(
     key: Key,
     sampleRate: Int = HUM_SAMPLE_RATE,
 ): HumAnalysis {
-    if (samples.size < MIN_HUM_SAMPLES) return HumAnalysis { HumTranscriptionOutcome.TooShort }
-    if (isHumAudioSilent(samples)) return HumAnalysis { HumTranscriptionOutcome.Silent }
+    if (samples.size < MIN_HUM_SAMPLES) return HumAnalysis(bpm) { _, _ -> HumTranscriptionOutcome.TooShort }
+    if (isHumAudioSilent(samples)) return HumAnalysis(bpm) { _, _ -> HumTranscriptionOutcome.Silent }
 
     val transcriber = AudioMelodyTranscriber(AudioPitchDetector(sampleRate = sampleRate))
     val estimates = transcriber.estimatePcm(samples)
-    return HumAnalysis { grid ->
-        val result = transcriber.transcribeEstimatesWithStatus(estimates, bpm, time, key, grid.duration)
+    return HumAnalysis(bpm) { grid, selectedBpm ->
+        val result = transcriber.transcribeEstimatesWithStatus(estimates, selectedBpm, time, key, grid.duration)
         when (result.status) {
             MelodyTranscriptionStatus.UNRELIABLE -> HumTranscriptionOutcome.Unreliable(
                 result.candidate.takeIf { it.hasTranscribedNotes() },

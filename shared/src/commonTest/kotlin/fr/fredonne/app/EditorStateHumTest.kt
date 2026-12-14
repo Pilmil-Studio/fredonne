@@ -52,7 +52,7 @@ class EditorStateHumTest {
             measures = emptyList(),
         )
 
-        val result = initial.applyTranscribedMelody(emptyTranscribed)
+        val result = initial.applyTranscribedMelody(emptyTranscribed, 140)
         assertEquals(initial, result)
     }
 
@@ -142,6 +142,30 @@ class EditorStateHumTest {
         assertTrue(outcome.melody.hasTranscribedNotes())
         val firstNote = outcome.melody.measures.first().events.filterIsInstance<Note>().first()
         assertEquals(Pitch(Step.A, 4, 0), firstNote.pitch)
+    }
+
+    @Test
+    fun `le tempo modifie le rythme de la meme prise et suit annuler et retablir`() {
+        val initial = EditorState(melody = EditorState.defaultMelody())
+        val pcm = sineSamples(440.0, 8_000, amplitude = 0.4f)
+        val analysis = analyzeHumSamples(pcm, 120, initial.melody.time, initial.melody.key)
+        pcm.fill(0f)
+
+        fun at(bpm: Int) = assertIs<HumTranscriptionOutcome.Success>(
+            analysis.transcribe(HumGrid.EIGHTH, bpm),
+        ).melody
+        fun Melody.note() = measures.flatMap { it.events }.filterIsInstance<Note>().single()
+
+        val slow = at(60)
+        val fast = at(120)
+        assertEquals(slow.note().pitch, fast.note().pitch)
+        assertEquals(Durations.EIGHTH, slow.note().written)
+        assertEquals(Durations.QUARTER, fast.note().written)
+        val applied = initial.applyTranscribedMelody(slow, 60)
+        assertEquals(60, applied.tempoBpm)
+        val undone = applied.undo()
+        assertEquals(initial.tempoBpm, undone.tempoBpm)
+        assertEquals(applied, undone.redo())
     }
 
     @Test
