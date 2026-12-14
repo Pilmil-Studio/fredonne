@@ -53,11 +53,14 @@ class EditorStateMeasureCompletionTest {
     }
 
     @Test
-    fun `une levée et une correction devenue obsolète restent intactes`() {
+    fun `une levée possible reste modifiable sur demande`() {
         val before = state(Measure(listOf(note)), Measure(emptyList()))
         val issue = before.issues.filterIsInstance<MeasureTooShort>().first()
         val after = before.setCursor(1, 0).insertNote(note.pitch)
-        assertTrue(after.issues.none { it.measure == 0 })
-        assertSame(after, after.completeMeasure(issue, extendLastNote = false))
+        assertTrue(issue in after.issues)
+        assertEquals(before.melody.measures.first(), after.melody.measures.first())
+        val completed = after.completeMeasure(issue, extendLastNote = false)
+        assertTrue(completed.issues.none { it.measure == 0 })
+        assertEquals(after.melody, completed.undo().melody)
     }
 }

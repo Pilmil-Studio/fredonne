@@ -138,6 +138,7 @@ import fr.fredonne.core.music.BRAVURA_LICENSE
 import fr.fredonne.core.music.MeasureAccidentals
 import fr.fredonne.core.music.MxlArchive
 import fr.fredonne.core.music.StaffSymbol
+import fr.fredonne.core.music.hasPossiblePickup
 import fr.fredonne.core.music.measureCompletion
 import fr.fredonne.core.music.staffMark
 import fr.fredonne.core.music.StaffOutline
@@ -2139,13 +2140,20 @@ private fun VerifierBar(
 ) {
     val palette = LocalFredonnePalette.current
     val issues = state.issues
-    val first = issues.firstOrNull()
+    val possiblePickup = state.melody.hasPossiblePickup()
+    val first = issues.firstOrNull { it is MeasureTooShort && it.measure == state.cursorMeasure }
+        ?: issues.firstOrNull { !(possiblePickup && it is MeasureTooShort && it.measure == 0) }
+        ?: issues.firstOrNull()
     val shortMeasure = first as? MeasureTooShort
     val completion = shortMeasure?.let { state.melody.measureCompletion(it.measure) }
     var showHelp by remember(shortMeasure, state.melody) { mutableStateOf(false) }
     val message = when (first) {
         null -> "Mesures et tessiture conformes · ${state.tempoBpm} BPM"
-        is MeasureTooShort -> "Mesure ${first.measure + 1} : il manque ${describeDuration(first.missing)}"
+        is MeasureTooShort -> if (possiblePickup && first.measure == 0) {
+            "Mesure 1 · Levée possible ou mesure incomplète"
+        } else {
+            "Mesure ${first.measure + 1} : il manque ${describeDuration(first.missing)}"
+        }
         is MeasureTooLong -> "Mesure ${first.measure + 1} : dépassement de ${first.excess.numerator}/${first.excess.denominator}"
         is OutOfRange -> "Mesure ${first.measure + 1} : note ${if (first.tooLow) "trop grave" else "trop aiguë"} pour l'instrument"
         is DoubleAlterationOnHarp -> "Mesure ${first.measure + 1} : double altération impossible à la harpe"

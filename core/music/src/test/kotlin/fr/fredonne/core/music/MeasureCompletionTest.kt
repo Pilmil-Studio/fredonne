@@ -36,7 +36,14 @@ class MeasureCompletionTest {
     @Test
     fun `la levée est préservée et une mesure pleine ou trop longue reste inchangée`() {
         val score = melody(Measure(listOf(note)), Measure(List(4) { note }), Measure(List(5) { note }))
-        for (index in -1..3) assertNull(score.measureCompletion(index))
+        assertEquals(Fraction.of(3, 4), score.measureCompletion(0)?.missing)
+        for (index in listOf(-1, 1, 2, 3)) assertNull(score.measureCompletion(index))
+    }
+
+    @Test
+    fun `un chiffrage démesuré ne déclenche pas la création de silences`() {
+        val score = melody(Measure(emptyList()), time = TimeSignature(1_000_000, 4))
+        assertNull(assertNotNull(score.measureCompletion(0)).appendedRests)
     }
 
     @Test

@@ -25,7 +25,6 @@ import fr.fredonne.core.music.ShareCodec
 import fr.fredonne.core.music.Step
 import fr.fredonne.core.music.TimeSignature
 import fr.fredonne.core.music.Verifier
-import fr.fredonne.core.music.hasPossiblePickup
 import fr.fredonne.core.music.measureCompletion
 import fr.fredonne.core.music.respellPractical
 import fr.fredonne.core.music.transposed
@@ -85,7 +84,7 @@ data class EditorState(
         get() = if (dotted) Durations.dotted(selectedDuration) else selectedDuration
 
     val issues: List<Issue>
-        get() = Verifier.check(melody, instrument = instrument, pickup = melody.hasPossiblePickup())
+        get() = Verifier.check(melody, instrument = instrument)
 
     fun completeMeasure(issue: MeasureTooShort, extendLastNote: Boolean): EditorState {
         val completion = melody.measureCompletion(issue.measure) ?: return this

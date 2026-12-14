@@ -27,7 +27,6 @@ fun Melody.hasPossiblePickup(): Boolean {
 
 fun Melody.measureCompletion(measureIndex: Int): MeasureCompletion? {
     val measure = measures.getOrNull(measureIndex) ?: return null
-    if (measureIndex == 0 && hasPossiblePickup()) return null
 
     val total = measure.events.fold(Fraction.ZERO) { sum, event -> sum + event.length }
     val missing = time.measureLength - total
@@ -42,6 +41,8 @@ fun Melody.measureCompletion(measureIndex: Int): MeasureCompletion? {
 }
 
 private fun splitRests(missing: Fraction): List<Rest>? {
+    // Un chiffrage importé peut être arbitrairement grand.
+    if (missing > Fraction.of(32, 1)) return null
     val units = missing / Durations.THIRTY_SECOND
     if (units.denominator != 1L) return null
 
