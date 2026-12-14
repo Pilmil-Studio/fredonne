@@ -75,7 +75,7 @@ class AndroidScoreExporter(
                     ?: return@runCatching null
                 try {
                     resolver.openOutputStream(uri)?.use { it.write(bytes) }
-                        ?: error("Flux de destination indisponible")
+                        ?: error(tr("Flux de destination indisponible", "Destination stream unavailable"))
                     values.clear()
                     values.put(MediaStore.Downloads.IS_PENDING, 0)
                     check(resolver.update(uri, values, null, null) == 1)
@@ -128,8 +128,8 @@ actual fun rememberScoreExporter(): ScoreExporter {
         } else {
             val message = when (result) {
                 is ExportResult.Done -> "PDF enregistré"
-                ExportResult.Cancelled -> "Enregistrement du PDF annulé"
-                else -> "Impossible d'enregistrer le PDF"
+                ExportResult.Cancelled -> tr("Enregistrement du PDF annulé", "PDF saving cancelled")
+                else -> tr("Impossible d'enregistrer le PDF", "Unable to save the PDF")
             }
             Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
         }

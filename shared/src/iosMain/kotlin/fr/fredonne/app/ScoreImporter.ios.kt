@@ -29,7 +29,7 @@ private class IosScoreImporter(
     override fun pickFile() {
         val rootVc = UIApplication.sharedApplication.keyWindow?.rootViewController
         if (rootVc == null) {
-            onError()("Impossible d'ouvrir le sélecteur de fichiers.")
+            onError()(tr("Impossible d'ouvrir le sélecteur de fichiers.", "Unable to open the file picker."))
             return
         }
 
@@ -47,16 +47,16 @@ private class IosScoreImporter(
                 try {
                     val data = NSData.dataWithContentsOfURL(url)
                     if (data == null) {
-                        onError()("Impossible de lire le fichier sélectionné.")
+                        onError()(tr("Impossible de lire le fichier sélectionné.", "Unable to read the selected file."))
                         return
                     }
                     if (data.length > MAX_IMPORT_FILE_BYTES.toULong()) {
-                        onError()("Fichier trop volumineux (maximum 10 Mo).")
+                        onError()(tr("Fichier trop volumineux (maximum 10 Mo).", "File too large (10 MB maximum)."))
                         return
                     }
                     val size = data.length.toInt()
                     if (size <= 0) {
-                        onError()("Le fichier sélectionné est vide.")
+                        onError()(tr("Le fichier sélectionné est vide.", "The selected file is empty."))
                         return
                     }
                     val bytes = ByteArray(size)

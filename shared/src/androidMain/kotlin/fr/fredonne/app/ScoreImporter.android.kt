@@ -40,7 +40,7 @@ private fun resolveDisplayName(context: Context, uri: Uri): String {
 
 private fun readBytesWithLimit(context: Context, uri: Uri, maxBytes: Int): ByteArray {
     val input = context.contentResolver.openInputStream(uri)
-        ?: error("Impossible d'ouvrir le flux du fichier.")
+        ?: error(tr("Impossible d'ouvrir le flux du fichier.", "Unable to open the file stream."))
     return input.use { stream ->
         val buffer = ByteArray(8192)
         val out = ByteArrayOutputStream()
@@ -50,7 +50,7 @@ private fun readBytesWithLimit(context: Context, uri: Uri, maxBytes: Int): ByteA
             if (read <= 0) break
             total += read
             if (total > maxBytes) {
-                error("Fichier trop volumineux (maximum 10 Mo).")
+                error(tr("Fichier trop volumineux (maximum 10 Mo).", "File too large (10 MB maximum)."))
             }
             out.write(buffer, 0, read)
         }
@@ -76,13 +76,13 @@ actual fun rememberScoreImporter(
             val fileName = resolveDisplayName(context, uri)
             val bytes = readBytesWithLimit(context, uri, MAX_IMPORT_FILE_BYTES)
             if (bytes.isEmpty()) {
-                error("Le fichier sélectionné est vide.")
+                error(tr("Le fichier sélectionné est vide.", "The selected file is empty."))
             }
             ImportedFile(fileName = fileName, bytes = bytes)
         }.onSuccess { file ->
             currentOnLoaded(file)
         }.onFailure { err ->
-            currentOnError(err.message ?: "Impossible de lire le fichier.")
+            currentOnError(err.message ?: tr("Impossible de lire le fichier.", "Unable to read the file."))
         }
     }
 
