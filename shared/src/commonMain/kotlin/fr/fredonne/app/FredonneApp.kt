@@ -2119,6 +2119,19 @@ private data class SystemLayout(
     val measures: List<MeasureLayout>,
 )
 
+private fun describeDuration(value: Fraction): String = when (value) {
+    Durations.WHOLE -> "une ronde"
+    Durations.HALF -> "une blanche"
+    Durations.QUARTER -> "une noire"
+    Durations.EIGHTH -> "une croche"
+    Durations.SIXTEENTH -> "une double croche"
+    Durations.THIRTY_SECOND -> "une triple croche"
+    Durations.dotted(Durations.HALF) -> "une blanche pointée"
+    Durations.dotted(Durations.QUARTER) -> "une noire pointée"
+    Durations.dotted(Durations.EIGHTH) -> "une croche pointée"
+    else -> "$value de ronde"
+}
+
 @Composable
 private fun VerifierBar(
     state: EditorState,
@@ -2132,7 +2145,7 @@ private fun VerifierBar(
     var showHelp by remember(shortMeasure, state.melody) { mutableStateOf(false) }
     val message = when (first) {
         null -> "Mesures et tessiture conformes · ${state.tempoBpm} BPM"
-        is MeasureTooShort -> "Mesure ${first.measure + 1} : incomplète (manque ${first.missing.numerator}/${first.missing.denominator})"
+        is MeasureTooShort -> "Mesure ${first.measure + 1} : il manque ${describeDuration(first.missing)}"
         is MeasureTooLong -> "Mesure ${first.measure + 1} : dépassement de ${first.excess.numerator}/${first.excess.denominator}"
         is OutOfRange -> "Mesure ${first.measure + 1} : note ${if (first.tooLow) "trop grave" else "trop aiguë"} pour l'instrument"
         is DoubleAlterationOnHarp -> "Mesure ${first.measure + 1} : double altération impossible à la harpe"
@@ -2185,10 +2198,10 @@ private fun VerifierBar(
             onDismissRequest = close,
             title = { Text("Mesure ${shortMeasure.measure + 1} incomplète") },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(
                         "En ${time.beats}/${time.unit}, les notes et les silences doivent " +
-                            "totaliser ${time.measureLength} de ronde. Il manque ${completion.missing} de ronde.",
+                            "durer au total ${describeDuration(time.measureLength)}. Il manque ${describeDuration(completion.missing)}.",
                     )
                     if (shortMeasure.measure == 0 && measure.events.isNotEmpty()) {
                         Text("Si le morceau commence par une levée, cette première mesure peut rester courte.")

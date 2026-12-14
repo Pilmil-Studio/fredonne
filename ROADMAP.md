@@ -29,7 +29,7 @@ Restent à contrôler sur appareil les seuils de fiabilité de la dictée avec d
 
 ### Premiers éléments P1 en attente de validation
 
-La branche ajoute aussi l’import du MusicXML compressé (.mxl), l’export audio WAV, la saisie et l’affichage au choix en notes écrites ou en sons réels pour les instruments transpositeurs, la hauteur et le niveau en direct pendant la dictée avec un décompte d’une mesure, un métronome audible et un décompte avant la lecture, et un clavier d’une ou deux octaves aux touches décrites pour TalkBack et VoiceOver. Ces éléments ne sont ni compilés ni essayés sur appareil.
+La branche ajoute aussi l’import du MusicXML compressé (.mxl), l’export audio WAV, la saisie et l’affichage au choix en notes écrites ou en sons réels pour les instruments transpositeurs, la hauteur et le niveau en direct pendant la dictée avec un décompte d’une mesure, un métronome audible et un décompte avant la lecture, et un clavier d’une ou deux octaves aux touches décrites pour TalkBack et VoiceOver. Les essais sur appareil restent à faire.
 
 L’accueil propose de fredonner, de jouer ou d’écrire, avec accès à l’exemple, à l’import et à la bibliothèque. Seul le choix de fredonner à l’accueil peut déclencher une demande de micro. Le mode sombre suit le système. Sur écran large ou en paysage, la portée et les commandes peuvent s’afficher côte à côte.
 
@@ -37,12 +37,15 @@ Le mode pupitre agrandit la portée et la suit pendant la lecture. Il propose la
 
 Contrôler sur iPhone et iPad la première ouverture avec micro refusé, la fermeture du pupitre, la rotation pendant la saisie et la lisibilité à grande taille de texte. Les captures Paparazzi doivent être régénérées avec les écrans validés.
 
+La dictée permet de réécouter une même prise à la noire, à la croche ou à la double croche. L’aide aux mesures incomplètes propose des silences ou la prolongation de la dernière note quand la durée le permet. Chaque correction s’annule en une fois.
+
+Le corpus de régression couvre les 20 instruments du catalogue en notes écrites et en sons réels, avec aller-retour MusicXML interne. La compatibilité avec les logiciels tiers reste à vérifier.
+
 ### Preuves attendues avant diffusion
 
 - [ ] Tester sur données fabriquées la reprise après interruption, les changements entre deux partitions, une écriture refusée, le silence et une prise annulée.
 - [ ] Comparer écran et PDF sur plusieurs clés, armures et instruments transpositeurs. Vérifier les première et dernière mesures d’une longue partition, puis ouvrir le PDF dans un lecteur indépendant.
 - [ ] Faire passer les tests communs, Android et simulateur iOS en CI. Sur iPhone et iPad, essayer le refus des permissions, les écouteurs Bluetooth, les interruptions, les changements de sortie, l’export local et le partage AirDrop.
-
 - [ ] Confronter les sorties à Dorico et MuseScore sur un corpus fabriqué. Contrôler chaque instrument, les changements d’octave, les tonalités et les durées, y compris les échanges MusicXML dans les deux sens.
 - [ ] Mesurer la régularité des clics, la latence des touches et les interruptions audio. Tester les limites de mémoire, les fichiers volumineux, les partitions longues et la récupération après arrêt brutal.
 
