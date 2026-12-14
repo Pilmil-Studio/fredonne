@@ -102,7 +102,7 @@ internal fun PupitreScreen(
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .heightIn(max = maxHeight * 0.45f)
+                        .heightIn(max = this@BoxWithConstraints.maxHeight * 0.45f)
                         .verticalScroll(rememberScrollState())
                         .padding(horizontal = 12.dp, vertical = 8.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp),
