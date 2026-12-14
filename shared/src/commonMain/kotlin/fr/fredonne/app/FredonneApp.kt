@@ -8,7 +8,11 @@ import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.awaitVerticalTouchSlopOrCancellation
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.verticalDrag
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
@@ -98,9 +102,11 @@ import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.isTraversalGroup
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.traversalIndex
@@ -182,6 +188,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlin.math.abs
 import kotlin.math.roundToInt
 import kotlin.time.TimeSource
 
@@ -766,6 +773,14 @@ fun FredonneApp(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .weight(1f),
+                            onMoveNote = { state = it },
+                            onPreviewPitch = { pitch ->
+                                player.playSingleNote(
+                                    midi = pitch.midi,
+                                    timbre = ToneSynthesizer.timbreForInstrument(state.instrument),
+                                    referenceA4Hz = state.tunerReferenceA4Hz,
+                                )
+                            },
                         )
                         if (!compactLyrics) {
                             HorizontalDivider(color = palette.divider)
@@ -1543,6 +1558,8 @@ private fun StaffCanvas(
     modifier: Modifier = Modifier,
     zoom: Float = 1f,
     editable: Boolean = true,
+    onMoveNote: (EditorState) -> Unit = {},
+    onPreviewPitch: (Pitch) -> Unit = {},
 ) {
     val palette = LocalFredonnePalette.current
     val melody = state.displayedMelody
@@ -1772,6 +1789,42 @@ private fun StaffCanvas(
             }
         }
 
+        // Note « sélectionnée » : celle qui précède le curseur d'insertion (dernière saisie ou touchée).
+        val currentState by rememberUpdatedState(state)
+        val currentLayouts by rememberUpdatedState(systemLayouts)
+        val currentOnMoveNote by rememberUpdatedState(onMoveNote)
+        val currentOnPreviewPitch by rememberUpdatedState(onPreviewPitch)
+        fun selectedNoteIndex(s: EditorState): Int? {
+            val idx = s.cursorEventIndex - 1
+            val note = s.displayedMelody.measures.getOrNull(s.cursorMeasure)?.events?.getOrNull(idx)
+            return if (note is Note) idx else null
+        }
+        fun selectedNoteCenter(s: EditorState): Offset? {
+            val idx = selectedNoteIndex(s) ?: return null
+            val note = s.displayedMelody.measures[s.cursorMeasure].events[idx] as Note
+            val system = currentLayouts.firstOrNull { sys -> sys.measures.any { it.index == s.cursorMeasure } } ?: return null
+            val x = system.measures.first { it.index == s.cursorMeasure }.eventXs.getOrNull(idx) ?: return null
+            val bottomLineY = contentTopPx + system.systemIndex * systemHeightPx + spaceAbove + 4 * lineSpacing
+            return Offset(x, bottomLineY - (note.pitch.diatonic - clef.bottomLinePitch.diatonic) * lineSpacing / 2f)
+        }
+        fun moveSelectedByDegrees(degrees: Int): Boolean {
+            val s = currentState
+            val idx = selectedNoteIndex(s) ?: return false
+            val moved = s.movePitchByDegrees(s.cursorMeasure, idx, degrees)
+            if (moved === s) return false
+            currentOnMoveNote(moved)
+            (moved.melody.measures[moved.cursorMeasure].events[idx] as? Note)?.let { currentOnPreviewPitch(it.pitch) }
+            return true
+        }
+        val selectedNoteActions = if (editable && selectedNoteIndex(state) != null) {
+            listOf(
+                CustomAccessibilityAction("Monter d'un degré") { moveSelectedByDegrees(1) },
+                CustomAccessibilityAction("Descendre d'un degré") { moveSelectedByDegrees(-1) },
+            )
+        } else {
+            emptyList()
+        }
+
         Box(
             modifier = Modifier
                 .fillMaxSize()
@@ -1782,6 +1835,41 @@ private fun StaffCanvas(
                 modifier = Modifier
                     .width(canvasWidthDp)
                     .height(totalCanvasHeightDp)
+                    .semantics { customActions = selectedNoteActions }
+                    .then(if (editable) Modifier.pointerInput(lineSpacing, systemHeightPx, contentTopPx, spaceAbove, clef) {
+                        // Glisser vertical depuis la tête de la note sélectionnée ; ailleurs, le défilement garde la main.
+                        awaitEachGesture {
+                            val down = awaitFirstDown(requireUnconsumed = false)
+                            val origin = currentState
+                            val center = selectedNoteCenter(origin) ?: return@awaitEachGesture
+                            val reach = lineSpacing * 1.3f
+                            if (abs(down.position.x - center.x) > reach || abs(down.position.y - center.y) > reach) {
+                                return@awaitEachGesture
+                            }
+                            val idx = selectedNoteIndex(origin) ?: return@awaitEachGesture
+                            val slop = awaitVerticalTouchSlopOrCancellation(down.id) { change, _ -> change.consume() }
+                                ?: return@awaitEachGesture
+                            val stepPx = lineSpacing / 2f
+                            var applied = 0
+                            var travelled = slop.position.y - down.position.y
+                            fun follow() {
+                                val degrees = (-travelled / stepPx).roundToInt()
+                                if (degrees == applied) return
+                                // Chaque pas repart de l'état initial : un seul pas d'annulation par geste.
+                                val moved = if (degrees == 0) origin else origin.movePitchByDegrees(origin.cursorMeasure, idx, degrees)
+                                applied = degrees
+                                currentOnMoveNote(moved)
+                                (moved.melody.measures[moved.cursorMeasure].events[idx] as? Note)
+                                    ?.let { currentOnPreviewPitch(it.pitch) }
+                            }
+                            follow()
+                            verticalDrag(slop.id) { change ->
+                                travelled = change.position.y - down.position.y
+                                change.consume()
+                                follow()
+                            }
+                        }
+                    } else Modifier)
                     .then(if (editable) Modifier.pointerInput(systemLayouts, melody, systemHeightPx, contentTopPx) {
                         detectTapGestures { offset ->
                             val sysIdx = ((offset.y - contentTopPx) / systemHeightPx).toInt()

@@ -189,7 +189,29 @@ data class EditorState(
         return insertEvent(Note(soundingPitchFor(displayedPitch), effectiveDuration))
     }
 
-    fun toggleConcertPitchView(): EditorState = copy(concertPitchView = !concertPitchView)
+    /**
+     * Déplace une note de [degrees] degrés sur la portée de la vue courante (positif = vers l'aigu).
+     * L'altération vient de l'armure affichée ; en vue écrite, le son réel stocké suit la transposition.
+     * Sans effet si l'événement n'est pas une note ou si la hauteur sort de la plage MIDI.
+     */
+    fun movePitchByDegrees(measure: Int, eventIndex: Int, degrees: Int): EditorState {
+        if (degrees == 0) return this
+        val event = melody.measures.getOrNull(measure)?.events?.getOrNull(eventIndex) as? Note ?: return this
+        val shown = displayedMelody
+        val shownNote = shown.measures.getOrNull(measure)?.events?.getOrNull(eventIndex) as? Note ?: return this
+        val target = Pitch.natural(shownNote.pitch.diatonic + degrees)
+        val displayed = target.copy(alter = shown.key.diatonicAlter(target.step))
+        val sounding = soundingPitchFor(displayed)
+        if (sounding.midi !in 0..127 || sounding == event.pitch) return this
+        val base = pushUndo()
+        val measures = base.melody.measures.toMutableList()
+        val events = measures[measure].events.toMutableList()
+        events[eventIndex] = event.copy(pitch = sounding)
+        measures[measure] = Measure(events)
+        return base.copy(melody = base.melody.copy(measures = measures))
+    }
+
+    fun toggleConcertPitchView(): EditorState =copy(concertPitchView = !concertPitchView)
 
     fun insertNote(soundingPitch: Pitch): EditorState {
         val spelled = if (soundingPitch.alter != 0) {
