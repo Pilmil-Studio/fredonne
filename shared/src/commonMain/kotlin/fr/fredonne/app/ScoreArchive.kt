@@ -116,12 +116,12 @@ class ScoreHistory(
 
 /** Ancienneté lisible, sans dépendre du format de date de la plateforme. */
 internal fun formatAge(nowMs: Long, thenMs: Long): String {
-    if (thenMs <= 0L) return "à une date inconnue"
+    if (thenMs <= 0L) return tr("à une date inconnue", "at an unknown date")
     val minutes = ((nowMs - thenMs) / 60_000L).coerceAtLeast(0L)
     return when {
-        minutes < 1 -> "à l’instant"
-        minutes < 60 -> "il y a $minutes min"
-        minutes < 24 * 60 -> "il y a ${minutes / 60} h"
-        else -> "il y a ${minutes / (24 * 60)} j"
+        minutes < 1 -> tr("à l’instant", "just now")
+        minutes < 60 -> tr("il y a $minutes min", "$minutes min ago")
+        minutes < 24 * 60 -> tr("il y a ${minutes / 60} h", "${minutes / 60} h ago")
+        else -> tr("il y a ${minutes / (24 * 60)} j", "${minutes / (24 * 60)} d ago")
     }
 }

@@ -79,7 +79,7 @@ internal fun PupitreScreen(
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = state.title.ifBlank { "Sans titre" },
+                            text = state.title.ifBlank { tr("Sans titre", "Untitled") },
                             fontSize = 14.sp,
                             fontWeight = FontWeight.SemiBold,
                             color = palette.ink,
@@ -91,7 +91,7 @@ internal fun PupitreScreen(
                     }
                     OutlinedButton(onClick = onDismiss, modifier = Modifier.heightIn(min = 48.dp)) {
                         Icon(Icons.Default.Close, contentDescription = null)
-                        Text("Fermer")
+                        Text(tr("Fermer", "Close"))
                     }
                 }
 
@@ -118,29 +118,29 @@ internal fun PupitreScreen(
                                 imageVector = if (isPlaying) Icons.Default.Stop else Icons.Default.PlayArrow,
                                 contentDescription = null,
                             )
-                            Text(if (isPlaying) "Arrêter" else "Lire", fontSize = 18.sp)
+                            Text(if (isPlaying) tr("Arrêter", "Stop") else tr("Lire", "Play"), fontSize = 18.sp)
                         }
-                        PupitreToggle("Boucle", state.loopEnabled) { onUpdateState(state.toggleLoop()) }
-                        PupitreToggle("Métronome", state.metronomeDuringPlayback) {
+                        PupitreToggle(tr("Boucle", "Loop"), state.loopEnabled) { onUpdateState(state.toggleLoop()) }
+                        PupitreToggle(tr("Métronome", "Metronome"), state.metronomeDuringPlayback) {
                             onUpdateState(state.toggleMetronomeDuringPlayback())
                         }
-                        PupitreToggle("Décompte", state.countInBeforePlayback) {
+                        PupitreToggle(tr("Décompte", "Count-in"), state.countInBeforePlayback) {
                             onUpdateState(state.toggleCountIn())
                         }
                         PupitreAction(
                             label = "A−",
-                            description = "Réduire la portée",
+                            description = tr("Réduire la portée", "Zoom out the staff"),
                             enabled = zoomPercent > ZOOM_MIN,
                         ) { zoomPercent = (zoomPercent - ZOOM_STEP).coerceAtLeast(ZOOM_MIN) }
                         PupitreAction(
                             label = "A+",
-                            description = "Agrandir la portée, $zoomPercent %",
+                            description = tr("Agrandir la portée, $zoomPercent %", "Zoom in the staff, $zoomPercent %"),
                             enabled = zoomPercent < ZOOM_MAX,
                         ) { zoomPercent = (zoomPercent + ZOOM_STEP).coerceAtMost(ZOOM_MAX) }
                     }
 
                     ControlRow {
-                        Text("Vitesse", fontSize = 14.sp, color = palette.muted)
+                        Text(tr("Vitesse", "Speed"), fontSize = 14.sp, color = palette.muted)
                         PracticeLoop.PRESET_SPEEDS.forEach { speed ->
                             PupitreToggle("${speed}×", state.playbackSpeed == speed) {
                                 onUpdateState(state.setPlaybackSpeed(speed))
@@ -151,20 +151,20 @@ internal fun PupitreScreen(
                     if (state.loopEnabled) {
                         ControlRow {
                             Text(
-                                "Mesures ${state.loopStartMeasure + 1} à ${state.loopEndMeasure + 1}",
+                                tr("Mesures ${state.loopStartMeasure + 1} à ${state.loopEndMeasure + 1}", "Measures ${state.loopStartMeasure + 1} to ${state.loopEndMeasure + 1}"),
                                 fontSize = 14.sp,
                                 color = palette.muted,
                             )
-                            PupitreAction("Début −", "Reculer le début de la boucle", state.loopStartMeasure > 0) {
+                            PupitreAction(tr("Début −", "Start −"), tr("Reculer le début de la boucle", "Move the loop start back"), state.loopStartMeasure > 0) {
                                 onUpdateState(state.setLoopRange(state.loopStartMeasure - 1, state.loopEndMeasure))
                             }
-                            PupitreAction("Début +", "Avancer le début de la boucle", state.loopStartMeasure < state.loopEndMeasure) {
+                            PupitreAction(tr("Début +", "Start +"), tr("Avancer le début de la boucle", "Move the loop start forward"), state.loopStartMeasure < state.loopEndMeasure) {
                                 onUpdateState(state.setLoopRange(state.loopStartMeasure + 1, state.loopEndMeasure))
                             }
-                            PupitreAction("Fin −", "Reculer la fin de la boucle", state.loopEndMeasure > state.loopStartMeasure) {
+                            PupitreAction(tr("Fin −", "End −"), tr("Reculer la fin de la boucle", "Move the loop end back"), state.loopEndMeasure > state.loopStartMeasure) {
                                 onUpdateState(state.setLoopRange(state.loopStartMeasure, state.loopEndMeasure - 1))
                             }
-                            PupitreAction("Fin +", "Avancer la fin de la boucle", state.loopEndMeasure < lastMeasure) {
+                            PupitreAction(tr("Fin +", "End +"), tr("Avancer la fin de la boucle", "Move the loop end forward"), state.loopEndMeasure < lastMeasure) {
                                 onUpdateState(state.setLoopRange(state.loopStartMeasure, state.loopEndMeasure + 1))
                             }
                         }
@@ -190,7 +190,7 @@ private fun PupitreToggle(label: String, selected: Boolean, onClick: () -> Unit)
     val palette = LocalFredonnePalette.current
     val modifier = Modifier
         .heightIn(min = TargetHeight)
-        .semantics { stateDescription = if (selected) "activé" else "désactivé" }
+        .semantics { stateDescription = if (selected) tr("activé", "on") else tr("désactivé", "off") }
     if (selected) {
         Button(
             onClick = onClick,

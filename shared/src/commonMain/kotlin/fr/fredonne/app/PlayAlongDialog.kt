@@ -58,7 +58,7 @@ internal fun PlayAlongDialog(
     val melody = state.melody
     val bpm = state.tempoBpm.coerceAtLeast(1)
     val totalMs = remember(melody, bpm) { playAlongDurationMs(melody, bpm) }
-    val idleStatus = "Appuyez sur Démarrer : un décompte d’une mesure, puis jouez ou chantez la mélodie."
+    val idleStatus = tr("Appuyez sur Démarrer : un décompte d’une mesure, puis jouez ou chantez la mélodie.", "Tap Start: a one-measure count-in, then play or sing the melody.")
 
     var phase by remember { mutableStateOf(PlayAlongPhase.IDLE) }
     var status by remember { mutableStateOf(idleStatus) }
@@ -103,7 +103,7 @@ internal fun PlayAlongDialog(
         val finished = capture
         capture = null
         phase = PlayAlongPhase.SCORING
-        status = "Analyse en cours…"
+        status = tr("Analyse en cours…", "Analyzing…")
         scoringJob = scope.launch {
             val samples = finished?.finish() ?: FloatArray(0)
             val result = withContext(Dispatchers.Default) {
@@ -118,7 +118,7 @@ internal fun PlayAlongDialog(
             scoringJob = null
             if (result == null) {
                 phase = PlayAlongPhase.IDLE
-                status = "Aucun son capté. Rapprochez-vous du micro et réessayez."
+                status = tr("Aucun son capté. Rapprochez-vous du micro et réessayez.", "No sound captured. Move closer to the microphone and try again.")
             } else {
                 report = result
                 phase = PlayAlongPhase.RESULT
@@ -131,7 +131,7 @@ internal fun PlayAlongDialog(
         val mic = createLiveMicSession()
         if (mic == null) {
             phase = PlayAlongPhase.IDLE
-            status = "Capture micro indisponible sur cet appareil."
+            status = tr("Capture micro indisponible sur cet appareil.", "Microphone capture is not available on this device.")
             return
         }
         session = mic
@@ -141,11 +141,11 @@ internal fun PlayAlongDialog(
         if (!started) {
             stopMicAndCapture()
             phase = PlayAlongPhase.IDLE
-            status = "Impossible de démarrer le microphone. Réessayez."
+            status = tr("Impossible de démarrer le microphone. Réessayez.", "Could not start the microphone. Try again.")
             return
         }
         phase = PlayAlongPhase.RECORDING
-        status = "Jouez la mélodie. L’analyse démarre à la fin, ou appuyez sur Terminer."
+        status = tr("Jouez la mélodie. L’analyse démarre à la fin, ou appuyez sur Terminer.", "Play the melody. The analysis starts at the end, or tap Finish.")
         elapsedMs = 0L
         val mark = TimeSource.Monotonic.markNow()
         progressJob = scope.launch {
@@ -162,7 +162,7 @@ internal fun PlayAlongDialog(
         val beatMs = (60_000L / bpm).coerceAtLeast(1L)
         report = null
         phase = PlayAlongPhase.COUNTDOWN
-        status = "Décompte… jouez dès la fin des clics."
+        status = tr("Décompte… jouez dès la fin des clics.", "Count-in… start playing when the clicks end.")
         countdownJob = scope.launch {
             try {
                 for (beat in 1..beats) {
@@ -189,14 +189,14 @@ internal fun PlayAlongDialog(
             stopCountdown()
             player.stop()
             phase = PlayAlongPhase.IDLE
-            status = "Décompte interrompu. Réessayez."
+            status = tr("Décompte interrompu. Réessayez.", "Count-in interrupted. Try again.")
         }
         if (phase == PlayAlongPhase.RECORDING) {
             progressJob?.cancel()
             progressJob = null
             stopMicAndCapture()
             phase = PlayAlongPhase.IDLE
-            status = "Enregistrement interrompu. Réessayez."
+            status = tr("Enregistrement interrompu. Réessayez.", "Recording interrupted. Try again.")
         }
     }
 
@@ -220,7 +220,7 @@ internal fun PlayAlongDialog(
             cancelAll()
             onDismiss()
         },
-        title = { Text("Joue avec moi") },
+        title = { Text(tr("Joue avec moi", "Play along")) },
         text = {
             Column(
                 modifier = Modifier
@@ -232,7 +232,7 @@ internal fun PlayAlongDialog(
 
                 when (phase) {
                     PlayAlongPhase.COUNTDOWN -> Text(
-                        "Temps $countdownBeat / ${melody.time.beats}",
+                        tr("Temps $countdownBeat / ${melody.time.beats}", "Beat $countdownBeat / ${melody.time.beats}"),
                         fontSize = 28.sp,
                         fontWeight = FontWeight.Bold,
                         color = palette.sage,
@@ -244,7 +244,7 @@ internal fun PlayAlongDialog(
                             ?.joinToString("  ") { humLiveNoteLabel(it.pitch.midi) }
                             .orEmpty()
                         Text(
-                            "Mesure ${measure + 1} / ${melody.measures.size}",
+                            tr("Mesure ${measure + 1} / ${melody.measures.size}", "Measure ${measure + 1} / ${melody.measures.size}"),
                             fontSize = 22.sp,
                             fontWeight = FontWeight.Bold,
                             color = palette.cursorTeal,
@@ -254,14 +254,14 @@ internal fun PlayAlongDialog(
                             progress = { (elapsedMs.toFloat() / totalMs.coerceAtLeast(1L)).coerceIn(0f, 1f) },
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .semantics { contentDescription = "Avancement dans la mélodie" },
+                                .semantics { contentDescription = tr("Avancement dans la mélodie", "Progress through the melody") },
                             color = palette.cursorTeal,
                         )
                     }
                     PlayAlongPhase.SCORING -> LinearProgressIndicator(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .semantics { contentDescription = "Analyse en cours" },
+                            .semantics { contentDescription = tr("Analyse en cours", "Analyzing") },
                         color = palette.sage,
                     )
                     PlayAlongPhase.RESULT -> report?.let { r ->
@@ -271,7 +271,7 @@ internal fun PlayAlongDialog(
                 }
 
                 if (melody.measures.isEmpty() && phase == PlayAlongPhase.IDLE) {
-                    Text("La portée est vide : saisissez d’abord une mélodie.", color = palette.warnAmber)
+                    Text(tr("La portée est vide : saisissez d’abord une mélodie.", "The staff is empty: enter a melody first."), color = palette.warnAmber)
                 }
 
                 val canStart = melody.measures.isNotEmpty() && totalMs > 0
@@ -286,9 +286,9 @@ internal fun PlayAlongDialog(
                             .fillMaxWidth()
                             .heightIn(min = 48.dp)
                             .semantics {
-                                contentDescription = if (phase == PlayAlongPhase.RESULT) "Rejouer" else "Démarrer le décompte"
+                                contentDescription = if (phase == PlayAlongPhase.RESULT) tr("Rejouer", "Play again") else tr("Démarrer le décompte", "Start the count-in")
                             },
-                    ) { Text(if (phase == PlayAlongPhase.RESULT) "Recommencer" else "Démarrer") }
+                    ) { Text(if (phase == PlayAlongPhase.RESULT) tr("Recommencer", "Start over") else tr("Démarrer", "Start")) }
                     PlayAlongPhase.COUNTDOWN -> OutlinedButton(
                         onClick = {
                             stopCountdown()
@@ -299,15 +299,15 @@ internal fun PlayAlongDialog(
                         modifier = Modifier
                             .fillMaxWidth()
                             .heightIn(min = 48.dp)
-                            .semantics { contentDescription = "Annuler le décompte" },
-                    ) { Text("Annuler") }
+                            .semantics { contentDescription = tr("Annuler le décompte", "Cancel the count-in") },
+                    ) { Text(tr("Annuler", "Cancel")) }
                     PlayAlongPhase.RECORDING -> Button(
                         onClick = { finishRecording() },
                         modifier = Modifier
                             .fillMaxWidth()
                             .heightIn(min = 48.dp)
-                            .semantics { contentDescription = "Terminer et analyser" },
-                    ) { Text("Terminer") }
+                            .semantics { contentDescription = tr("Terminer et analyser", "Finish and analyze") },
+                    ) { Text(tr("Terminer", "Finish")) }
                     PlayAlongPhase.SCORING -> Unit
                 }
             }
@@ -319,7 +319,7 @@ internal fun PlayAlongDialog(
                     onDismiss()
                 },
                 modifier = Modifier.heightIn(min = 48.dp),
-            ) { Text("Fermer") }
+            ) { Text(tr("Fermer", "Close")) }
         },
     )
 }
@@ -329,28 +329,28 @@ private fun PlayAlongResult(report: PlayAlongReport, onWorkLoop: (PracticeLoop) 
     val palette = LocalFredonnePalette.current
     val percent = report.justPercent.roundToInt()
     Text(
-        "$percent % de notes justes",
+        tr("$percent % de notes justes", "$percent % of notes correct"),
         fontSize = 24.sp,
         fontWeight = FontWeight.Bold,
         color = if (percent >= 80) palette.sage else palette.warnAmber,
     )
     Text(
-        "${report.justCount} justes · ${report.wrongCount} fausses · ${report.missedCount} manquées sur ${report.notes.size}",
+        tr("${report.justCount} justes · ${report.wrongCount} fausses · ${report.missedCount} manquées sur ${report.notes.size}", "${report.justCount} correct · ${report.wrongCount} wrong · ${report.missedCount} missed out of ${report.notes.size}"),
         fontSize = 14.sp,
         color = palette.muted,
     )
     val late = report.notes.count { it.verdict != PlayAlongVerdict.MANQUEE && it.onTime == false && (it.onsetErrorMs ?: 0L) > 0L }
     val early = report.notes.count { it.verdict != PlayAlongVerdict.MANQUEE && it.onTime == false && (it.onsetErrorMs ?: 0L) < 0L }
     if (late + early > 0) {
-        Text("Rythme : $late en retard, $early en avance", fontSize = 14.sp, color = palette.muted)
+        Text(tr("Rythme : $late en retard, $early en avance", "Rhythm: $late late, $early early"), fontSize = 14.sp, color = palette.muted)
     }
 
     val faulty = report.notes.filter { !it.isClean }.groupBy { it.measureIndex }
     if (faulty.isEmpty()) {
-        Text("Aucune erreur : bravo !", color = palette.sage, fontWeight = FontWeight.SemiBold)
+        Text(tr("Aucune erreur : bravo !", "No mistakes: well done!"), color = palette.sage, fontWeight = FontWeight.SemiBold)
     } else {
         faulty.forEach { (measure, notes) ->
-            Text("Mesure ${measure + 1}", fontWeight = FontWeight.SemiBold, color = palette.ink)
+            Text(tr("Mesure ${measure + 1}", "Measure ${measure + 1}"), fontWeight = FontWeight.SemiBold, color = palette.ink)
             notes.forEach { note ->
                 val line = playAlongNoteLine(note) ?: return@forEach
                 val color = if (note.verdict == PlayAlongVerdict.JUSTE) palette.muted else palette.warnRed
@@ -361,14 +361,14 @@ private fun PlayAlongResult(report: PlayAlongReport, onWorkLoop: (PracticeLoop) 
 
     val loop = report.suggestedLoop()
     if (loop != null) {
-        val label = "Travailler la mesure la plus difficile"
+        val label = tr("Travailler la mesure la plus difficile", "Practice the hardest measure")
         Button(
             onClick = { onWorkLoop(loop) },
             modifier = Modifier
                 .fillMaxWidth()
                 .heightIn(min = 48.dp)
                 .semantics {
-                    contentDescription = "$label : mesure ${loop.startMeasure + 1}, vitesse ${(loop.speedFactor * 100).roundToInt()} %"
+                    contentDescription = tr("$label : mesure ${loop.startMeasure + 1}, vitesse ${(loop.speedFactor * 100).roundToInt()} %", "$label: measure ${loop.startMeasure + 1}, speed ${(loop.speedFactor * 100).roundToInt()} %")
                 },
         ) { Text(label) }
     }

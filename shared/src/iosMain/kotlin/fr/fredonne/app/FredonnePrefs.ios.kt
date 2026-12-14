@@ -38,10 +38,21 @@ class IosFredonnePrefs : FredonnePrefs {
             }
         }
 
+    override var language: String?
+        get() = defaults.stringForKey(KEY_LANGUAGE)
+        set(value) {
+            if (value == null) {
+                defaults.removeObjectForKey(KEY_LANGUAGE)
+            } else {
+                defaults.setObject(value, forKey = KEY_LANGUAGE)
+            }
+        }
+
     private companion object {
         const val KEY_ONBOARDED = "fredonne_onboarded"
         const val KEY_INSTRUMENT = "fredonne_preferred_instrument"
         const val KEY_KEYBOARD_OCTAVES = "fredonne_keyboard_octaves"
+        const val KEY_LANGUAGE = "fredonne_language"
     }
 }
 

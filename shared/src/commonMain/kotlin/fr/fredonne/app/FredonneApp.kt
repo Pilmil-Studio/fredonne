@@ -251,6 +251,11 @@ fun FredonneApp(
 ) {
     val palette = LocalFredonnePalette.current
     val prefs = rememberFredonnePrefs()
+    // Appliquée avant le premier texte ; null = automatique (langue du système).
+    var languagePref by remember {
+        Strings.language = AppLanguage.fromPreference(prefs.language)
+        mutableStateOf(prefs.language)
+    }
     val sessionStoreHolder = rememberSessionStore()
     val libraryStoreHolder = rememberScoreFolderStore(SCORES_FOLDER)
     val trashStoreHolder = rememberScoreFolderStore(TRASH_FOLDER)
@@ -475,11 +480,11 @@ fun FredonneApp(
     if (showSaveError) {
         AlertDialog(
             onDismissRequest = { showSaveError = false },
-            title = { Text("Enregistrement impossible") },
+            title = { Text(tr("Enregistrement impossible", "Could not save")) },
             text = {
                 Text(
-                    "La partition reste ouverte. Vérifiez l’espace disponible avant de réessayer. " +
-                        "Le bouton ci-dessous enregistre uniquement la partition en cours.",
+                    tr("La partition reste ouverte. Vérifiez l’espace disponible avant de réessayer. ", "The score stays open. Check the available storage before trying again. ") +
+                        tr("Le bouton ci-dessous enregistre uniquement la partition en cours.", "The button below saves only the current score."),
                 )
             },
             confirmButton = {
@@ -488,9 +493,9 @@ fun FredonneApp(
                         showSaveError = false
                         persist()
                     },
-                ) { Text("Enregistrer à nouveau") }
+                ) { Text(tr("Enregistrer à nouveau", "Save again")) }
             },
-            dismissButton = { TextButton(onClick = { showSaveError = false }) { Text("Fermer") } },
+            dismissButton = { TextButton(onClick = { showSaveError = false }) { Text(tr("Fermer", "Close")) } },
         )
     }
 
@@ -545,7 +550,7 @@ fun FredonneApp(
                 title = {
                     Column {
                         Text(
-                            text = if (lastWriteFailed) "Échec de l’enregistrement" else state.title.ifBlank { "Fredonne" },
+                            text = if (lastWriteFailed) tr("Échec de l’enregistrement", "Save failed") else state.title.ifBlank { "Fredonne" },
                             color = if (lastWriteFailed) palette.warnAmber else palette.ink,
                             fontWeight = FontWeight.SemiBold,
                             fontSize = 19.sp,
@@ -555,13 +560,13 @@ fun FredonneApp(
                         Text(
                             text = (
                                 if (state.isTransposingInstrument) {
-                                    "Écrit : ${formatKeyLabel(state.writtenKey)}" +
-                                        " · Réel : ${formatKeyLabel(state.soundingKey)}"
+                                    tr("Écrit : ${formatKeyLabel(state.writtenKey)}", "Written: ${formatKeyLabel(state.writtenKey)}") +
+                                        tr(" · Réel : ${formatKeyLabel(state.soundingKey)}", " · Concert: ${formatKeyLabel(state.soundingKey)}")
                                 } else {
                                     formatKeyLabel(state.displayedMelody.key)
                                 }
                                 ) + " · ${state.melody.time.beats}/${state.melody.time.unit}" +
-                                (state.instrument?.let { " · ${instrumentLabel(it)}" } ?: " · Sons réels (Ut)"),
+                                (state.instrument?.let { " · ${instrumentLabel(it)}" } ?: tr(" · Sons réels (Ut)", " · Concert pitch (C)")),
                             fontSize = 12.sp,
                             color = palette.muted,
                             maxLines = 1,
@@ -573,7 +578,7 @@ fun FredonneApp(
                     IconButton(onClick = { openLibrary() }) {
                         Icon(
                             imageVector = Icons.Default.LibraryMusic,
-                            contentDescription = "Mes partitions",
+                            contentDescription = tr("Mes partitions", "My scores"),
                             tint = palette.ink,
                         )
                     }
@@ -582,7 +587,7 @@ fun FredonneApp(
                     ) {
                         Icon(
                             imageVector = if (isPlaying) Icons.Default.Stop else Icons.Default.PlayArrow,
-                            contentDescription = if (isPlaying) "Arrêter" else "Écouter",
+                            contentDescription = if (isPlaying) tr("Arrêter", "Stop") else tr("Écouter", "Play"),
                             tint = palette.sage,
                         )
                     }
@@ -590,13 +595,13 @@ fun FredonneApp(
                         onClick = { state = state.undo() },
                         enabled = state.canUndo && !isPlaying,
                     ) {
-                        Icon(Icons.AutoMirrored.Filled.Undo, contentDescription = "Annuler")
+                        Icon(Icons.AutoMirrored.Filled.Undo, contentDescription = tr("Annuler", "Undo"))
                     }
                     IconButton(
                         onClick = { state = state.redo() },
                         enabled = state.canRedo && !isPlaying,
                     ) {
-                        Icon(Icons.AutoMirrored.Filled.Redo, contentDescription = "Rétablir")
+                        Icon(Icons.AutoMirrored.Filled.Redo, contentDescription = tr("Rétablir", "Redo"))
                     }
                     IconButton(onClick = { showOverflowMenu = true }) {
                         Icon(androidx.compose.material.icons.Icons.Default.MoreVert, contentDescription = "Menu")
@@ -606,21 +611,21 @@ fun FredonneApp(
                         onDismissRequest = { showOverflowMenu = false },
                     ) {
                         androidx.compose.material3.DropdownMenuItem(
-                            text = { Text("Mes partitions") },
+                            text = { Text(tr("Mes partitions", "My scores")) },
                             onClick = {
                                 showOverflowMenu = false
                                 openLibrary()
                             },
                         )
                         androidx.compose.material3.DropdownMenuItem(
-                            text = { Text("Mode pupitre") },
+                            text = { Text(tr("Mode pupitre", "Music stand mode")) },
                             onClick = {
                                 showOverflowMenu = false
                                 readingMode = true
                             },
                         )
                         androidx.compose.material3.DropdownMenuItem(
-                            text = { Text("Joue avec moi") },
+                            text = { Text(tr("Joue avec moi", "Play along")) },
                             onClick = {
                                 showOverflowMenu = false
                                 if (micPermission.granted) {
@@ -632,28 +637,28 @@ fun FredonneApp(
                             },
                         )
                         androidx.compose.material3.DropdownMenuItem(
-                            text = { Text("Réglages & Micro") },
+                            text = { Text(tr("Réglages & Micro", "Settings & Microphone")) },
                             onClick = {
                                 showOverflowMenu = false
                                 showSettingsDialog = true
                             },
                         )
                         androidx.compose.material3.DropdownMenuItem(
-                            text = { Text("Charger l'exemple (Frère Jacques)") },
+                            text = { Text(tr("Charger l'exemple (Frère Jacques)", "Load the example (Frère Jacques)")) },
                             onClick = {
                                 showOverflowMenu = false
                                 openContent(state.loadSampleMelody())
                             },
                         )
                         androidx.compose.material3.DropdownMenuItem(
-                            text = { Text("Effacer la portée") },
+                            text = { Text(tr("Effacer la portée", "Clear the staff")) },
                             onClick = {
                                 showOverflowMenu = false
                                 showConfirmClearDialog = true
                             },
                         )
                         androidx.compose.material3.DropdownMenuItem(
-                            text = { Text("À propos") },
+                            text = { Text(tr("À propos", "About")) },
                             onClick = {
                                 showOverflowMenu = false
                                 showAboutDialog = true
@@ -692,25 +697,25 @@ fun FredonneApp(
                     AssistChip(
                         onClick = { showKeyDialog = true },
                         label = {
-                            Text("Sons réels · ${formatKeyLabel(state.melody.key)} (${state.melody.time.beats}/${state.melody.time.unit})")
+                            Text(tr("Sons réels · ${formatKeyLabel(state.melody.key)} (${state.melody.time.beats}/${state.melody.time.unit})", "Concert pitch · ${formatKeyLabel(state.melody.key)} (${state.melody.time.beats}/${state.melody.time.unit})"))
                         },
                     )
                     AssistChip(
                         onClick = { showInstrumentDialog = true },
                         label = {
-                            Text(state.instrument?.let { instrumentLabel(it) } ?: "Instrument : En Ut (standard)")
+                            Text(state.instrument?.let { instrumentLabel(it) } ?: tr("Instrument : En Ut (standard)", "Instrument: in C (standard)"))
                         },
                     )
                     if (state.isTransposingInstrument) {
                         FilterChip(
                             selected = state.concertPitchView,
                             onClick = { state = state.toggleConcertPitchView() },
-                            label = { Text(if (state.concertPitchView) "Sons réels" else "Notes écrites") },
+                            label = { Text(if (state.concertPitchView) tr("Sons réels", "Concert pitch") else tr("Notes écrites", "Written notes")) },
                             modifier = Modifier.semantics {
                                 contentDescription = if (state.concertPitchView) {
-                                    "Affichage et saisie en sons réels. Passer aux notes écrites pour l'instrument"
+                                    tr("Affichage et saisie en sons réels. Passer aux notes écrites pour l'instrument", "Display and input in concert pitch. Switch to the instrument's written notes")
                                 } else {
-                                    "Affichage et saisie en notes écrites pour l'instrument. Passer aux sons réels"
+                                    tr("Affichage et saisie en notes écrites pour l'instrument. Passer aux sons réels", "Display and input in the instrument's written notes. Switch to concert pitch")
                                 }
                             },
                         )
@@ -720,7 +725,7 @@ fun FredonneApp(
                             formatsStartInImport = false
                             showFormatsDialog = true
                         },
-                        label = { Text("Exporter · Importer") },
+                        label = { Text(tr("Exporter · Importer", "Export · Import")) },
                     )
                     AssistChip(
                         onClick = { showRehearsalDialog = true },
@@ -729,7 +734,7 @@ fun FredonneApp(
                                 if (state.loopEnabled) append(" · M${state.loopStartMeasure + 1}-${state.loopEndMeasure + 1}")
                                 if (state.playbackSpeed != 1.0) append(" · ${state.playbackSpeed}×")
                             }
-                            Text("Répéter$suffix")
+                            Text(tr("Répéter$suffix", "Practice$suffix"))
                         },
                     )
                     AssistChip(
@@ -741,7 +746,7 @@ fun FredonneApp(
                                 micPermission.request()
                             }
                         },
-                        label = { Text("Accordeur") },
+                        label = { Text(tr("Accordeur", "Tuner")) },
                     )
                     AssistChip(
                         onClick = {
@@ -752,7 +757,7 @@ fun FredonneApp(
                                 micPermission.request()
                             }
                         },
-                        label = { Text("Fredonner") },
+                        label = { Text(tr("Fredonner", "Hum")) },
                     )
                     FilterChip(
                         selected = !lyricsInputMode,
@@ -771,7 +776,7 @@ fun FredonneApp(
                                 if (!note?.lyric.isNullOrBlank()) append(" : ${note?.lyric}")
                                 if (note?.breathMark == true) append(" '")
                             }
-                            Text("Paroles$detail")
+                            Text(tr("Paroles$detail", "Lyrics$detail"))
                         },
                     )
                 }
@@ -835,13 +840,13 @@ fun FredonneApp(
                             onClick = { state = state.moveCursorLeft() },
                             modifier = Modifier.size(34.dp),
                         ) {
-                            Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, contentDescription = "Curseur gauche")
+                            Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, contentDescription = tr("Curseur gauche", "Cursor left"))
                         }
                         IconButton(
                             onClick = { state = state.moveCursorRight() },
                             modifier = Modifier.size(34.dp),
                         ) {
-                            Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = "Curseur droit")
+                            Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = tr("Curseur droit", "Cursor right"))
                         }
                         val backspaceInteraction = remember { MutableInteractionSource() }
                         val isBackspacePressed by backspaceInteraction.collectIsPressedAsState()
@@ -864,8 +869,8 @@ fun FredonneApp(
                                     interactionSource = backspaceInteraction,
                                     indication = null,
                                     role = Role.Button,
-                                    onClickLabel = "Supprimer la note avant le curseur",
-                                    onLongClickLabel = "Effacer en continu",
+                                    onClickLabel = tr("Supprimer la note avant le curseur", "Delete the note before the cursor"),
+                                    onLongClickLabel = tr("Effacer en continu", "Keep deleting"),
                                     // Au toucher, la boucle ci-dessus gère l'appui long ; l'action d'accessibilité supprime une note.
                                     onLongClick = { if (!isBackspacePressed) latestDelete() },
                                     onClick = { latestDelete() },
@@ -874,7 +879,7 @@ fun FredonneApp(
                         ) {
                             Icon(
                                 Icons.AutoMirrored.Filled.Backspace,
-                                contentDescription = "Supprimer la note. Maintenir l'appui pour effacer en continu.",
+                                contentDescription = tr("Supprimer la note. Maintenir l'appui pour effacer en continu.", "Delete the note. Press and hold to keep deleting."),
                             )
                         }
                     }
@@ -1052,17 +1057,17 @@ fun FredonneApp(
     if (showMicDeniedDialog) {
         AlertDialog(
             onDismissRequest = { showMicDeniedDialog = false },
-            title = { Text("Micro refusé") },
-            text = { Text("L'accordeur et « Fredonner » ont besoin du micro. Vous pouvez l'autoriser dans les réglages du système.") },
+            title = { Text(tr("Micro refusé", "Microphone denied")) },
+            text = { Text(tr("L'accordeur et « Fredonner » ont besoin du micro. Vous pouvez l'autoriser dans les réglages du système.", "The tuner and “Hum” need the microphone. You can allow it in the system settings.")) },
             confirmButton = {
                 TextButton(
                     onClick = {
                         showMicDeniedDialog = false
                         micPermission.openSettings()
                     },
-                ) { Text("Réglages système") }
+                ) { Text(tr("Réglages système", "System settings")) }
             },
-            dismissButton = { TextButton(onClick = { showMicDeniedDialog = false }) { Text("Fermer") } },
+            dismissButton = { TextButton(onClick = { showMicDeniedDialog = false }) { Text(tr("Fermer", "Close")) } },
         )
     }
 
@@ -1096,8 +1101,8 @@ fun FredonneApp(
     if (showConfirmClearDialog) {
         AlertDialog(
             onDismissRequest = { showConfirmClearDialog = false },
-            title = { Text("Effacer la portée ?") },
-            text = { Text("Toutes les notes saisies seront supprimées (vous pourrez encore utiliser Annuler).") },
+            title = { Text(tr("Effacer la portée ?", "Clear the staff?")) },
+            text = { Text(tr("Toutes les notes saisies seront supprimées (vous pourrez encore utiliser Annuler).", "All entered notes will be deleted (you can still use Undo).")) },
             confirmButton = {
                 TextButton(
                     onClick = {
@@ -1105,10 +1110,10 @@ fun FredonneApp(
                         state = state.clearAll()
                         showConfirmClearDialog = false
                     },
-                ) { Text("Effacer") }
+                ) { Text(tr("Effacer", "Clear")) }
             },
             dismissButton = {
-                TextButton(onClick = { showConfirmClearDialog = false }) { Text("Annuler") }
+                TextButton(onClick = { showConfirmClearDialog = false }) { Text(tr("Annuler", "Cancel")) }
             },
         )
     }
@@ -1118,6 +1123,12 @@ fun FredonneApp(
             referenceA4Hz = state.tunerReferenceA4Hz,
             onChangeReferenceA4 = { hz -> state = state.setTunerReferenceA4Hz(hz) },
             micPermission = micPermission,
+            languagePref = languagePref,
+            onChangeLanguage = {
+                languagePref = it
+                prefs.language = it
+                Strings.language = AppLanguage.fromPreference(it)
+            },
             onDismiss = { showSettingsDialog = false },
         )
     }
@@ -1160,7 +1171,7 @@ fun FredonneApp(
                 val blank = EditorState(instrument = prefs.preferredInstrumentId?.let(Instruments::byId))
                 val result = autosaver.delete(entry.id, CurrentScore(currentScoreId, state), blank)
                 if (!result.saved) {
-                    libraryError = "La partition n’a pas été mise à la corbeille. Vérifiez l’espace disponible, puis réessayez."
+                    libraryError = tr("La partition n’a pas été mise à la corbeille. Vérifiez l’espace disponible, puis réessayez.", "The score was not moved to the trash. Check the available storage, then try again.")
                 } else if (applyResult(result) && wasOpen) {
                     stopPlayback()
                     state = result.score.state
@@ -1178,13 +1189,13 @@ fun FredonneApp(
             },
             onRestoreDeleted = { entry ->
                 if (!libraryRepository.restoreDeleted(entry.id)) {
-                    libraryError = "Restauration impossible. La partition reste dans la corbeille. Vérifiez l’espace disponible, puis réessayez."
+                    libraryError = tr("Restauration impossible. La partition reste dans la corbeille. Vérifiez l’espace disponible, puis réessayez.", "Could not restore. The score stays in the trash. Check the available storage, then try again.")
                 }
                 refreshLibrary()
             },
             onDeleteForever = { entry ->
                 if (!libraryRepository.deleteForever(entry.id)) {
-                    libraryError = "Suppression impossible. La partition reste dans la corbeille."
+                    libraryError = tr("Suppression impossible. La partition reste dans la corbeille.", "Could not delete. The score stays in the trash.")
                 }
                 refreshLibrary()
             },
@@ -1195,9 +1206,9 @@ fun FredonneApp(
     libraryError?.let { message ->
         AlertDialog(
             onDismissRequest = { libraryError = null },
-            title = { Text("Action impossible") },
+            title = { Text(tr("Action impossible", "Action not possible")) },
             text = { Text(message) },
-            confirmButton = { TextButton(onClick = { libraryError = null }) { Text("Fermer") } },
+            confirmButton = { TextButton(onClick = { libraryError = null }) { Text(tr("Fermer", "Close")) } },
         )
     }
 }
@@ -1242,12 +1253,12 @@ private fun ScoreLibraryScreen(
                     ),
                     navigationIcon = {
                         IconButton(onClick = onDismiss) {
-                            Icon(Icons.Default.Close, contentDescription = "Fermer")
+                            Icon(Icons.Default.Close, contentDescription = tr("Fermer", "Close"))
                         }
                     },
                     title = {
                         Text(
-                            text = "Mes partitions",
+                            text = tr("Mes partitions", "My scores"),
                             fontWeight = FontWeight.SemiBold,
                             fontSize = 19.sp,
                         )
@@ -1261,7 +1272,7 @@ private fun ScoreLibraryScreen(
                                 tint = palette.sage,
                             )
                             Spacer(Modifier.width(4.dp))
-                            Text("Nouvelle", color = palette.sage, fontWeight = FontWeight.SemiBold)
+                            Text(tr("Nouvelle", "New"), color = palette.sage, fontWeight = FontWeight.SemiBold)
                         }
                     },
                 )
@@ -1292,7 +1303,7 @@ private fun ScoreLibraryScreen(
                         verticalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
                         Text(
-                            text = if (currentScoreId != null) "Partition ouverte (enregistrement automatique)" else "Partition en cours",
+                            text = if (currentScoreId != null) tr("Partition ouverte (enregistrement automatique)", "Open score (saved automatically)") else tr("Partition en cours", "Current score"),
                             fontWeight = FontWeight.SemiBold,
                             fontSize = 14.sp,
                             color = palette.sage,
@@ -1300,8 +1311,8 @@ private fun ScoreLibraryScreen(
                         OutlinedTextField(
                             value = titleDraft,
                             onValueChange = { titleDraft = it },
-                            label = { Text("Titre de la partition") },
-                            placeholder = { Text("Ex. Valse en La mineur") },
+                            label = { Text(tr("Titre de la partition", "Score title")) },
+                            placeholder = { Text(tr("Ex. Valse en La mineur", "E.g. Waltz in A minor")) },
                             singleLine = true,
                             modifier = Modifier.fillMaxWidth(),
                         )
@@ -1316,13 +1327,13 @@ private fun ScoreLibraryScreen(
                             ) {
                                 Icon(Icons.Default.Save, contentDescription = null, modifier = Modifier.size(18.dp))
                                 Spacer(Modifier.width(6.dp))
-                                Text(if (currentScoreId != null) "Mettre à jour" else "Enregistrer")
+                                Text(if (currentScoreId != null) tr("Mettre à jour", "Update") else tr("Enregistrer", "Save"))
                             }
                             if (currentScoreId != null) {
                                 OutlinedButton(
                                     onClick = { onSaveCurrent(titleDraft, true) },
                                 ) {
-                                    Text("Copie")
+                                    Text(tr("Copie", "Copy"))
                                 }
                             }
                         }
@@ -1330,7 +1341,7 @@ private fun ScoreLibraryScreen(
                 }
 
                 Text(
-                    text = "Partitions enregistrées (${entries.size})",
+                    text = tr("Partitions enregistrées (${entries.size})", "Saved scores (${entries.size})"),
                     fontWeight = FontWeight.SemiBold,
                     fontSize = 15.sp,
                     color = palette.ink,
@@ -1344,7 +1355,7 @@ private fun ScoreLibraryScreen(
                         modifier = Modifier.fillMaxWidth(),
                     ) {
                         Text(
-                            text = "Aucune partition enregistrée pour l'instant. Donnez un titre ci-dessus puis touchez « Enregistrer ».",
+                            text = tr("Aucune partition enregistrée pour l'instant. Donnez un titre ci-dessus puis touchez « Enregistrer ».", "No saved score yet. Enter a title above, then tap “Save”."),
                             color = palette.muted,
                             fontSize = 14.sp,
                             modifier = Modifier.padding(16.dp),
@@ -1360,7 +1371,7 @@ private fun ScoreLibraryScreen(
                             append("${s.melody.time.beats}/${s.melody.time.unit}")
                             append(" · ")
                             val count = s.melody.measures.size
-                            append(if (count > 1) "$count mesures" else "1 mesure")
+                            append(if (count > 1) tr("$count mesures", "$count measures") else tr("1 mesure", "1 measure"))
                             s.instrument?.let {
                                 append(" · ")
                                 append(instrumentLabel(it))
@@ -1390,7 +1401,7 @@ private fun ScoreLibraryScreen(
                                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                                     ) {
                                         Text(
-                                            text = s.title.ifBlank { "Sans titre" },
+                                            text = s.title.ifBlank { tr("Sans titre", "Untitled") },
                                             fontWeight = FontWeight.SemiBold,
                                             fontSize = 16.sp,
                                             color = palette.ink,
@@ -1403,7 +1414,7 @@ private fun ScoreLibraryScreen(
                                                 color = palette.sage.copy(alpha = 0.14f),
                                             ) {
                                                 Text(
-                                                    text = "Ouverte",
+                                                    text = tr("Ouverte", "Open"),
                                                     fontSize = 11.sp,
                                                     fontWeight = FontWeight.Medium,
                                                     color = palette.sage,
@@ -1423,14 +1434,14 @@ private fun ScoreLibraryScreen(
                                 IconButton(onClick = { historyId = entry.id }) {
                                     Icon(
                                         imageVector = Icons.Default.History,
-                                        contentDescription = "Historique de ${s.title.ifBlank { "Sans titre" }}",
+                                        contentDescription = tr("Historique de ${s.title.ifBlank { "Sans titre" }}", "History of ${s.title.ifBlank { "Untitled" }}"),
                                         tint = palette.sage,
                                     )
                                 }
                                 IconButton(onClick = { pendingDelete = entry }) {
                                     Icon(
                                         imageVector = Icons.Default.Delete,
-                                        contentDescription = "Mettre à la corbeille ${s.title.ifBlank { "Sans titre" }}",
+                                        contentDescription = tr("Mettre à la corbeille ${s.title.ifBlank { "Sans titre" }}", "Move ${s.title.ifBlank { "Untitled" }} to the trash"),
                                         tint = palette.warnRed,
                                     )
                                 }
@@ -1441,7 +1452,7 @@ private fun ScoreLibraryScreen(
 
                 if (deletedEntries == null) {
                     Text(
-                        text = "La corbeille ne peut pas être lue pour le moment. Fermez puis rouvrez cet écran.",
+                        text = tr("La corbeille ne peut pas être lue pour le moment. Fermez puis rouvrez cet écran.", "The trash cannot be read right now. Close and reopen this screen."),
                         color = palette.muted,
                         fontSize = 14.sp,
                     )
@@ -1449,16 +1460,16 @@ private fun ScoreLibraryScreen(
                     TextButton(onClick = { showDeleted = !showDeleted }) {
                         Text(
                             text = if (showDeleted) {
-                                "Masquer la corbeille (${deletedEntries.size})"
+                                tr("Masquer la corbeille (${deletedEntries.size})", "Hide the trash (${deletedEntries.size})")
                             } else {
-                                "Afficher la corbeille (${deletedEntries.size})"
+                                tr("Afficher la corbeille (${deletedEntries.size})", "Show the trash (${deletedEntries.size})")
                             },
                             color = palette.sage,
                         )
                     }
                     if (showDeleted) {
                         deletedEntries.forEach { entry ->
-                            val name = entry.state.title.ifBlank { "Sans titre" }
+                            val name = entry.state.title.ifBlank { tr("Sans titre", "Untitled") }
                             Surface(
                                 shape = RoundedCornerShape(14.dp),
                                 color = palette.card,
@@ -1469,10 +1480,10 @@ private fun ScoreLibraryScreen(
                                     Text(name, fontWeight = FontWeight.SemiBold, fontSize = 16.sp, color = palette.ink)
                                     Text(scoreSummary(entry.state), fontSize = 12.sp, color = palette.muted)
                                     TextButton(onClick = { onRestoreDeleted(entry) }) {
-                                        Text("Restaurer", color = palette.sage)
+                                        Text(tr("Restaurer", "Restore"), color = palette.sage)
                                     }
                                     TextButton(onClick = { pendingPurge = entry }) {
-                                        Text("Supprimer définitivement", color = palette.warnRed)
+                                        Text(tr("Supprimer définitivement", "Delete permanently"), color = palette.warnRed)
                                     }
                                 }
                             }
@@ -1487,9 +1498,9 @@ private fun ScoreLibraryScreen(
     pendingDelete?.let { target ->
         AlertDialog(
             onDismissRequest = { pendingDelete = null },
-            title = { Text("Mettre à la corbeille ?") },
+            title = { Text(tr("Mettre à la corbeille ?", "Move to the trash?")) },
             text = {
-                Text("Vous pourrez restaurer « ${target.state.title.ifBlank { "Sans titre" }} » depuis la corbeille.")
+                Text(tr("Vous pourrez restaurer « ${target.state.title.ifBlank { "Sans titre" }} » depuis la corbeille.", "You can restore “${target.state.title.ifBlank { "Untitled" }}” from the trash."))
             },
             confirmButton = {
                 TextButton(
@@ -1498,12 +1509,12 @@ private fun ScoreLibraryScreen(
                         pendingDelete = null
                     },
                 ) {
-                    Text("Mettre à la corbeille", color = palette.warnRed)
+                    Text(tr("Mettre à la corbeille", "Move to the trash"), color = palette.warnRed)
                 }
             },
             dismissButton = {
                 TextButton(onClick = { pendingDelete = null }) {
-                    Text("Annuler")
+                    Text(tr("Annuler", "Cancel"))
                 }
             },
         )
@@ -1512,9 +1523,9 @@ private fun ScoreLibraryScreen(
     pendingPurge?.let { target ->
         AlertDialog(
             onDismissRequest = { pendingPurge = null },
-            title = { Text("Supprimer définitivement ?") },
+            title = { Text(tr("Supprimer définitivement ?", "Delete permanently?")) },
             text = {
-                Text("« ${target.state.title.ifBlank { "Sans titre" }} » et son historique seront effacés. Impossible d’annuler.")
+                Text(tr("« ${target.state.title.ifBlank { "Sans titre" }} » et son historique seront effacés. Impossible d’annuler.", "“${target.state.title.ifBlank { "Untitled" }}” and its history will be erased. This cannot be undone."))
             },
             confirmButton = {
                 TextButton(
@@ -1523,10 +1534,10 @@ private fun ScoreLibraryScreen(
                         pendingPurge = null
                     },
                 ) {
-                    Text("Supprimer définitivement", color = palette.warnRed)
+                    Text(tr("Supprimer définitivement", "Delete permanently"), color = palette.warnRed)
                 }
             },
-            dismissButton = { TextButton(onClick = { pendingPurge = null }) { Text("Annuler") } },
+            dismissButton = { TextButton(onClick = { pendingPurge = null }) { Text(tr("Annuler", "Cancel")) } },
         )
     }
 
@@ -1535,28 +1546,28 @@ private fun ScoreLibraryScreen(
         val now = remember(id) { epochMillis() }
         AlertDialog(
             onDismissRequest = { historyId = null },
-            title = { Text("Historique") },
+            title = { Text(tr("Historique", "History")) },
             text = {
                 Column(
                     modifier = Modifier.verticalScroll(rememberScrollState()),
                     verticalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
                     when {
-                        versions == null -> Text("L’historique ne peut pas être lu pour le moment.")
+                        versions == null -> Text(tr("L’historique ne peut pas être lu pour le moment.", "The history cannot be read right now."))
                         versions.isEmpty() -> Text(
-                            "Aucune version antérieure. Fredonne en garde quand le contenu change, " +
-                                "en les espaçant d’au moins 10 minutes sauf effacement important.",
+                            tr("Aucune version antérieure. Fredonne en garde quand le contenu change, ", "No earlier version. Fredonne keeps one when the content changes, ") +
+                                tr("en les espaçant d’au moins 10 minutes sauf effacement important.", "at least 10 minutes apart unless a large part is erased."),
                         )
                         else -> {
-                            Text("Restaurer ouvre une copie : la partition actuelle est conservée.")
+                            Text(tr("Restaurer ouvre une copie : la partition actuelle est conservée.", "Restoring opens a copy: the current score is kept."))
                             versions.forEach { version ->
                                 HorizontalDivider()
                                 Column {
                                     Text(
-                                        text = "Avant la modification faite ${formatAge(now, version.archivedAtMs)}",
+                                        text = tr("Avant la modification faite ${formatAge(now, version.archivedAtMs)}", "Before the change made ${formatAge(now, version.archivedAtMs)}"),
                                         fontWeight = FontWeight.SemiBold,
                                     )
-                                    Text(version.state.title.ifBlank { "Sans titre" }, fontSize = 13.sp)
+                                    Text(version.state.title.ifBlank { tr("Sans titre", "Untitled") }, fontSize = 13.sp)
                                     Text(scoreSummary(version.state), fontSize = 12.sp, color = palette.muted)
                                     TextButton(
                                         onClick = {
@@ -1564,7 +1575,7 @@ private fun ScoreLibraryScreen(
                                             onRestoreVersion(version)
                                         },
                                     ) {
-                                        Text("Restaurer en copie", color = palette.sage)
+                                        Text(tr("Restaurer en copie", "Restore as a copy"), color = palette.sage)
                                     }
                                 }
                             }
@@ -1572,7 +1583,7 @@ private fun ScoreLibraryScreen(
                     }
                 }
             },
-            confirmButton = { TextButton(onClick = { historyId = null }) { Text("Fermer") } },
+            confirmButton = { TextButton(onClick = { historyId = null }) { Text(tr("Fermer", "Close")) } },
         )
     }
 }
@@ -1852,8 +1863,8 @@ private fun StaffCanvas(
         }
         val selectedNoteActions = if (editable && selectedNoteIndex(state) != null) {
             listOf(
-                CustomAccessibilityAction("Monter d'un degré") { moveSelectedByDegrees(1) },
-                CustomAccessibilityAction("Descendre d'un degré") { moveSelectedByDegrees(-1) },
+                CustomAccessibilityAction(tr("Monter d'un degré", "Up one step")) { moveSelectedByDegrees(1) },
+                CustomAccessibilityAction(tr("Descendre d'un degré", "Down one step")) { moveSelectedByDegrees(-1) },
             )
         } else {
             emptyList()
@@ -2243,16 +2254,16 @@ private data class SystemLayout(
 )
 
 private fun describeDuration(value: Fraction): String = when (value) {
-    Durations.WHOLE -> "une ronde"
-    Durations.HALF -> "une blanche"
-    Durations.QUARTER -> "une noire"
-    Durations.EIGHTH -> "une croche"
-    Durations.SIXTEENTH -> "une double croche"
-    Durations.THIRTY_SECOND -> "une triple croche"
-    Durations.dotted(Durations.HALF) -> "une blanche pointée"
-    Durations.dotted(Durations.QUARTER) -> "une noire pointée"
-    Durations.dotted(Durations.EIGHTH) -> "une croche pointée"
-    else -> "$value de ronde"
+    Durations.WHOLE -> tr("une ronde", "a whole note")
+    Durations.HALF -> tr("une blanche", "a half note")
+    Durations.QUARTER -> tr("une noire", "a quarter note")
+    Durations.EIGHTH -> tr("une croche", "an eighth note")
+    Durations.SIXTEENTH -> tr("une double croche", "a sixteenth note")
+    Durations.THIRTY_SECOND -> tr("une triple croche", "a thirty-second note")
+    Durations.dotted(Durations.HALF) -> tr("une blanche pointée", "a dotted half note")
+    Durations.dotted(Durations.QUARTER) -> tr("une noire pointée", "a dotted quarter note")
+    Durations.dotted(Durations.EIGHTH) -> tr("une croche pointée", "a dotted eighth note")
+    else -> tr("$value de ronde", "$value of a whole note")
 }
 
 @Composable
@@ -2270,21 +2281,21 @@ private fun VerifierBar(
     val completion = shortMeasure?.let { state.melody.measureCompletion(it.measure) }
     var showHelp by remember(shortMeasure, state.melody) { mutableStateOf(false) }
     val message = when (first) {
-        null -> "Mesures et tessiture conformes · ${state.tempoBpm} BPM"
+        null -> tr("Mesures et tessiture conformes · ${state.tempoBpm} BPM", "Measures and range are fine · ${state.tempoBpm} BPM")
         is MeasureTooShort -> if (possiblePickup && first.measure == 0) {
-            "Mesure 1 · Levée possible ou mesure incomplète"
+            tr("Mesure 1 · Levée possible ou mesure incomplète", "Measure 1 · Possible pickup or incomplete measure")
         } else {
-            "Mesure ${first.measure + 1} : il manque ${describeDuration(first.missing)}"
+            tr("Mesure ${first.measure + 1} : il manque ${describeDuration(first.missing)}", "Measure ${first.measure + 1}: missing ${describeDuration(first.missing)}")
         }
-        is MeasureTooLong -> "Mesure ${first.measure + 1} : dépassement de ${first.excess.numerator}/${first.excess.denominator}"
-        is OutOfRange -> "Mesure ${first.measure + 1} : note ${if (first.tooLow) "trop grave" else "trop aiguë"} pour l'instrument"
-        is DoubleAlterationOnHarp -> "Mesure ${first.measure + 1} : double altération impossible à la harpe"
-        is LeverChangeRequired -> "Mesure ${first.measure + 1} : altération hors armure (changement de levier requis)"
-        is PedalChangeRequired -> "Mesure ${first.measure + 1} : pédale ${first.pedalLabel} (toutes les octaves)"
-        is ParallelFifths -> "Mesure ${first.measure + 1} : quintes parallèles détectées"
-        is ParallelOctaves -> "Mesure ${first.measure + 1} : octaves parallèles détectées"
-        is VoiceCrossing -> "Mesure ${first.measure + 1} : croisement de voix"
-        is HighRoughnessInterval -> "Mesure ${first.measure + 1} : intervalle à forte rugosité acoustique"
+        is MeasureTooLong -> tr("Mesure ${first.measure + 1} : dépassement de ${first.excess.numerator}/${first.excess.denominator}", "Measure ${first.measure + 1}: over by ${first.excess.numerator}/${first.excess.denominator}")
+        is OutOfRange -> tr("Mesure ${first.measure + 1} : note ${if (first.tooLow) "trop grave" else "trop aiguë"} pour l'instrument", "Measure ${first.measure + 1}: note too ${if (first.tooLow) "low" else "high"} for the instrument")
+        is DoubleAlterationOnHarp -> tr("Mesure ${first.measure + 1} : double altération impossible à la harpe", "Measure ${first.measure + 1}: double accidental not possible on the harp")
+        is LeverChangeRequired -> tr("Mesure ${first.measure + 1} : altération hors armure (changement de levier requis)", "Measure ${first.measure + 1}: accidental outside the key signature (lever change required)")
+        is PedalChangeRequired -> tr("Mesure ${first.measure + 1} : pédale ${first.pedalLabel} (toutes les octaves)", "Measure ${first.measure + 1}: pedal ${first.pedalLabel} (all octaves)")
+        is ParallelFifths -> tr("Mesure ${first.measure + 1} : quintes parallèles détectées", "Measure ${first.measure + 1}: parallel fifths detected")
+        is ParallelOctaves -> tr("Mesure ${first.measure + 1} : octaves parallèles détectées", "Measure ${first.measure + 1}: parallel octaves detected")
+        is VoiceCrossing -> tr("Mesure ${first.measure + 1} : croisement de voix", "Measure ${first.measure + 1}: voice crossing")
+        is HighRoughnessInterval -> tr("Mesure ${first.measure + 1} : intervalle à forte rugosité acoustique", "Measure ${first.measure + 1}: acoustically harsh interval")
     }
     val textColor = when (first) {
         null -> palette.sage
@@ -2308,7 +2319,7 @@ private fun VerifierBar(
             modifier = Modifier.weight(1f),
         )
         if (completion != null) {
-            TextButton(onClick = { showHelp = true }) { Text("Aide") }
+            TextButton(onClick = { showHelp = true }) { Text(tr("Aide", "Help")) }
         }
         if (issues.size > 1) {
             Text(
@@ -2326,37 +2337,37 @@ private fun VerifierBar(
         val close = { showHelp = false }
         AlertDialog(
             onDismissRequest = close,
-            title = { Text("Mesure ${shortMeasure.measure + 1} incomplète") },
+            title = { Text(tr("Mesure ${shortMeasure.measure + 1} incomplète", "Measure ${shortMeasure.measure + 1} is incomplete")) },
             text = {
                 Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(
-                        "En ${time.beats}/${time.unit}, les notes et les silences doivent " +
-                            "durer au total ${describeDuration(time.measureLength)}. Il manque ${describeDuration(completion.missing)}.",
+                        tr("En ${time.beats}/${time.unit}, les notes et les silences doivent ", "In ${time.beats}/${time.unit}, the notes and rests must ") +
+                            tr("durer au total ${describeDuration(time.measureLength)}. Il manque ${describeDuration(completion.missing)}.", "add up to ${describeDuration(time.measureLength)}. Missing: ${describeDuration(completion.missing)}."),
                     )
                     if (shortMeasure.measure == 0 && measure.events.isNotEmpty()) {
-                        Text("Si le morceau commence par une levée, cette première mesure peut rester courte.")
+                        Text(tr("Si le morceau commence par une levée, cette première mesure peut rester courte.", "If the piece starts with a pickup, this first measure can stay short."))
                     }
                     if (shortMeasure.measure == state.cursorMeasure) {
-                        Text("Vous pouvez continuer à saisir la mesure et revenir à cette aide ensuite.")
+                        Text(tr("Vous pouvez continuer à saisir la mesure et revenir à cette aide ensuite.", "You can keep entering the measure and come back to this help later."))
                     }
                     if (completion.appendedRests != null) {
                         TextButton(onClick = {
                             onComplete(shortMeasure, false)
                             close()
-                        }) { Text("Ajouter les silences manquants") }
+                        }) { Text(tr("Ajouter les silences manquants", "Add the missing rests")) }
                     }
                     if (completion.extendedLastNote != null) {
                         TextButton(onClick = {
                             onComplete(shortMeasure, true)
                             close()
-                        }) { Text("Prolonger la dernière note") }
+                        }) { Text(tr("Prolonger la dernière note", "Extend the last note")) }
                     }
                     if (completion.appendedRests == null && completion.extendedLastNote == null) {
-                        Text("Les valeurs écrites disponibles ne couvrent pas exactement la durée manquante.")
+                        Text(tr("Les valeurs écrites disponibles ne couvrent pas exactement la durée manquante.", "The available note values do not exactly cover the missing duration."))
                     }
                 }
             },
-            confirmButton = { TextButton(onClick = close) { Text("Fermer") } },
+            confirmButton = { TextButton(onClick = close) { Text(tr("Fermer", "Close")) } },
         )
     }
 }
@@ -2371,11 +2382,11 @@ private fun DurationToolbar(
     onAddMeasure: () -> Unit,
 ) {
     val durations = listOf(
-        Durations.WHOLE to "Ronde",
-        Durations.HALF to "Blanche",
-        Durations.QUARTER to "Noire",
-        Durations.EIGHTH to "Croche",
-        Durations.SIXTEENTH to "Double",
+        Durations.WHOLE to tr("Ronde", "Whole"),
+        Durations.HALF to tr("Blanche", "Half"),
+        Durations.QUARTER to tr("Noire", "Quarter"),
+        Durations.EIGHTH to tr("Croche", "Eighth"),
+        Durations.SIXTEENTH to tr("Double", "16th"),
     )
     Row(
         modifier = Modifier
@@ -2394,13 +2405,13 @@ private fun DurationToolbar(
         FilterChip(
             selected = dotted,
             onClick = onToggleDotted,
-            label = { Text("Pointée", fontSize = 12.sp) },
+            label = { Text(tr("Pointée", "Dotted"), fontSize = 12.sp) },
         )
         OutlinedButton(
             onClick = onInsertRest,
             contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
         ) {
-            Text("Silence", fontSize = 12.sp)
+            Text(tr("Silence", "Rest"), fontSize = 12.sp)
         }
         OutlinedButton(
             onClick = onAddMeasure,
@@ -2408,7 +2419,7 @@ private fun DurationToolbar(
         ) {
             Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(16.dp))
             Spacer(Modifier.width(4.dp))
-            Text("Mesure", fontSize = 12.sp)
+            Text(tr("Mesure", "Measure"), fontSize = 12.sp)
         }
     }
 }
@@ -2439,7 +2450,7 @@ private fun PianoKeyboard(
 
         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Text(
-                text = "Clavier : Do$baseOctave – Si$lastOctave",
+                text = tr("Clavier : Do$baseOctave – Si$lastOctave", "Keyboard: C$baseOctave – B$lastOctave"),
                 fontSize = 12.sp,
                 color = palette.muted,
             )
@@ -2454,7 +2465,7 @@ private fun PianoKeyboard(
                     modifier = Modifier
                         .weight(1f)
                         .heightIn(min = 48.dp)
-                        .semantics { contentDescription = "Clavier une octave plus bas" },
+                        .semantics { contentDescription = tr("Clavier une octave plus bas", "Keyboard one octave lower") },
                     contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
                 ) {
                     Text("-1 oct.", fontSize = 12.sp)
@@ -2465,7 +2476,7 @@ private fun PianoKeyboard(
                     modifier = Modifier
                         .weight(1f)
                         .heightIn(min = 48.dp)
-                        .semantics { contentDescription = "Clavier une octave plus haut" },
+                        .semantics { contentDescription = tr("Clavier une octave plus haut", "Keyboard one octave higher") },
                     contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
                 ) {
                     Text("+1 oct.", fontSize = 12.sp)
@@ -2477,9 +2488,9 @@ private fun PianoKeyboard(
                         .heightIn(min = 48.dp)
                         .semantics {
                             contentDescription = if (octaves == 1) {
-                                "Étendue du clavier : une octave. Passer à deux octaves"
+                                tr("Étendue du clavier : une octave. Passer à deux octaves", "Keyboard range: one octave. Switch to two octaves")
                             } else {
-                                "Étendue du clavier : deux octaves. Passer à une octave"
+                                tr("Étendue du clavier : deux octaves. Passer à une octave", "Keyboard range: two octaves. Switch to one octave")
                             }
                         },
                     contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
@@ -2516,7 +2527,7 @@ private fun PianoKeyboard(
                 blackKeys.forEach { (leftWhiteIdx, pitch) ->
                     val flatName = frenchNoteName(whiteSteps[(pitch.step.ordinal + 1) % 7])
                     PianoKey(
-                        description = "${frenchNoteName(pitch.step)} dièse ${pitch.octave} / $flatName bémol ${pitch.octave}",
+                        description = tr("${frenchNoteName(pitch.step)} dièse ${pitch.octave} / $flatName bémol ${pitch.octave}", "${frenchNoteName(pitch.step)} sharp ${pitch.octave} / $flatName flat ${pitch.octave}"),
                         label = "",
                         black = true,
                         traversal = pitch.midi.toFloat(),
@@ -2591,26 +2602,26 @@ private fun KeyAndTransposeDialog(
     val palette = LocalFredonnePalette.current
     var selectedDirection by remember { mutableStateOf(Direction.NEAREST) }
     val keys = listOf(
-        Triple(Step.C, 0, "Do majeur"),
-        Triple(Step.G, 0, "Sol majeur (1#)"),
-        Triple(Step.D, 0, "Ré majeur (2#)"),
-        Triple(Step.A, 0, "La majeur (3#)"),
-        Triple(Step.F, 0, "Fa majeur (1b)"),
-        Triple(Step.B, -1, "Sib majeur (2b)"),
-        Triple(Step.E, -1, "Mib majeur (3b)"),
+        Triple(Step.C, 0, tr("Do majeur", "C major")),
+        Triple(Step.G, 0, tr("Sol majeur (1#)", "G major (1#)")),
+        Triple(Step.D, 0, tr("Ré majeur (2#)", "D major (2#)")),
+        Triple(Step.A, 0, tr("La majeur (3#)", "A major (3#)")),
+        Triple(Step.F, 0, tr("Fa majeur (1b)", "F major (1b)")),
+        Triple(Step.B, -1, tr("Sib majeur (2b)", "Bb major (2b)")),
+        Triple(Step.E, -1, tr("Mib majeur (3b)", "Eb major (3b)")),
     )
     val signatures = listOf(4 to 4, 3 to 4, 2 to 4, 6 to 8)
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Tonalité, chiffrage & transposition") },
+        title = { Text(tr("Tonalité, chiffrage & transposition", "Key, time signature & transposition")) },
         text = {
             Column(
                 modifier = Modifier.verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 Text(
-                    "Ajuster la hauteur à l'oreille (voix / confort) :",
+                    tr("Ajuster la hauteur à l'oreille (voix / confort) :", "Adjust the pitch by ear (voice / comfort):"),
                     fontWeight = FontWeight.Medium,
                     fontSize = 13.sp,
                 )
@@ -2623,28 +2634,28 @@ private fun KeyAndTransposeDialog(
                         modifier = Modifier.weight(1f),
                         contentPadding = PaddingValues(horizontal = 4.dp, vertical = 6.dp),
                     ) {
-                        Text("-1 ton", fontSize = 12.sp)
+                        Text(tr("-1 ton", "-1 tone"), fontSize = 12.sp)
                     }
                     OutlinedButton(
                         onClick = { onUpdateState(state.transposeSemitones(-1)) },
                         modifier = Modifier.weight(1f),
                         contentPadding = PaddingValues(horizontal = 4.dp, vertical = 6.dp),
                     ) {
-                        Text("-½ ton", fontSize = 12.sp)
+                        Text(tr("-½ ton", "-½ tone"), fontSize = 12.sp)
                     }
                     OutlinedButton(
                         onClick = { onUpdateState(state.transposeSemitones(1)) },
                         modifier = Modifier.weight(1f),
                         contentPadding = PaddingValues(horizontal = 4.dp, vertical = 6.dp),
                     ) {
-                        Text("+½ ton", fontSize = 12.sp)
+                        Text(tr("+½ ton", "+½ tone"), fontSize = 12.sp)
                     }
                     OutlinedButton(
                         onClick = { onUpdateState(state.transposeSemitones(2)) },
                         modifier = Modifier.weight(1f),
                         contentPadding = PaddingValues(horizontal = 4.dp, vertical = 6.dp),
                     ) {
-                        Text("+1 ton", fontSize = 12.sp)
+                        Text(tr("+1 ton", "+1 tone"), fontSize = 12.sp)
                     }
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -2662,12 +2673,12 @@ private fun KeyAndTransposeDialog(
                     }
                 }
                 HorizontalDivider()
-                Text("Transposer la mélodie vers une tonalité :", fontWeight = FontWeight.Medium, fontSize = 13.sp)
+                Text(tr("Transposer la mélodie vers une tonalité :", "Transpose the melody to a key:"), fontWeight = FontWeight.Medium, fontSize = 13.sp)
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     listOf(
-                        Direction.NEAREST to "Plus proche",
-                        Direction.UP to "Monter ↑",
-                        Direction.DOWN to "Descendre ↓",
+                        Direction.NEAREST to tr("Plus proche", "Nearest"),
+                        Direction.UP to tr("Monter ↑", "Up ↑"),
+                        Direction.DOWN to tr("Descendre ↓", "Down ↓"),
                     ).forEach { (dir, label) ->
                         FilterChip(
                             selected = selectedDirection == dir,
@@ -2692,13 +2703,13 @@ private fun KeyAndTransposeDialog(
                     border = BorderStroke(1.dp, palette.sage.copy(alpha = 0.6f)),
                 ) {
                     Text(
-                        "Tonalité estimée : ${formatKeyLabel(state.detectedKey)} (adapter l'armure)",
+                        tr("Tonalité estimée : ${formatKeyLabel(state.detectedKey)} (adapter l'armure)", "Estimated key: ${formatKeyLabel(state.detectedKey)} (adapt the key signature)"),
                         color = palette.sage,
                         fontSize = 12.sp,
                     )
                 }
                 HorizontalDivider()
-                Text("Chiffrage de mesure :", fontWeight = FontWeight.Medium, fontSize = 13.sp)
+                Text(tr("Chiffrage de mesure :", "Time signature:"), fontWeight = FontWeight.Medium, fontSize = 13.sp)
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     signatures.forEach { (b, u) ->
                         FilterChip(
@@ -2711,7 +2722,7 @@ private fun KeyAndTransposeDialog(
             }
         },
         confirmButton = {
-            TextButton(onClick = onDismiss) { Text("Fermer") }
+            TextButton(onClick = onDismiss) { Text(tr("Fermer", "Close")) }
         },
     )
 }
@@ -2726,7 +2737,7 @@ private fun InstrumentDialog(
     val options: List<Instrument?> = listOf(null) + Instruments.ALL
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Instrument & transposition écrite") },
+        title = { Text(tr("Instrument & transposition écrite", "Instrument & written transposition")) },
         text = {
             Column(
                 modifier = Modifier.verticalScroll(rememberScrollState()),
@@ -2740,7 +2751,7 @@ private fun InstrumentDialog(
                         border = BorderStroke(1.dp, if (selected) palette.sage else palette.borderStrong),
                     ) {
                         Text(
-                            text = inst?.let { instrumentLabel(it) } ?: "Concert (Ut, sons réels)",
+                            text = inst?.let { instrumentLabel(it) } ?: tr("Concert (Ut, sons réels)", "Concert (C, concert pitch)"),
                             color = if (selected) palette.sage else palette.ink,
                         )
                     }
@@ -2748,7 +2759,7 @@ private fun InstrumentDialog(
             }
         },
         confirmButton = {
-            TextButton(onClick = onDismiss) { Text("Fermer") }
+            TextButton(onClick = onDismiss) { Text(tr("Fermer", "Close")) }
         },
     )
 }
@@ -2769,29 +2780,29 @@ private fun OnboardingScreen(onStart: (StartAction) -> Unit) {
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             Text("Fredonne", style = MaterialTheme.typography.headlineLarge, color = palette.ink)
-            Text("Notez une mélodie, écoutez-la et transposez-la. Tout reste sur cet appareil.", color = palette.muted)
+            Text(tr("Notez une mélodie, écoutez-la et transposez-la. Tout reste sur cet appareil.", "Write down a melody, listen to it and transpose it. Everything stays on this device."), color = palette.muted)
             Button(
                 onClick = { onStart(StartAction.HUM) },
                 modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
             ) {
-                Text("Fredonner une idée")
+                Text(tr("Fredonner une idée", "Hum an idea"))
             }
             OutlinedButton(
                 onClick = { onStart(StartAction.PLAY) },
                 modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
             ) {
-                Text("Jouer une mélodie")
+                Text(tr("Jouer une mélodie", "Play a melody"))
             }
             OutlinedButton(
                 onClick = { onStart(StartAction.WRITE) },
                 modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
             ) {
-                Text("Écrire une partition")
+                Text(tr("Écrire une partition", "Write a score"))
             }
             HorizontalDivider(color = palette.divider)
-            TextButton(onClick = { onStart(StartAction.SAMPLE) }) { Text("Ouvrir un exemple") }
-            TextButton(onClick = { onStart(StartAction.IMPORT) }) { Text("Importer une partition") }
-            TextButton(onClick = { onStart(StartAction.LIBRARY) }) { Text("Mes partitions") }
+            TextButton(onClick = { onStart(StartAction.SAMPLE) }) { Text(tr("Ouvrir un exemple", "Open an example")) }
+            TextButton(onClick = { onStart(StartAction.IMPORT) }) { Text(tr("Importer une partition", "Import a score")) }
+            TextButton(onClick = { onStart(StartAction.LIBRARY) }) { Text(tr("Mes partitions", "My scores")) }
         }
     }
 }
@@ -2831,9 +2842,9 @@ private fun FormatsDialog(
                 }
             }.onSuccess { updated ->
                 onUpdateState(updated)
-                statusMessage = "Fichier « ${file.fileName} » importé (${updated.melody.measures.size} mesures)"
+                statusMessage = tr("Fichier « ${file.fileName} » importé (${updated.melody.measures.size} mesures)", "File “${file.fileName}” imported (${updated.melody.measures.size} measures)")
             }.onFailure { err ->
-                statusMessage = "Erreur d'import (${file.fileName}) : ${err.message ?: "format non reconnu"}"
+                statusMessage = tr("Erreur d'import (${file.fileName}) : ${err.message ?: "format non reconnu"}", "Import error (${file.fileName}): ${err.message ?: "unrecognized format"}")
             }
         },
         onError = { message ->
@@ -2848,10 +2859,10 @@ private fun FormatsDialog(
                 runCatching { state.importShareCode(payload) }
                     .onSuccess { updated ->
                         onUpdateState(updated)
-                        statusMessage = "Partition importée depuis le QR code (${updated.melody.measures.size} mesures)"
+                        statusMessage = tr("Partition importée depuis le QR code (${updated.melody.measures.size} mesures)", "Score imported from the QR code (${updated.melody.measures.size} measures)")
                     }
                     .onFailure {
-                        statusMessage = "QR lu mais format invalide : ${it.message ?: "format non reconnu"}"
+                        statusMessage = tr("QR lu mais format invalide : ${it.message ?: "format non reconnu"}", "QR code read but invalid format: ${it.message ?: "unrecognized format"}")
                     }
             },
             onDismiss = { showQrScanner = false },
@@ -2860,7 +2871,7 @@ private fun FormatsDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Exporter & Importer") },
+        title = { Text(tr("Exporter & Importer", "Export & Import")) },
         text = {
             Column(
                 modifier = Modifier.verticalScroll(rememberScrollState()),
@@ -2873,13 +2884,13 @@ private fun FormatsDialog(
                     FilterChip(
                         selected = activeTab == FormatsTab.EXPORT,
                         onClick = { importTab = false },
-                        label = { Text("Exporter") },
+                        label = { Text(tr("Exporter", "Export")) },
                         modifier = Modifier.weight(1f),
                     )
                     FilterChip(
                         selected = activeTab == FormatsTab.IMPORT,
                         onClick = { importTab = true },
-                        label = { Text("Importer") },
+                        label = { Text(tr("Importer", "Import")) },
                         modifier = Modifier.weight(1f),
                     )
                 }
@@ -2913,7 +2924,7 @@ private fun FormatsDialog(
             }
         },
         confirmButton = {
-            TextButton(onClick = onDismiss) { Text("Fermer") }
+            TextButton(onClick = onDismiss) { Text(tr("Fermer", "Close")) }
         },
     )
 }
@@ -2941,7 +2952,7 @@ private fun ExportTabContent(
         ?.let { "$it.pdf" }
         ?: "fredonne_partition.pdf"
 
-    Text("PDF A4 (imprimable)", fontWeight = FontWeight.Medium, fontSize = 13.sp)
+    Text(tr("PDF A4 (imprimable)", "A4 PDF (printable)"), fontWeight = FontWeight.Medium, fontSize = 13.sp)
     Row(
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -2950,7 +2961,7 @@ private fun ExportTabContent(
             onClick = {
                 val pdf = runCatching { state.exportPdf() }.getOrNull()
                 if (pdf == null) {
-                    onStatus("Impossible de créer le PDF")
+                    onStatus(tr("Impossible de créer le PDF", "Could not create the PDF"))
                 } else {
                     exporter.saveBytes(
                         fileName = pdfFileName,
@@ -2960,9 +2971,9 @@ private fun ExportTabContent(
                         onStatus(
                             when (result) {
                                 is ExportResult.Done ->
-                                    "PDF enregistré" + result.location?.let { " ($it)" }.orEmpty()
-                                ExportResult.Cancelled -> "Enregistrement du PDF annulé"
-                                ExportResult.Opened, ExportResult.Failed -> "Impossible d'enregistrer le PDF"
+                                    tr("PDF enregistré", "PDF saved") + result.location?.let { " ($it)" }.orEmpty()
+                                ExportResult.Cancelled -> tr("Enregistrement du PDF annulé", "PDF saving cancelled")
+                                ExportResult.Opened, ExportResult.Failed -> tr("Impossible d'enregistrer le PDF", "Could not save the PDF")
                             },
                         )
                     }
@@ -2974,13 +2985,13 @@ private fun ExportTabContent(
         ) {
             Icon(Icons.Default.Download, contentDescription = null, modifier = Modifier.size(18.dp))
             Spacer(Modifier.width(6.dp))
-            Text("Enregistrer", maxLines = 1, softWrap = false, fontSize = 13.sp)
+            Text(tr("Enregistrer", "Save"), maxLines = 1, softWrap = false, fontSize = 13.sp)
         }
         OutlinedButton(
             onClick = {
                 val pdf = runCatching { state.exportPdf() }.getOrNull()
                 if (pdf == null) {
-                    onStatus("Impossible de créer le PDF")
+                    onStatus(tr("Impossible de créer le PDF", "Could not create the PDF"))
                 } else {
                     exporter.shareBytes(
                         fileName = pdfFileName,
@@ -2989,10 +3000,10 @@ private fun ExportTabContent(
                     ) { result ->
                         onStatus(
                             when (result) {
-                                is ExportResult.Done -> "PDF A4 partagé"
-                                ExportResult.Opened -> "Partage du PDF ouvert"
-                                ExportResult.Cancelled -> "Partage du PDF annulé"
-                                ExportResult.Failed -> "Impossible de partager le PDF"
+                                is ExportResult.Done -> tr("PDF A4 partagé", "A4 PDF shared")
+                                ExportResult.Opened -> tr("Partage du PDF ouvert", "PDF sharing opened")
+                                ExportResult.Cancelled -> tr("Partage du PDF annulé", "PDF sharing cancelled")
+                                ExportResult.Failed -> tr("Impossible de partager le PDF", "Could not share the PDF")
                             },
                         )
                     }
@@ -3003,17 +3014,17 @@ private fun ExportTabContent(
         ) {
             Icon(Icons.Default.Share, contentDescription = null, modifier = Modifier.size(18.dp))
             Spacer(Modifier.width(6.dp))
-            Text("Partager", maxLines = 1, softWrap = false, fontSize = 13.sp)
+            Text(tr("Partager", "Share"), maxLines = 1, softWrap = false, fontSize = 13.sp)
         }
     }
     Text(
-        text = "Partition A4 avec transposition et QR code de reprise.",
+        text = tr("Partition A4 avec transposition et QR code de reprise.", "A4 score with transposition and a QR code to reload it."),
         fontSize = 12.sp,
         color = palette.muted,
     )
 
     HorizontalDivider()
-    Text("Parties pour un ensemble (PDF)", fontWeight = FontWeight.Medium, fontSize = 13.sp)
+    Text(tr("Parties pour un ensemble (PDF)", "Parts for an ensemble (PDF)"), fontWeight = FontWeight.Medium, fontSize = 13.sp)
     val ensembleChoices = listOf(
         Instruments.FLUTE, Instruments.CLARINET_BB, Instruments.SAX_ALTO,
         Instruments.SAX_TENOR, Instruments.TRUMPET_BB, Instruments.HORN_F,
@@ -3033,15 +3044,15 @@ private fun ExportTabContent(
     }
     fun shareEnsembleParts(parts: List<EnsemblePart>, index: Int, baseName: String, title: String) {
         val part = parts.getOrNull(index) ?: run {
-            onStatus("${parts.size} parties partagées")
+            onStatus(tr("${parts.size} parties partagées", "${parts.size} parts shared"))
             return
         }
-        val label = part.instrument?.let { instrumentLabel(it) } ?: "Sons réels"
+        val label = part.instrument?.let { instrumentLabel(it) } ?: tr("Sons réels", "Concert pitch")
         val pdf = runCatching {
             ScorePdfGenerator.generate(part.melody, part.instrument, state.tempoBpm, "$title - $label")
         }.getOrNull()
         if (pdf == null) {
-            onStatus("Impossible de créer le PDF ($label)")
+            onStatus(tr("Impossible de créer le PDF ($label)", "Could not create the PDF ($label)"))
             return
         }
         val suffix = part.instrument?.id ?: "sons_reels"
@@ -3049,18 +3060,18 @@ private fun ExportTabContent(
             when (result) {
                 is ExportResult.Done, ExportResult.Opened ->
                     shareEnsembleParts(parts, index + 1, baseName, title)
-                ExportResult.Cancelled -> onStatus("Partage des parties annulé ($label)")
-                ExportResult.Failed -> onStatus("Impossible de partager le PDF ($label)")
+                ExportResult.Cancelled -> onStatus(tr("Partage des parties annulé ($label)", "Parts sharing cancelled ($label)"))
+                ExportResult.Failed -> onStatus(tr("Impossible de partager le PDF ($label)", "Could not share the PDF ($label)"))
             }
         }
     }
     OutlinedButton(
         onClick = {
             val chosen = ensembleChoices.filter { it.id in ensembleIds }
-            val title = state.title.trim().ifBlank { "Partition Fredonne" }
+            val title = state.title.trim().ifBlank { tr("Partition Fredonne", "Fredonne score") }
             val parts = runCatching { ensembleParts(state.melody, chosen) }.getOrNull()
             if (parts == null) {
-                onStatus("Impossible de créer les parties")
+                onStatus(tr("Impossible de créer les parties", "Could not create the parts"))
             } else {
                 shareEnsembleParts(parts, 0, pdfFileName.removeSuffix(".pdf"), title)
             }
@@ -3068,15 +3079,15 @@ private fun ExportTabContent(
         enabled = ensembleIds.isNotEmpty(),
         modifier = Modifier.fillMaxWidth(),
         contentPadding = PaddingValues(horizontal = 8.dp, vertical = 10.dp),
-    ) { Text("Partager les parties", maxLines = 1, softWrap = false, fontSize = 13.sp) }
+    ) { Text(tr("Partager les parties", "Share the parts"), maxLines = 1, softWrap = false, fontSize = 13.sp) }
     Text(
-        text = "Un PDF par instrument, calé sur sa tessiture, plus la partition en sons réels. Partagés l'un après l'autre.",
+        text = tr("Un PDF par instrument, calé sur sa tessiture, plus la partition en sons réels. Partagés l'un après l'autre.", "One PDF per instrument, fitted to its range, plus the score in concert pitch. Shared one after the other."),
         fontSize = 12.sp,
         color = palette.muted,
     )
 
     HorizontalDivider()
-    Text("Partager à l'écran (QR Code)", fontWeight = FontWeight.Medium, fontSize = 13.sp)
+    Text(tr("Partager à l'écran (QR Code)", "Share on screen (QR code)"), fontWeight = FontWeight.Medium, fontSize = 13.sp)
     if (qrMatrix != null) {
         Box(
             modifier = Modifier.fillMaxWidth(),
@@ -3113,7 +3124,7 @@ private fun ExportTabContent(
                 TextButton(
                     onClick = { if (qrPageIndex > 0) qrPageIndex-- },
                     enabled = qrPageIndex > 0,
-                ) { Text("Précédent") }
+                ) { Text(tr("Précédent", "Previous")) }
                 Text(
                     text = "QR ${qrPageIndex + 1} / ${qrChunks.size}",
                     fontSize = 12.sp,
@@ -3123,12 +3134,12 @@ private fun ExportTabContent(
                 TextButton(
                     onClick = { if (qrPageIndex < qrChunks.lastIndex) qrPageIndex++ },
                     enabled = qrPageIndex < qrChunks.lastIndex,
-                ) { Text("Suivant") }
+                ) { Text(tr("Suivant", "Next")) }
             }
         }
     } else {
         Text(
-            text = "Mélodie trop longue pour un QR code : exportez en PDF ou MusicXML.",
+            text = tr("Mélodie trop longue pour un QR code : exportez en PDF ou MusicXML.", "Melody too long for a QR code: export as PDF or MusicXML."),
             fontSize = 12.sp,
             color = palette.muted,
         )
@@ -3138,15 +3149,15 @@ private fun ExportTabContent(
     fun shareFormat(format: String, fileName: String, mimeType: String, encode: () -> ByteArray) {
         val bytes = runCatching(encode).getOrNull()
         if (bytes == null) {
-            onStatus("Impossible de créer le fichier $format")
+            onStatus(tr("Impossible de créer le fichier $format", "Could not create the $format file"))
             return
         }
         exporter.shareBytes(fileName, mimeType, bytes) { result ->
             onStatus(when (result) {
-                is ExportResult.Done -> "Fichier $format partagé"
-                ExportResult.Opened -> "Partage du fichier $format ouvert"
-                ExportResult.Cancelled -> "Partage du fichier $format annulé"
-                ExportResult.Failed -> "Impossible de partager le fichier $format"
+                is ExportResult.Done -> tr("Fichier $format partagé", "$format file shared")
+                ExportResult.Opened -> tr("Partage du fichier $format ouvert", "$format file sharing opened")
+                ExportResult.Cancelled -> tr("Partage du fichier $format annulé", "$format file sharing cancelled")
+                ExportResult.Failed -> tr("Impossible de partager le fichier $format", "Could not share the $format file")
             })
         }
     }
@@ -3156,7 +3167,7 @@ private fun ExportTabContent(
     fun shareAudio() {
         if (audioRendering) return
         audioRendering = true
-        onStatus("Préparation de l'audio…")
+        onStatus(tr("Préparation de l'audio…", "Preparing the audio…"))
         val snapshot = state
         audioScope.launch {
             val rendered = withContext(Dispatchers.Default) {
@@ -3166,22 +3177,22 @@ private fun ExportTabContent(
             rendered.onSuccess { wav ->
                 exporter.shareBytes("fredonne_melodie.wav", "audio/wav", wav) { result ->
                     onStatus(when (result) {
-                        is ExportResult.Done -> "Fichier audio partagé"
-                        ExportResult.Opened -> "Partage du fichier audio ouvert"
-                        ExportResult.Cancelled -> "Partage du fichier audio annulé"
-                        ExportResult.Failed -> "Impossible de partager le fichier audio"
+                        is ExportResult.Done -> tr("Fichier audio partagé", "Audio file shared")
+                        ExportResult.Opened -> tr("Partage du fichier audio ouvert", "Audio file sharing opened")
+                        ExportResult.Cancelled -> tr("Partage du fichier audio annulé", "Audio file sharing cancelled")
+                        ExportResult.Failed -> tr("Impossible de partager le fichier audio", "Could not share the audio file")
                     })
                 }
             }.onFailure { error ->
                 onStatus(
                     (error as? AudioExportException)?.message
-                        ?: "Impossible de créer le fichier audio",
+                        ?: tr("Impossible de créer le fichier audio", "Could not create the audio file"),
                 )
             }
         }
     }
 
-    Text("Autres formats de fichier", fontWeight = FontWeight.Medium, fontSize = 13.sp)
+    Text(tr("Autres formats de fichier", "Other file formats"), fontWeight = FontWeight.Medium, fontSize = 13.sp)
     Row(
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -3221,14 +3232,14 @@ private fun ExportTabContent(
         contentPadding = PaddingValues(horizontal = 8.dp, vertical = 10.dp),
     ) {
         Text(
-            if (audioRendering) "Préparation de l'audio…" else "Audio (WAV)",
+            if (audioRendering) tr("Préparation de l'audio…", "Preparing the audio…") else "Audio (WAV)",
             maxLines = 1,
             softWrap = false,
             fontSize = 13.sp,
         )
     }
     Text(
-        text = "Écoute de la mélodie avec le son de l'instrument choisi.",
+        text = tr("Écoute de la mélodie avec le son de l'instrument choisi.", "Listen to the melody with the chosen instrument's sound."),
         fontSize = 12.sp,
         color = palette.muted,
     )
@@ -3251,10 +3262,10 @@ private fun ImportTabContent(
         modifier = Modifier.fillMaxWidth(),
         colors = ButtonDefaults.buttonColors(containerColor = palette.sage),
     ) {
-        Text("Ouvrir un fichier")
+        Text(tr("Ouvrir un fichier", "Open a file"))
     }
     Text(
-        text = "Formats acceptés : .musicxml, .mxl, .mid, .abc",
+        text = tr("Formats acceptés : .musicxml, .mxl, .mid, .abc", "Accepted formats: .musicxml, .mxl, .mid, .abc"),
         fontSize = 12.sp,
         color = palette.muted,
     )
@@ -3264,10 +3275,10 @@ private fun ImportTabContent(
         modifier = Modifier.fillMaxWidth(),
         border = BorderStroke(1.dp, palette.sage),
     ) {
-        Text("Scanner un QR code", color = palette.sage)
+        Text(tr("Scanner un QR code", "Scan a QR code"), color = palette.sage)
     }
     Text(
-        text = "Depuis une partition papier ou l'écran d'un autre musicien.",
+        text = tr("Depuis une partition papier ou l'écran d'un autre musicien.", "From a paper score or another musician's screen."),
         fontSize = 12.sp,
         color = palette.muted,
     )
@@ -3278,7 +3289,7 @@ private fun ImportTabContent(
         modifier = Modifier.fillMaxWidth(),
     ) {
         Text(
-            text = if (showAdvancedPaste) "Masquer le collage de texte" else "Avancé : coller du texte (ABC, MusicXML)…",
+            text = if (showAdvancedPaste) tr("Masquer le collage de texte", "Hide text pasting") else tr("Avancé : coller du texte (ABC, MusicXML)…", "Advanced: paste text (ABC, MusicXML)…"),
             fontSize = 12.sp,
             color = palette.muted,
         )
@@ -3290,14 +3301,14 @@ private fun ImportTabContent(
             modifier = Modifier
                 .fillMaxWidth()
                 .height(100.dp),
-            placeholder = { Text("Collez ici du texte ABC ou MusicXML…", fontSize = 12.sp) },
+            placeholder = { Text(tr("Collez ici du texte ABC ou MusicXML…", "Paste ABC or MusicXML text here…"), fontSize = 12.sp) },
             textStyle = TextStyle(fontFamily = FontFamily.Monospace, fontSize = 11.sp),
         )
         OutlinedButton(
             onClick = {
                 val trimmed = pasteText.trim()
                 if (trimmed.isEmpty()) {
-                    onError("Collez d'abord un texte à importer.")
+                    onError(tr("Collez d'abord un texte à importer.", "Paste some text to import first."))
                     return@OutlinedButton
                 }
                 val result = if (trimmed.startsWith("<")) {
@@ -3307,16 +3318,16 @@ private fun ImportTabContent(
                 }
                 result
                     .onSuccess { updated ->
-                        onImported(updated, "Partition importée (${updated.melody.measures.size} mesures)")
+                        onImported(updated, tr("Partition importée (${updated.melody.measures.size} mesures)", "Score imported (${updated.melody.measures.size} measures)"))
                     }
                     .onFailure { err ->
-                        onError("Format non reconnu : ${err.message ?: "vérifiez le texte collé"}")
+                        onError(tr("Format non reconnu : ${err.message ?: "vérifiez le texte collé"}", "Unrecognized format: ${err.message ?: "check the pasted text"}"))
                     }
             },
             modifier = Modifier.fillMaxWidth(),
             border = BorderStroke(1.dp, palette.sage),
         ) {
-            Text("Importer ce texte", color = palette.sage)
+            Text(tr("Importer ce texte", "Import this text"), color = palette.sage)
         }
     }
 }
@@ -3355,13 +3366,13 @@ private fun RehearsalDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Outils de répétition") },
+        title = { Text(tr("Outils de répétition", "Practice tools")) },
         text = {
             Column(
                 modifier = Modifier.verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                Text("Métronome & battue manuelle", fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
+                Text(tr("Métronome & battue manuelle", "Metronome & tap tempo"), fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -3373,12 +3384,12 @@ private fun RehearsalDialog(
                             tracker.tap(nowMs)?.let { bpm -> onUpdateState(state.setTempo(bpm)) }
                         },
                     ) {
-                        Text("Battre (${state.tempoBpm})")
+                        Text(tr("Battre (${state.tempoBpm})", "Tap (${state.tempoBpm})"))
                     }
                     FilterChip(
                         selected = metronomeRunning,
                         onClick = { metronomeRunning = !metronomeRunning },
-                        label = { Text(if (metronomeRunning) "Arrêter" else "Métronome") },
+                        label = { Text(if (metronomeRunning) tr("Arrêter", "Stop") else tr("Métronome", "Metronome")) },
                     )
                 }
                 if (metronomeRunning) {
@@ -3402,19 +3413,19 @@ private fun RehearsalDialog(
                 }
 
                 RehearsalSwitchRow(
-                    label = "Décompte d’une mesure avant la lecture",
+                    label = tr("Décompte d’une mesure avant la lecture", "One-measure count-in before playback"),
                     checked = state.countInBeforePlayback,
                     onToggle = { onUpdateState(state.toggleCountIn()) },
                 )
                 RehearsalSwitchRow(
-                    label = "Métronome pendant la lecture",
+                    label = tr("Métronome pendant la lecture", "Metronome during playback"),
                     checked = state.metronomeDuringPlayback,
                     onToggle = { onUpdateState(state.toggleMetronomeDuringPlayback()) },
                 )
 
                 HorizontalDivider()
 
-                Text("Boucle & Vitesse", fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
+                Text(tr("Boucle & Vitesse", "Loop & Speed"), fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
                 Row(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalAlignment = Alignment.CenterVertically,
@@ -3422,11 +3433,11 @@ private fun RehearsalDialog(
                     FilterChip(
                         selected = state.loopEnabled,
                         onClick = { onUpdateState(state.toggleLoop()) },
-                        label = { Text(if (state.loopEnabled) "Boucle active" else "Activer la boucle") },
+                        label = { Text(if (state.loopEnabled) tr("Boucle active", "Loop on") else tr("Activer la boucle", "Turn on the loop")) },
                     )
                     if (state.loopEnabled && state.melody.measures.isNotEmpty()) {
                         Text(
-                            "Mesures ${state.loopStartMeasure + 1} à ${state.loopEndMeasure + 1}",
+                            tr("Mesures ${state.loopStartMeasure + 1} à ${state.loopEndMeasure + 1}", "Measures ${state.loopStartMeasure + 1} to ${state.loopEndMeasure + 1}"),
                             fontSize = 13.sp,
                             color = palette.sage,
                             fontWeight = FontWeight.Medium,
@@ -3446,28 +3457,28 @@ private fun RehearsalDialog(
                                 onUpdateState(state.setLoopRange(prevStart, state.loopEndMeasure))
                             },
                             enabled = state.loopStartMeasure > 0,
-                        ) { Text("Début −") }
+                        ) { Text(tr("Début −", "Start −")) }
                         TextButton(
                             onClick = {
                                 val nextStart = (state.loopStartMeasure + 1).coerceAtMost(state.loopEndMeasure)
                                 onUpdateState(state.setLoopRange(nextStart, state.loopEndMeasure))
                             },
                             enabled = state.loopStartMeasure < state.loopEndMeasure,
-                        ) { Text("Début +") }
+                        ) { Text(tr("Début +", "Start +")) }
                         TextButton(
                             onClick = {
                                 val prevEnd = (state.loopEndMeasure - 1).coerceAtLeast(state.loopStartMeasure)
                                 onUpdateState(state.setLoopRange(state.loopStartMeasure, prevEnd))
                             },
                             enabled = state.loopEndMeasure > state.loopStartMeasure,
-                        ) { Text("Fin −") }
+                        ) { Text(tr("Fin −", "End −")) }
                         TextButton(
                             onClick = {
                                 val nextEnd = (state.loopEndMeasure + 1).coerceAtMost(maxIdx)
                                 onUpdateState(state.setLoopRange(state.loopStartMeasure, nextEnd))
                             },
                             enabled = state.loopEndMeasure < maxIdx,
-                        ) { Text("Fin +") }
+                        ) { Text(tr("Fin +", "End +")) }
                     }
                 }
                 Row(
@@ -3485,7 +3496,7 @@ private fun RehearsalDialog(
 
                 HorizontalDivider()
 
-                Text("Diapason (La)", fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
+                Text(tr("Diapason (La)", "Reference pitch (A)"), fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
                 Row(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalAlignment = Alignment.CenterVertically,
@@ -3507,13 +3518,13 @@ private fun RehearsalDialog(
                             )
                         },
                     ) {
-                        Text("Écouter le La")
+                        Text(tr("Écouter le La", "Play the A"))
                     }
                 }
             }
         },
         confirmButton = {
-            TextButton(onClick = onDismiss) { Text("Fermer") }
+            TextButton(onClick = onDismiss) { Text(tr("Fermer", "Close")) }
         },
     )
 }
@@ -3562,9 +3573,9 @@ private fun LyricsInputBar(
             verticalArrangement = Arrangement.spacedBy(if (compact) 0.dp else 8.dp),
         ) {
             val noteLabel = if (note != null) {
-                "${frenchNoteName(note.pitch.step)}${note.pitch.octave} · mes. ${state.cursorMeasure + 1}"
+                tr("${frenchNoteName(note.pitch.step)}${note.pitch.octave} · mes. ${state.cursorMeasure + 1}", "${frenchNoteName(note.pitch.step)}${note.pitch.octave} · m. ${state.cursorMeasure + 1}")
             } else {
-                "Aucune note sélectionnée"
+                tr("Aucune note sélectionnée", "No note selected")
             }
             // Respiration et retour au clavier : en-tête, ou fin de la ligne de saisie en mode compact large.
             val actions: @Composable () -> Unit = {
@@ -3579,7 +3590,7 @@ private fun LyricsInputBar(
                                 onCommitLyric(draft)
                                 onToggleBreath()
                             },
-                            label = { Text("Resp. (')", fontSize = 12.sp) },
+                            label = { Text(tr("Resp. (')", "Breath (')"), fontSize = 12.sp) },
                         )
                     }
                     TextButton(
@@ -3589,7 +3600,7 @@ private fun LyricsInputBar(
                         },
                         contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
                     ) {
-                        Text("Clavier", fontSize = 12.sp, color = palette.sage)
+                        Text(tr("Clavier", "Keyboard"), fontSize = 12.sp, color = palette.sage)
                     }
                 }
             }
@@ -3626,7 +3637,7 @@ private fun LyricsInputBar(
                         },
                         modifier = Modifier.size(40.dp),
                     ) {
-                        Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, contentDescription = "Note précédente")
+                        Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, contentDescription = tr("Note précédente", "Previous note"))
                     }
                     OutlinedTextField(
                         value = draft,
@@ -3647,7 +3658,7 @@ private fun LyricsInputBar(
                                 else -> draft = incoming
                             }
                         },
-                        label = { Text(if (singleRow) noteLabel else "Syllabe (espace ou - pour avancer)") },
+                        label = { Text(if (singleRow) noteLabel else tr("Syllabe (espace ou - pour avancer)", "Syllable (space or - to advance)")) },
                         singleLine = true,
                         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
                         keyboardActions = KeyboardActions(
@@ -3671,13 +3682,13 @@ private fun LyricsInputBar(
                         },
                         modifier = Modifier.size(40.dp),
                     ) {
-                        Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = "Note suivante")
+                        Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = tr("Note suivante", "Next note"))
                     }
                     if (singleRow) actions()
                 }
             } else {
                 Text(
-                    text = "Ajoutez d'abord des notes en mode Notes, ou touchez une note sur la portée.",
+                    text = tr("Ajoutez d'abord des notes en mode Notes, ou touchez une note sur la portée.", "First add notes in Notes mode, or tap a note on the staff."),
                     fontSize = 13.sp,
                     color = palette.muted,
                 )
@@ -3697,27 +3708,27 @@ private fun LyricAndBreathDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Paroles & respiration") },
+        title = { Text(tr("Paroles & respiration", "Lyrics & breath")) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 OutlinedTextField(
                     value = lyricText,
                     onValueChange = { lyricText = it },
-                    label = { Text("Syllabe sous la note") },
+                    label = { Text(tr("Syllabe sous la note", "Syllable under the note")) },
                     singleLine = true,
                 )
                 FilterChip(
                     selected = breath,
                     onClick = { breath = !breath },
-                    label = { Text(if (breath) "Respiration (') activée" else "Ajouter une respiration (')") },
+                    label = { Text(if (breath) tr("Respiration (') activée", "Breath mark (') on") else tr("Ajouter une respiration (')", "Add a breath mark (')")) },
                 )
             }
         },
         confirmButton = {
-            TextButton(onClick = { onSave(lyricText, breath) }) { Text("Enregistrer") }
+            TextButton(onClick = { onSave(lyricText, breath) }) { Text(tr("Enregistrer", "Save")) }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) { Text("Annuler") }
+            TextButton(onClick = onDismiss) { Text(tr("Annuler", "Cancel")) }
         },
     )
 }
@@ -3754,7 +3765,7 @@ private fun TunerDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Accordeur (La = ${referenceA4Hz.toInt()} Hz)") },
+        title = { Text(tr("Accordeur (La = ${referenceA4Hz.toInt()} Hz)", "Tuner (A = ${referenceA4Hz.toInt()} Hz)")) },
         text = {
             Column(
                 modifier = Modifier.fillMaxWidth(),
@@ -3763,9 +3774,9 @@ private fun TunerDialog(
             ) {
                 val r = reading
                 if (!micAvailable) {
-                    Text("Impossible de démarrer le microphone.", color = palette.warnAmber)
+                    Text(tr("Impossible de démarrer le microphone.", "Could not start the microphone."), color = palette.warnAmber)
                 } else if (r == null) {
-                    Text("Jouez ou fredonnez une note…", color = palette.muted)
+                    Text(tr("Jouez ou fredonnez une note…", "Play or hum a note…"), color = palette.muted)
                 } else {
                     val noteName = frenchNoteName(r.nearestPitch.step) + when (r.nearestPitch.alter) {
                         1 -> "#"
@@ -3775,9 +3786,9 @@ private fun TunerDialog(
                     Text(noteName, fontSize = 32.sp, fontWeight = FontWeight.Bold, color = palette.sage)
                     val cents = kotlin.math.round(r.centsOffset).toInt()
                     val statusLabel = when (r.status) {
-                        TuningStatus.IN_TUNE -> "Juste"
-                        TuningStatus.FLAT -> "Trop bas ($cents cents)"
-                        TuningStatus.SHARP -> "Trop haut (+$cents cents)"
+                        TuningStatus.IN_TUNE -> tr("Juste", "In tune")
+                        TuningStatus.FLAT -> tr("Trop bas ($cents cents)", "Too low ($cents cents)")
+                        TuningStatus.SHARP -> tr("Trop haut (+$cents cents)", "Too high (+$cents cents)")
                     }
                     Text(statusLabel, fontWeight = FontWeight.SemiBold)
                     Text("${kotlin.math.round(r.frequencyHz * 10) / 10.0} Hz", fontSize = 13.sp, color = palette.muted)
@@ -3785,7 +3796,7 @@ private fun TunerDialog(
             }
         },
         confirmButton = {
-            TextButton(onClick = onDismiss) { Text("Fermer") }
+            TextButton(onClick = onDismiss) { Text(tr("Fermer", "Close")) }
         },
     )
 }
@@ -3801,7 +3812,7 @@ private fun HumDialog(
 ) {
     val palette = LocalFredonnePalette.current
     var recording by remember { mutableStateOf(false) }
-    var status by remember { mutableStateOf("Appuyez sur Enregistrer puis fredonnez une courte phrase.") }
+    var status by remember { mutableStateOf(tr("Appuyez sur Enregistrer puis fredonnez une courte phrase.", "Tap Record, then hum a short phrase.")) }
     var busy by remember { mutableStateOf(false) }
     var capture by remember { mutableStateOf<HumCapture?>(null) }
     var session by remember { mutableStateOf<LiveMicSession?>(null) }
@@ -3857,7 +3868,7 @@ private fun HumDialog(
         previewMelody = (outcome as? HumTranscriptionOutcome.Success)?.melody
             ?: doubtfulCandidate.takeIf { doubtfulAccepted }
         status = if (outcome is HumTranscriptionOutcome.Unreliable && previewMelody != null) {
-            "Transcription incertaine : écoutez-la et vérifiez les notes avant de remplacer la portée."
+            tr("Transcription incertaine : écoutez-la et vérifiez les notes avant de remplacer la portée.", "Uncertain transcription: listen to it and check the notes before replacing the staff.")
         } else {
             humOutcomeMessage(outcome)
         }
@@ -3875,7 +3886,7 @@ private fun HumDialog(
     fun startRecording() {
         val mic = createLiveMicSession()
         if (mic == null) {
-            status = "Capture micro indisponible sur cet appareil."
+            status = tr("Capture micro indisponible sur cet appareil.", "Microphone capture is not available on this device.")
             return
         }
         clearTranscription()
@@ -3884,10 +3895,10 @@ private fun HumDialog(
         capture = current
         recording = mic.start(HUM_SAMPLE_RATE) { chunk -> current.offer(chunk) }
         if (recording) {
-            status = "Fredonnez jusqu’à 20 secondes puis appuyez sur Terminer."
+            status = tr("Fredonnez jusqu’à 20 secondes puis appuyez sur Terminer.", "Hum for up to 20 seconds, then tap Finish.")
         } else {
             stopMicAndCapture()
-            status = "Impossible de démarrer le microphone. Réessayez."
+            status = tr("Impossible de démarrer le microphone. Réessayez.", "Could not start the microphone. Try again.")
         }
     }
 
@@ -3895,7 +3906,7 @@ private fun HumDialog(
         val beats = state.melody.time.beats.coerceAtLeast(1)
         val beatMs = (60_000L / tempo.coerceAtLeast(1)).coerceAtLeast(1L)
         clearTranscription()
-        status = "Décompte… fredonnez dès la fin des clics."
+        status = tr("Décompte… fredonnez dès la fin des clics.", "Count-in… start humming when the clicks end.")
         countdownJob = scope.launch {
             try {
                 for (beat in 1..beats) {
@@ -3931,11 +3942,11 @@ private fun HumDialog(
         if (countdownJob != null) {
             stopCountdown()
             player.stop()
-            status = "Décompte interrompu. Réessayez."
+            status = tr("Décompte interrompu. Réessayez.", "Count-in interrupted. Try again.")
         }
         if (recording) {
             stopMicAndCapture()
-            status = "Enregistrement interrompu. Réessayez."
+            status = tr("Enregistrement interrompu. Réessayez.", "Recording interrupted. Try again.")
         }
         if (previewPlaying) stopPreviewPlayback()
     }
@@ -3959,7 +3970,7 @@ private fun HumDialog(
             cancelAllAudioAndTasks()
             onDismiss()
         },
-        title = { Text("Fredonner une mélodie") },
+        title = { Text(tr("Fredonner une mélodie", "Hum a melody")) },
         text = {
             Column(
                 modifier = Modifier
@@ -3970,14 +3981,14 @@ private fun HumDialog(
                 Text(status, fontSize = 14.sp, color = palette.muted)
 
                 if (analysis != null && !recording && !busy) {
-                    Text("Tempo de la partition · $tempo BPM", fontSize = 14.sp, color = palette.ink)
+                    Text(tr("Tempo de la partition · $tempo BPM", "Score tempo · $tempo BPM"), fontSize = 14.sp, color = palette.ink)
                     Slider(
                         value = tempo.toFloat(),
                         onValueChange = { adjustRhythm(it.roundToInt(), grid) },
                         valueRange = 30f..240f,
-                        modifier = Modifier.semantics { contentDescription = "Tempo de la partition" },
+                        modifier = Modifier.semantics { contentDescription = tr("Tempo de la partition", "Score tempo") },
                     )
-                    Text("Précision du rythme", fontSize = 14.sp, color = palette.ink)
+                    Text(tr("Précision du rythme", "Rhythm precision"), fontSize = 14.sp, color = palette.ink)
                     androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         HumGrid.entries.forEach { option ->
                             FilterChip(
@@ -3996,7 +4007,7 @@ private fun HumDialog(
                             if (countdownJob != null) {
                                 stopCountdown()
                                 player.stop()
-                                status = "Appuyez sur Enregistrer puis fredonnez une courte phrase."
+                                status = tr("Appuyez sur Enregistrer puis fredonnez une courte phrase.", "Tap Record, then hum a short phrase.")
                             } else if (!recording) {
                                 stopPreviewPlayback()
                                 onStopMainPlayback()
@@ -4008,7 +4019,7 @@ private fun HumDialog(
                                 val finished = capture
                                 capture = null
                                 busy = true
-                                status = "Transcription en cours…"
+                                status = tr("Transcription en cours…", "Transcribing…")
                                 val bpm = tempo
                                 val time = state.melody.time
                                 val key = state.melody.key
@@ -4025,7 +4036,7 @@ private fun HumDialog(
                                     } catch (cancelled: kotlinx.coroutines.CancellationException) {
                                         throw cancelled
                                     } catch (_: Exception) {
-                                        status = "La transcription a échoué. Réessayez."
+                                        status = tr("La transcription a échoué. Réessayez.", "Transcription failed. Try again.")
                                     } finally {
                                         busy = false
                                         transcriptionJob = null
@@ -4037,9 +4048,9 @@ private fun HumDialog(
                     ) {
                         Text(
                             when {
-                                recording -> "Terminer et transcrire"
-                                countdownJob != null -> "Annuler le décompte"
-                                else -> "Enregistrer"
+                                recording -> tr("Terminer et transcrire", "Finish and transcribe")
+                                countdownJob != null -> tr("Annuler le décompte", "Cancel the count-in")
+                                else -> tr("Enregistrer", "Save")
                             },
                         )
                     }
@@ -4048,7 +4059,7 @@ private fun HumDialog(
                             modifier = Modifier.fillMaxWidth(),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            Text("Décompte d’une mesure", modifier = Modifier.weight(1f), fontSize = 14.sp)
+                            Text(tr("Décompte d’une mesure", "One-measure count-in"), modifier = Modifier.weight(1f), fontSize = 14.sp)
                             Switch(checked = countIn, onCheckedChange = { countIn = it })
                         }
                     }
@@ -4077,7 +4088,7 @@ private fun HumDialog(
                             progress = { reading?.level ?: 0f },
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .semantics { contentDescription = "Niveau du micro" },
+                                .semantics { contentDescription = tr("Niveau du micro", "Microphone level") },
                         )
                     }
                     val candidate = doubtfulCandidate
@@ -4089,7 +4100,7 @@ private fun HumDialog(
                             },
                             modifier = Modifier.fillMaxWidth(),
                         ) {
-                            Text("Afficher quand même")
+                            Text(tr("Afficher quand même", "Show anyway"))
                         }
                     }
                 } else {
@@ -4120,7 +4131,7 @@ private fun HumDialog(
                             )
                             if (previewNotesText.isNotEmpty()) {
                                 Text(
-                                    text = "Notes : $previewNotesText",
+                                    text = tr("Notes : $previewNotesText", "Notes: $previewNotesText"),
                                     fontSize = 13.sp,
                                     color = palette.muted,
                                 )
@@ -4132,9 +4143,9 @@ private fun HumDialog(
                                     ?.events
                                     ?.getOrNull(activePos.second)
                                 val playingLabel = when (activeEvent) {
-                                    is Note -> "Lecture : ${formatHumPitchFrench(activeEvent.pitch)} (mes. ${activePos.first + 1})"
-                                    is Rest -> "Lecture : silence (mes. ${activePos.first + 1})"
-                                    null -> "Lecture en cours…"
+                                    is Note -> tr("Lecture : ${formatHumPitchFrench(activeEvent.pitch)} (mes. ${activePos.first + 1})", "Playing: ${formatHumPitchFrench(activeEvent.pitch)} (m. ${activePos.first + 1})")
+                                    is Rest -> tr("Lecture : silence (mes. ${activePos.first + 1})", "Playing: rest (m. ${activePos.first + 1})")
+                                    null -> tr("Lecture en cours…", "Playing…")
                                 }
                                 Text(
                                     text = playingLabel,
@@ -4181,14 +4192,14 @@ private fun HumDialog(
                                     contentDescription = null,
                                 )
                                 Spacer(Modifier.width(8.dp))
-                                Text(if (previewPlaying) "Arrêter la préécoute" else "Écouter la transcription")
+                                Text(if (previewPlaying) tr("Arrêter la préécoute", "Stop the preview") else tr("Écouter la transcription", "Listen to the transcription"))
                             }
                         }
                     }
 
                     if (state.melody.hasTranscribedNotes()) {
                         Text(
-                            text = "Valider remplacera la portée actuelle (annulable ensuite avec Annuler).",
+                            text = tr("Valider remplacera la portée actuelle (annulable ensuite avec Annuler).", "Confirming will replace the current staff (you can undo it afterwards)."),
                             fontSize = 13.sp,
                             color = palette.muted,
                         )
@@ -4198,11 +4209,11 @@ private fun HumDialog(
                         onClick = {
                             stopPreviewPlayback()
                             clearTranscription()
-                            status = "Appuyez sur Enregistrer puis fredonnez une courte phrase."
+                            status = tr("Appuyez sur Enregistrer puis fredonnez une courte phrase.", "Tap Record, then hum a short phrase.")
                         },
                         modifier = Modifier.fillMaxWidth(),
                     ) {
-                        Text("Réessayer")
+                        Text(tr("Réessayer", "Try again"))
                     }
                 }
             }
@@ -4216,7 +4227,7 @@ private fun HumDialog(
                         onApplyMelody(preview, tempo)
                     },
                 ) {
-                    Text("Remplacer la portée")
+                    Text(tr("Remplacer la portée", "Replace the staff"))
                 }
             }
         },
@@ -4226,7 +4237,7 @@ private fun HumDialog(
                     cancelAllAudioAndTasks()
                     onDismiss()
                 },
-            ) { Text("Annuler") }
+            ) { Text(tr("Annuler", "Cancel")) }
         },
     )
 }
@@ -4254,38 +4265,40 @@ private fun SettingsDialog(
     referenceA4Hz: Double,
     onChangeReferenceA4: (Double) -> Unit,
     micPermission: MicPermissionState,
+    languagePref: String?,
+    onChangeLanguage: (String?) -> Unit,
     onDismiss: () -> Unit,
 ) {
     val palette = LocalFredonnePalette.current
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Réglages") },
+        title = { Text(tr("Réglages", "Settings")) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Text("Microphone & Accordeur", fontWeight = FontWeight.SemiBold, fontSize = 15.sp, color = palette.ink)
+                Text(tr("Microphone & Accordeur", "Microphone & Tuner"), fontWeight = FontWeight.SemiBold, fontSize = 15.sp, color = palette.ink)
                 if (micPermission.granted) {
                     Text(
-                        "Microphone autorisé : l'accordeur et la dictée « Fredonner » sont actifs dans la barre d'outils.",
+                        tr("Microphone autorisé : l'accordeur et la dictée « Fredonner » sont actifs dans la barre d'outils.", "Microphone allowed: the tuner and the “Hum” dictation are active in the toolbar."),
                         fontSize = 13.sp,
                         color = palette.muted,
                     )
                 } else {
                     Text(
-                        "Microphone non autorisé : l'accordeur et la dictée vocale demanderont l'autorisation à leur premier usage.",
+                        tr("Microphone non autorisé : l'accordeur et la dictée vocale demanderont l'autorisation à leur premier usage.", "Microphone not allowed: the tuner and voice dictation will ask for permission on first use."),
                         fontSize = 13.sp,
                         color = palette.muted,
                     )
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         androidx.compose.material3.Button(onClick = micPermission.request) {
-                            Text("Autoriser le micro")
+                            Text(tr("Autoriser le micro", "Allow the microphone"))
                         }
                         OutlinedButton(onClick = micPermission.openSettings) {
-                            Text("Réglages système")
+                            Text(tr("Réglages système", "System settings"))
                         }
                     }
                 }
                 HorizontalDivider(color = palette.divider)
-                Text("Diapason (La)", fontWeight = FontWeight.SemiBold, fontSize = 15.sp, color = palette.ink)
+                Text(tr("Diapason (La)", "Reference pitch (A)"), fontWeight = FontWeight.SemiBold, fontSize = 15.sp, color = palette.ink)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     listOf(440.0, 442.0).forEach { hz ->
                         FilterChip(
@@ -4295,10 +4308,28 @@ private fun SettingsDialog(
                         )
                     }
                 }
+                HorizontalDivider(color = palette.divider)
+                Text(tr("Langue", "Language"), fontWeight = FontWeight.SemiBold, fontSize = 15.sp, color = palette.ink)
+                Row(
+                    modifier = Modifier.horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    listOf(
+                        null to tr("Automatique", "Automatic"),
+                        AppLanguage.FR.code to "Français",
+                        AppLanguage.EN.code to "English",
+                    ).forEach { (code, label) ->
+                        FilterChip(
+                            selected = languagePref == code,
+                            onClick = { onChangeLanguage(code) },
+                            label = { Text(label) },
+                        )
+                    }
+                }
             }
         },
         confirmButton = {
-            TextButton(onClick = onDismiss) { Text("Fermer") }
+            TextButton(onClick = onDismiss) { Text(tr("Fermer", "Close")) }
         },
     )
 }
@@ -4311,7 +4342,7 @@ private fun AboutDialog(onDismiss: () -> Unit) {
             onDismissRequest = { showLicense = false },
             title = { Text("Bravura · SIL Open Font License") },
             text = { Text(BRAVURA_LICENSE, modifier = Modifier.verticalScroll(rememberScrollState())) },
-            confirmButton = { TextButton(onClick = { showLicense = false }) { Text("Retour") } },
+            confirmButton = { TextButton(onClick = { showLicense = false }) { Text(tr("Retour", "Back")) } },
         )
         return
     }
@@ -4320,24 +4351,25 @@ private fun AboutDialog(onDismiss: () -> Unit) {
         text = {
             PilmilLegalSection(
                 appName = "Fredonne",
-                appSummary = "Bloc-notes mélodique à une voix, 100 % hors-ligne.",
+                appSummary = tr("Bloc-notes mélodique à une voix, 100 % hors-ligne.", "Single-voice melody notepad, 100% offline."),
             )
         },
-        dismissButton = { TextButton(onClick = { showLicense = true }) { Text("Licence Bravura") } },
+        dismissButton = { TextButton(onClick = { showLicense = true }) { Text(tr("Licence Bravura", "Bravura license")) } },
         confirmButton = {
-            TextButton(onClick = onDismiss) { Text("Fermer") }
+            TextButton(onClick = onDismiss) { Text(tr("Fermer", "Close")) }
         },
     )
 }
 
+/** Nom de note selon la langue : Do, Ré… en français ; C, D… en anglais. */
 private fun frenchNoteName(step: Step): String = when (step) {
-    Step.C -> "Do"
-    Step.D -> "Ré"
-    Step.E -> "Mi"
-    Step.F -> "Fa"
-    Step.G -> "Sol"
-    Step.A -> "La"
-    Step.B -> "Si"
+    Step.C -> tr("Do", "C")
+    Step.D -> tr("Ré", "D")
+    Step.E -> tr("Mi", "E")
+    Step.F -> tr("Fa", "F")
+    Step.G -> tr("Sol", "G")
+    Step.A -> tr("La", "A")
+    Step.B -> tr("Si", "B")
 }
 
 private fun formatKeyLabel(key: Key): String {
@@ -4351,25 +4383,25 @@ private fun formatKeyLabel(key: Key): String {
 }
 
 private fun instrumentLabel(instrument: Instrument): String = when (instrument.id) {
-    "flute" -> "Flûte (Ut)"
-    "oboe" -> "Hautbois (Ut)"
-    "clarinet_bb" -> "Clarinette (Sib)"
-    "sax_soprano" -> "Saxophone soprano (Sib)"
-    "sax_alto" -> "Saxophone alto (Mib)"
-    "sax_tenor" -> "Saxophone ténor (Sib)"
-    "sax_baritone" -> "Saxophone baryton (Mib)"
-    "trumpet_bb" -> "Trompette (Sib)"
-    "horn_f" -> "Cor (Fa)"
-    "trombone" -> "Trombone (Ut, Clé de Fa)"
-    "violin" -> "Violon (Ut)"
-    "harp_celtic" -> "Harpe celtique (Ut, diatonique)"
-    "harp_pedal" -> "Harpe à pédales (Concert, 47 cordes)"
-    "guitar" -> "Guitare (Ut, 8va)"
-    "bass_electric" -> "Basse électrique (Clé de Fa, 8vb)"
-    "contrabass" -> "Contrebasse (Clé de Fa, 8vb)"
-    "voice_soprano" -> "Voix Soprano"
-    "voice_alto" -> "Voix Alto"
-    "voice_tenor" -> "Voix Ténor (Sol 8vb)"
-    "voice_bass" -> "Voix Basse (Clé de Fa)"
+    "flute" -> tr("Flûte (Ut)", "Flute (C)")
+    "oboe" -> tr("Hautbois (Ut)", "Oboe (C)")
+    "clarinet_bb" -> tr("Clarinette (Sib)", "Clarinet (Bb)")
+    "sax_soprano" -> tr("Saxophone soprano (Sib)", "Soprano saxophone (Bb)")
+    "sax_alto" -> tr("Saxophone alto (Mib)", "Alto saxophone (Eb)")
+    "sax_tenor" -> tr("Saxophone ténor (Sib)", "Tenor saxophone (Bb)")
+    "sax_baritone" -> tr("Saxophone baryton (Mib)", "Baritone saxophone (Eb)")
+    "trumpet_bb" -> tr("Trompette (Sib)", "Trumpet (Bb)")
+    "horn_f" -> tr("Cor (Fa)", "Horn (F)")
+    "trombone" -> tr("Trombone (Ut, Clé de Fa)", "Trombone (C, bass clef)")
+    "violin" -> tr("Violon (Ut)", "Violin (C)")
+    "harp_celtic" -> tr("Harpe celtique (Ut, diatonique)", "Celtic harp (C, diatonic)")
+    "harp_pedal" -> tr("Harpe à pédales (Concert, 47 cordes)", "Pedal harp (concert, 47 strings)")
+    "guitar" -> tr("Guitare (Ut, 8va)", "Guitar (C, 8va)")
+    "bass_electric" -> tr("Basse électrique (Clé de Fa, 8vb)", "Electric bass (bass clef, 8vb)")
+    "contrabass" -> tr("Contrebasse (Clé de Fa, 8vb)", "Double bass (bass clef, 8vb)")
+    "voice_soprano" -> tr("Voix Soprano", "Soprano voice")
+    "voice_alto" -> tr("Voix Alto", "Alto voice")
+    "voice_tenor" -> tr("Voix Ténor (Sol 8vb)", "Tenor voice (G, 8vb)")
+    "voice_bass" -> tr("Voix Basse (Clé de Fa)", "Bass voice (bass clef)")
     else -> instrument.id
 }

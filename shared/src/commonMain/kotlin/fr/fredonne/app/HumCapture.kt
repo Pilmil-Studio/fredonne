@@ -36,8 +36,13 @@ internal data class HumLiveReading(val midi: Int?, val level: Float)
 private val LIVE_NOTE_NAMES =
     arrayOf("Do", "Do♯", "Ré", "Ré♯", "Mi", "Fa", "Fa♯", "Sol", "Sol♯", "La", "La♯", "Si")
 
-internal fun humLiveNoteLabel(midi: Int): String =
-    "${LIVE_NOTE_NAMES[midi.mod(12)]} ${midi.floorDiv(12) - 1}"
+private val LIVE_NOTE_NAMES_EN =
+    arrayOf("C", "C♯", "D", "D♯", "E", "F", "F♯", "G", "G♯", "A", "A♯", "B")
+
+internal fun humLiveNoteLabel(midi: Int): String {
+    val names = if (Strings.language == AppLanguage.EN) LIVE_NOTE_NAMES_EN else LIVE_NOTE_NAMES
+    return "${names[midi.mod(12)]} ${midi.floorDiv(12) - 1}"
+}
 
 internal fun humLevelFromRms(rms: Double): Float =
     ((20 * log10(maxOf(rms, 1e-6)) + 60) / 60).coerceIn(0.0, 1.0).toFloat()
@@ -57,15 +62,15 @@ internal sealed interface HumTranscriptionOutcome {
 
 internal fun humOutcomeMessage(outcome: HumTranscriptionOutcome): String = when (outcome) {
     HumTranscriptionOutcome.TooShort ->
-        "Enregistrement trop court, réessayez."
+        tr("Enregistrement trop court, réessayez.", "Recording too short, try again.")
     HumTranscriptionOutcome.Silent ->
-        "Aucun son détecté (silence). Approchez-vous du micro et réessayez."
+        tr("Aucun son détecté (silence). Approchez-vous du micro et réessayez.", "No sound detected (silence). Move closer to the microphone and try again.")
     HumTranscriptionOutcome.Empty ->
-        "Aucune note distincte détectée. Fredonnez plus nettement et réessayez."
+        tr("Aucune note distincte détectée. Fredonnez plus nettement et réessayez.", "No distinct note detected. Hum more clearly and try again.")
     is HumTranscriptionOutcome.Unreliable ->
-        "Prise trop bruitée ou peu fiable. Rapprochez-vous du micro dans un endroit calme et réessayez."
+        tr("Prise trop bruitée ou peu fiable. Rapprochez-vous du micro dans un endroit calme et réessayez.", "Recording too noisy or unreliable. Move closer to the microphone in a quiet place and try again.")
     is HumTranscriptionOutcome.Success ->
-        "Écoutez la transcription avant de remplacer la portée."
+        tr("Écoutez la transcription avant de remplacer la portée.", "Listen to the transcription before replacing the staff.")
 }
 
 internal fun Melody.hasTranscribedNotes(): Boolean =
@@ -89,10 +94,13 @@ internal fun previewMelodyForDisplay(melody: Melody, instrument: Instrument?): M
         melody.transposed(-instrument.transposition).respellPractical()
     }
 
-internal enum class HumGrid(val label: String, val duration: Fraction) {
-    QUARTER("Noire", Fraction.of(1, 4)),
-    EIGHTH("Croche", Fraction.of(1, 8)),
-    SIXTEENTH("Double croche", Fraction.of(1, 16)),
+internal enum class HumGrid(private val labelFr: String, private val labelEn: String, val duration: Fraction) {
+    QUARTER("Noire", "Quarter", Fraction.of(1, 4)),
+    EIGHTH("Croche", "Eighth", Fraction.of(1, 8)),
+    SIXTEENTH("Double croche", "Sixteenth", Fraction.of(1, 16)),
+    ;
+
+    val label: String get() = tr(labelFr, labelEn)
 }
 
 internal class HumAnalysis(

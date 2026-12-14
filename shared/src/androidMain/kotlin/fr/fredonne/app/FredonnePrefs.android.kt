@@ -24,10 +24,18 @@ class AndroidFredonnePrefs(context: Context) : FredonnePrefs {
             else prefs.edit().putInt(KEY_KEYBOARD_OCTAVES, value).apply()
         }
 
+    override var language: String?
+        get() = prefs.getString(KEY_LANGUAGE, null)
+        set(value) {
+            if (value == null) prefs.edit().remove(KEY_LANGUAGE).apply()
+            else prefs.edit().putString(KEY_LANGUAGE, value).apply()
+        }
+
     private companion object {
         const val KEY_ONBOARDED = "onboarded"
         const val KEY_INSTRUMENT = "preferred_instrument"
         const val KEY_KEYBOARD_OCTAVES = "keyboard_octaves"
+        const val KEY_LANGUAGE = "language"
     }
 }
 
