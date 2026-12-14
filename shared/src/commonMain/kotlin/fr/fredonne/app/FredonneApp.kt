@@ -64,6 +64,7 @@ import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -152,6 +153,9 @@ import androidx.compose.ui.graphics.drawscope.translate
 import fr.fredonne.core.music.Direction
 import fr.fredonne.core.music.DoubleAlterationOnHarp
 import fr.fredonne.core.music.Durations
+import fr.fredonne.core.music.EnsemblePart
+import fr.fredonne.core.music.ScorePdfGenerator
+import fr.fredonne.core.music.ensembleParts
 import fr.fredonne.core.music.Fraction
 import fr.fredonne.core.music.HarpPedals
 import fr.fredonne.core.music.HighRoughnessInterval
@@ -2974,6 +2978,69 @@ private fun ExportTabContent(
     }
     Text(
         text = "Partition A4 avec transposition et QR code de reprise.",
+        fontSize = 12.sp,
+        color = palette.muted,
+    )
+
+    HorizontalDivider()
+    Text("Parties pour un ensemble (PDF)", fontWeight = FontWeight.Medium, fontSize = 13.sp)
+    val ensembleChoices = listOf(
+        Instruments.FLUTE, Instruments.CLARINET_BB, Instruments.SAX_ALTO,
+        Instruments.SAX_TENOR, Instruments.TRUMPET_BB, Instruments.HORN_F,
+    )
+    var ensembleIds by remember { mutableStateOf(emptySet<String>()) }
+    ensembleChoices.forEach { choice ->
+        val checked = choice.id in ensembleIds
+        val toggle = { ensembleIds = if (checked) ensembleIds - choice.id else ensembleIds + choice.id }
+        Row(
+            modifier = Modifier.fillMaxWidth().clickable(onClick = toggle),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Checkbox(checked = checked, onCheckedChange = null)
+            Spacer(Modifier.width(8.dp))
+            Text(instrumentLabel(choice), fontSize = 13.sp)
+        }
+    }
+    fun shareEnsembleParts(parts: List<EnsemblePart>, index: Int, baseName: String, title: String) {
+        val part = parts.getOrNull(index) ?: run {
+            onStatus("${parts.size} parties partagées")
+            return
+        }
+        val label = part.instrument?.let { instrumentLabel(it) } ?: "Sons réels"
+        val pdf = runCatching {
+            ScorePdfGenerator.generate(part.melody, part.instrument, state.tempoBpm, "$title - $label")
+        }.getOrNull()
+        if (pdf == null) {
+            onStatus("Impossible de créer le PDF ($label)")
+            return
+        }
+        val suffix = part.instrument?.id ?: "sons_reels"
+        exporter.shareBytes("${baseName}_$suffix.pdf", "application/pdf", pdf) { result ->
+            when (result) {
+                is ExportResult.Done, ExportResult.Opened ->
+                    shareEnsembleParts(parts, index + 1, baseName, title)
+                ExportResult.Cancelled -> onStatus("Partage des parties annulé ($label)")
+                ExportResult.Failed -> onStatus("Impossible de partager le PDF ($label)")
+            }
+        }
+    }
+    OutlinedButton(
+        onClick = {
+            val chosen = ensembleChoices.filter { it.id in ensembleIds }
+            val title = state.title.trim().ifBlank { "Partition Fredonne" }
+            val parts = runCatching { ensembleParts(state.melody, chosen) }.getOrNull()
+            if (parts == null) {
+                onStatus("Impossible de créer les parties")
+            } else {
+                shareEnsembleParts(parts, 0, pdfFileName.removeSuffix(".pdf"), title)
+            }
+        },
+        enabled = ensembleIds.isNotEmpty(),
+        modifier = Modifier.fillMaxWidth(),
+        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 10.dp),
+    ) { Text("Partager les parties", maxLines = 1, softWrap = false, fontSize = 13.sp) }
+    Text(
+        text = "Un PDF par instrument, calé sur sa tessiture, plus la partition en sons réels. Partagés l'un après l'autre.",
         fontSize = 12.sp,
         color = palette.muted,
     )
