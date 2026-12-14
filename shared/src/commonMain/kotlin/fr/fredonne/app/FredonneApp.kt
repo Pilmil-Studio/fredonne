@@ -235,6 +235,7 @@ private const val AUTOSAVE_DELAY_MS = 700L
 
 private const val MIC_TOOL_TUNER = "tuner"
 private const val MIC_TOOL_HUM = "hum"
+private const val MIC_TOOL_PLAY_ALONG = "playalong"
 
 /** Sous cette hauteur, la saisie des paroles clavier ouvert passe en disposition compacte. */
 private val COMPACT_LYRICS_MAX_HEIGHT = 520.dp
@@ -306,6 +307,7 @@ fun FredonneApp(
 
     var showTunerDialog by rememberSaveable { mutableStateOf(false) }
     var showHumDialog by rememberSaveable { mutableStateOf(false) }
+    var showPlayAlong by rememberSaveable { mutableStateOf(false) }
     // Outil micro demandé avant l'autorisation : ouvert si elle est accordée, message sinon.
     var pendingMicTool by rememberSaveable { mutableStateOf<String?>(null) }
     var showMicDeniedDialog by rememberSaveable { mutableStateOf(false) }
@@ -317,6 +319,8 @@ fun FredonneApp(
                 showMicDeniedDialog = true
             } else if (tool == MIC_TOOL_TUNER) {
                 showTunerDialog = true
+            } else if (tool == MIC_TOOL_PLAY_ALONG) {
+                showPlayAlong = true
             } else {
                 showHumDialog = true
             }
@@ -613,6 +617,18 @@ fun FredonneApp(
                             onClick = {
                                 showOverflowMenu = false
                                 readingMode = true
+                            },
+                        )
+                        androidx.compose.material3.DropdownMenuItem(
+                            text = { Text("Joue avec moi") },
+                            onClick = {
+                                showOverflowMenu = false
+                                if (micPermission.granted) {
+                                    showPlayAlong = true
+                                } else {
+                                    pendingMicTool = MIC_TOOL_PLAY_ALONG
+                                    micPermission.request()
+                                }
                             },
                         )
                         androidx.compose.material3.DropdownMenuItem(
@@ -1060,6 +1076,20 @@ fun FredonneApp(
                 showHumDialog = false
             },
             onDismiss = { showHumDialog = false },
+        )
+    }
+
+    if (showPlayAlong && micPermission.granted) {
+        PlayAlongDialog(
+            state = state,
+            player = player,
+            onStopMainPlayback = { stopPlayback() },
+            onWorkLoop = { loop ->
+                val looped = state.setLoopRange(loop.startMeasure, loop.endMeasure).setPlaybackSpeed(loop.speedFactor)
+                state = if (looped.loopEnabled) looped else looped.toggleLoop()
+                showPlayAlong = false
+            },
+            onDismiss = { showPlayAlong = false },
         )
     }
 
