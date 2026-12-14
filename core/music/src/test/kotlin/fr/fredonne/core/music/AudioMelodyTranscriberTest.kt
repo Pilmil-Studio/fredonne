@@ -40,6 +40,22 @@ class AudioMelodyTranscriberTest {
     }
 
     @Test
+    fun `une erreur octave de deux trames ne raccourcit pas une tenue près du seuil de quantification`() {
+        val low = PitchEstimate(440.0, 69.0, 69, 0, 0.99, 0.3)
+        val high = PitchEstimate(880.0, 81.0, 81, 0, 0.99, 0.3)
+        fun notes(frames: List<PitchEstimate>) = AudioMelodyTranscriber()
+            .transcribeEstimatesWithStatus(frames, bpm = 120)
+            .melody.measures.flatMap { it.events }.filterIsInstance<Note>()
+        for ((held, glitch) in listOf(low to high, high to low)) {
+            val reference = notes(List(20) { held })
+            assertEquals(Durations.QUARTER, reference.single().written)
+            assertEquals(reference, notes(List(20) { if (it in 9..10) glitch else held }))
+            val leap = notes(List(30) { if (it in 10..19) glitch else held })
+            assertEquals(listOf(held.nearestMidi, glitch.nearestMidi, held.nearestMidi), leap.map { it.pitch.midi })
+        }
+    }
+
+    @Test
     fun `les estimations PCM sont reutilisables avec une autre grille`() {
         val transcriber = AudioMelodyTranscriber()
         val pcm = synthTone(440.0, 0.4)

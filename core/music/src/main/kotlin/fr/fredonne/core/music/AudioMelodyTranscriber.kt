@@ -143,13 +143,16 @@ class AudioMelodyTranscriber(
 
         // Supprimer les micro-artefacts (< 3 trames = 60 ms) et les silences de bord
         val cleaned = segments
-            .filter { it.frameCount >= 3 }
+            .filter { it.frameCount >= MIN_SEGMENT_FRAMES }
             .dropWhile { it.midi == null }
             .dropLastWhile { it.midi == null }
 
         val quality = assessQuality(estimates, smoothedMidi, cleaned)
         val empty = Melody(key, time, emptyList())
-        val built = if (cleaned.any { it.midi != null }) buildMelody(cleaned, bpm, time, key, grid) else empty
+        // Les trames rejetées ne doivent pas augmenter le score de confiance.
+        val built = if (cleaned.any { it.midi != null }) {
+            buildMelody(restoreOctaveGlitches(segments), bpm, time, key, grid)
+        } else empty
         val reliable = quality.status == MelodyTranscriptionStatus.RELIABLE
         return MelodyTranscriptionResult(
             melody = if (reliable) built else empty,
@@ -160,6 +163,18 @@ class AudioMelodyTranscriber(
             candidate = built,
         )
     }
+
+    private fun restoreOctaveGlitches(segments: List<RawSegment>): List<RawSegment> =
+        segments.mapIndexedNotNull { index, segment ->
+            if (segment.frameCount >= MIN_SEGMENT_FRAMES) return@mapIndexedNotNull segment
+            val midi = segment.midi ?: return@mapIndexedNotNull null
+            val before = segments.getOrNull(index - 1) ?: return@mapIndexedNotNull null
+            val after = segments.getOrNull(index + 1) ?: return@mapIndexedNotNull null
+            val held = before.midi ?: return@mapIndexedNotNull null
+            if (held == after.midi && before.frameCount >= MIN_SEGMENT_FRAMES && after.frameCount >= MIN_SEGMENT_FRAMES && abs(midi - held) == 12) {
+                segment.copy(midi = held)
+            } else null
+        }.dropWhile { it.midi == null }.dropLastWhile { it.midi == null }
 
     private fun buildMelody(
         cleaned: List<RawSegment>,
@@ -331,6 +346,7 @@ class AudioMelodyTranscriber(
     }
 
     companion object {
+        private const val MIN_SEGMENT_FRAMES = 3
         private const val MIN_AVERAGE_CONFIDENCE = 0.86
         private const val MIN_VOICED_TO_ACTIVE_RATIO = 0.55
         private const val MIN_KEPT_TO_ACTIVE_RATIO = 0.50
