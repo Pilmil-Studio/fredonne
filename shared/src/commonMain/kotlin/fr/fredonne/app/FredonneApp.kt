@@ -3530,6 +3530,7 @@ private fun TunerDialog(
     )
 }
 
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
 private fun HumDialog(
     state: EditorState,
@@ -3698,6 +3699,26 @@ private fun HumDialog(
             ) {
                 Text(status, fontSize = 14.sp, color = palette.muted)
 
+                if (analysis != null && !recording && !busy) {
+                    Text("Précision du rythme", fontSize = 14.sp, color = palette.ink)
+                    androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        HumGrid.entries.forEach { option ->
+                            FilterChip(
+                                selected = grid == option,
+                                onClick = {
+                                    if (grid != option) {
+                                        analysis?.let { prepared ->
+                                            stopPreviewPlayback()
+                                            grid = option
+                                            showTranscription(prepared.transcribe(option))
+                                        }
+                                    }
+                                },
+                                label = { Text(option.label) },
+                            )
+                        }
+                    }
+                }
                 val preview = previewMelody
                 if (preview == null || recording || busy) {
                     Button(
@@ -3730,7 +3751,7 @@ private fun HumDialog(
                                             val prepared = analyzeHumSamples(samples, bpm, time, key)
                                             prepared to prepared.transcribe(selectedGrid)
                                         }
-                                        analysis = prepared
+                                        analysis = prepared.takeIf { outcome is HumTranscriptionOutcome.Success || outcome is HumTranscriptionOutcome.Unreliable }
                                         showTranscription(outcome)
                                     } catch (cancelled: kotlinx.coroutines.CancellationException) {
                                         throw cancelled
@@ -3810,25 +3831,6 @@ private fun HumDialog(
                     val measureCount = preview.measures.size
                     val previewNotesText = remember(displayedPreview) {
                         formatHumPreviewNotes(displayedPreview)
-                    }
-
-                    Text("Quantification", fontSize = 14.sp, color = palette.ink)
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        HumGrid.entries.forEach { option ->
-                            FilterChip(
-                                selected = grid == option,
-                                onClick = {
-                                    if (grid != option) {
-                                        analysis?.let { prepared ->
-                                            stopPreviewPlayback()
-                                            grid = option
-                                            showTranscription(prepared.transcribe(option))
-                                        }
-                                    }
-                                },
-                                label = { Text(option.label) },
-                            )
-                        }
                     }
 
                     Surface(
