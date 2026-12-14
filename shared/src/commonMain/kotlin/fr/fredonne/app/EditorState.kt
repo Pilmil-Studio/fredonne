@@ -10,6 +10,7 @@ import fr.fredonne.core.music.Interval
 import fr.fredonne.core.music.Issue
 import fr.fredonne.core.music.Key
 import fr.fredonne.core.music.Measure
+import fr.fredonne.core.music.MeasureTooShort
 import fr.fredonne.core.music.Melody
 import fr.fredonne.core.music.MidiCodec
 import fr.fredonne.core.music.Mode
@@ -24,6 +25,8 @@ import fr.fredonne.core.music.ShareCodec
 import fr.fredonne.core.music.Step
 import fr.fredonne.core.music.TimeSignature
 import fr.fredonne.core.music.Verifier
+import fr.fredonne.core.music.hasPossiblePickup
+import fr.fredonne.core.music.measureCompletion
 import fr.fredonne.core.music.respellPractical
 import fr.fredonne.core.music.transposed
 
@@ -82,7 +85,30 @@ data class EditorState(
         get() = if (dotted) Durations.dotted(selectedDuration) else selectedDuration
 
     val issues: List<Issue>
-        get() = Verifier.check(melody, instrument = instrument)
+        get() = Verifier.check(melody, instrument = instrument, pickup = melody.hasPossiblePickup())
+
+    fun completeMeasure(issue: MeasureTooShort, extendLastNote: Boolean): EditorState {
+        val completion = melody.measureCompletion(issue.measure) ?: return this
+        if (completion.missing != issue.missing) return this
+
+        val events = melody.measures[issue.measure].events
+        val completedEvents = if (extendLastNote) {
+            events.dropLast(1) + (completion.extendedLastNote ?: return this)
+        } else {
+            events + (completion.appendedRests ?: return this)
+        }
+        val measures = melody.measures.toMutableList()
+        measures[issue.measure] = Measure(completedEvents)
+        val newCursorIndex = if (cursorMeasure == issue.measure && cursorEventIndex == events.size) {
+            completedEvents.size
+        } else {
+            cursorEventIndex
+        }
+        return pushUndo().copy(
+            melody = melody.copy(measures = measures),
+            cursorEventIndex = newCursorIndex,
+        )
+    }
 
     /** Vrai si l'instrument choisi lit une partie transposée. */
     val isTransposingInstrument: Boolean

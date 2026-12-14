@@ -138,6 +138,7 @@ import fr.fredonne.core.music.BRAVURA_LICENSE
 import fr.fredonne.core.music.MeasureAccidentals
 import fr.fredonne.core.music.MxlArchive
 import fr.fredonne.core.music.StaffSymbol
+import fr.fredonne.core.music.measureCompletion
 import fr.fredonne.core.music.staffMark
 import fr.fredonne.core.music.StaffOutline
 import androidx.compose.ui.graphics.drawscope.translate
@@ -149,7 +150,6 @@ import fr.fredonne.core.music.HarpPedals
 import fr.fredonne.core.music.HighRoughnessInterval
 import fr.fredonne.core.music.Instrument
 import fr.fredonne.core.music.Instruments
-import fr.fredonne.core.music.Issue
 import fr.fredonne.core.music.Key
 import fr.fredonne.core.music.LeverChangeRequired
 import fr.fredonne.core.music.MeasureTooLong
@@ -768,7 +768,10 @@ fun FredonneApp(
                         )
                         if (!compactLyrics) {
                             HorizontalDivider(color = palette.divider)
-                            VerifierBar(issues = state.issues, tempoBpm = state.tempoBpm)
+                            VerifierBar(
+                                state = state,
+                                onComplete = { issue, extend -> state = state.completeMeasure(issue, extend) },
+                            )
                         }
                     }
                 }
@@ -2117,10 +2120,18 @@ private data class SystemLayout(
 )
 
 @Composable
-private fun VerifierBar(issues: List<Issue>, tempoBpm: Int) {
+private fun VerifierBar(
+    state: EditorState,
+    onComplete: (MeasureTooShort, Boolean) -> Unit,
+) {
     val palette = LocalFredonnePalette.current
-    val message = when (val first = issues.firstOrNull()) {
-        null -> "Mesures et tessiture conformes · $tempoBpm BPM"
+    val issues = state.issues
+    val first = issues.firstOrNull()
+    val shortMeasure = first as? MeasureTooShort
+    val completion = shortMeasure?.let { state.melody.measureCompletion(it.measure) }
+    var showHelp by remember(shortMeasure, state.melody) { mutableStateOf(false) }
+    val message = when (first) {
+        null -> "Mesures et tessiture conformes · ${state.tempoBpm} BPM"
         is MeasureTooShort -> "Mesure ${first.measure + 1} : incomplète (manque ${first.missing.numerator}/${first.missing.denominator})"
         is MeasureTooLong -> "Mesure ${first.measure + 1} : dépassement de ${first.excess.numerator}/${first.excess.denominator}"
         is OutOfRange -> "Mesure ${first.measure + 1} : note ${if (first.tooLow) "trop grave" else "trop aiguë"} pour l'instrument"
@@ -2132,7 +2143,7 @@ private fun VerifierBar(issues: List<Issue>, tempoBpm: Int) {
         is VoiceCrossing -> "Mesure ${first.measure + 1} : croisement de voix"
         is HighRoughnessInterval -> "Mesure ${first.measure + 1} : intervalle à forte rugosité acoustique"
     }
-    val textColor = when (issues.firstOrNull()) {
+    val textColor = when (first) {
         null -> palette.sage
         is OutOfRange, is ParallelFifths, is ParallelOctaves -> palette.warnRed
         else -> palette.warnAmber
@@ -2153,6 +2164,9 @@ private fun VerifierBar(issues: List<Issue>, tempoBpm: Int) {
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.weight(1f),
         )
+        if (completion != null) {
+            TextButton(onClick = { showHelp = true }) { Text("Aide") }
+        }
         if (issues.size > 1) {
             Text(
                 text = "+${issues.size - 1}",
@@ -2161,6 +2175,46 @@ private fun VerifierBar(issues: List<Issue>, tempoBpm: Int) {
                 fontWeight = FontWeight.Bold,
             )
         }
+    }
+
+    if (showHelp && shortMeasure != null && completion != null) {
+        val time = state.melody.time
+        val measure = state.melody.measures[shortMeasure.measure]
+        val close = { showHelp = false }
+        AlertDialog(
+            onDismissRequest = close,
+            title = { Text("Mesure ${shortMeasure.measure + 1} incomplète") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        "En ${time.beats}/${time.unit}, les notes et les silences doivent " +
+                            "totaliser ${time.measureLength} de ronde. Il manque ${completion.missing} de ronde.",
+                    )
+                    if (shortMeasure.measure == 0 && measure.events.isNotEmpty()) {
+                        Text("Si le morceau commence par une levée, cette première mesure peut rester courte.")
+                    }
+                    if (shortMeasure.measure == state.cursorMeasure) {
+                        Text("Vous pouvez continuer à saisir la mesure et revenir à cette aide ensuite.")
+                    }
+                    if (completion.appendedRests != null) {
+                        TextButton(onClick = {
+                            onComplete(shortMeasure, false)
+                            close()
+                        }) { Text("Ajouter les silences manquants") }
+                    }
+                    if (completion.extendedLastNote != null) {
+                        TextButton(onClick = {
+                            onComplete(shortMeasure, true)
+                            close()
+                        }) { Text("Prolonger la dernière note") }
+                    }
+                    if (completion.appendedRests == null && completion.extendedLastNote == null) {
+                        Text("Les valeurs écrites disponibles ne couvrent pas exactement la durée manquante.")
+                    }
+                }
+            },
+            confirmButton = { TextButton(onClick = close) { Text("Fermer") } },
+        )
     }
 }
 
