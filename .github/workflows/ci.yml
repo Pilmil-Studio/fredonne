@@ -26,23 +26,11 @@ jobs:
         run: ./gradlew :core:music:jvmTest :shared:testDebugUnitTest :app:testDebugUnitTest :app:lintDebug --console=plain
       - name: Résumer les mesures de la dictée
         if: always() && !cancelled()
-        run: |
-          python3 - <<'PY'
-          from pathlib import Path
-          import os
-          import xml.etree.ElementTree as ET
-
-          reports = Path("core/music/build/test-results/jvmTest")
-          with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as summary:
-              print("### Dictée · corpus synthétique JVM", file=summary)
-              print("Révision", os.environ["GITHUB_SHA"], file=summary)
-              for path in reports.glob("TEST-*HumBenchmarkTest.xml"):
-                  root = ET.parse(path).getroot()
-                  output = "\n".join(node.text or "" for node in root.iter("system-out")).strip()
-                  if output:
-                      print(output)
-                      print("\n" + "\n".join("    " + line for line in output.splitlines()), file=summary)
-                      break
-              else:
-                  print("\nMesures indisponibles. Vérifier la compilation et les tests JVM.", file=summary)
-          PY
+        run: python3 scripts/mesures-dictee.py
+      - name: Conserver les mesures de la dictée
+        if: always() && !cancelled()
+        uses: actions/upload-artifact@v4
+        with:
+          name: mesures-dictee
+          path: core/music/build/mesures-dictee.json
+          if-no-files-found: warn
