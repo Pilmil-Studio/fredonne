@@ -2,6 +2,7 @@
 
 from fractions import Fraction
 import ast
+import json
 import sys
 from pathlib import Path
 import unittest
@@ -9,7 +10,7 @@ import xml.etree.ElementTree as ET
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from kaggle_run import build_kernel_script  # noqa: E402
+from kaggle_run import build_kernel_script, build_notebook_json  # noqa: E402
 from omr_vocab import (  # noqa: E402
     BLANK_ID,
     DecodedNote,
@@ -97,12 +98,15 @@ class TestOmrVocabAndGenerator(unittest.TestCase):
         perfect = evaluate_prediction(tokens, tokens)
         self.assertEqual(perfect["ser"], 0.0)
         self.assertEqual(perfect["ner"], 0.0)
+        self.assertEqual(perfect["header_ok"], 1.0)
+        self.assertEqual(perfect["rhythm_valid_rate"], 1.0)
         self.assertEqual(perfect["exact_sequence"], 1.0)
         self.assertEqual(perfect["exact_notes"], 1.0)
 
-        corrupted = tokens[:-1]
+        corrupted = tokens[:-2]
         err = evaluate_prediction(corrupted, tokens)
         self.assertGreater(err["ser"], 0.0)
+        self.assertLess(err["rhythm_valid_rate"], 1.0)
 
     def test_measure_accidentals_octave_scoped_and_reset_on_barline(self) -> None:
         acc = MeasureAccidentals(fifths=1)  # Fa# à la clé
@@ -117,11 +121,14 @@ class TestOmrVocabAndGenerator(unittest.TestCase):
         # Deuxième Fa5 bécarre dans la même mesure : aucun signe visible
         self.assertIsNone(acc.visible_accidental(f5_diatonic, "F", 0))
 
-    def test_kaggle_kernel_script_valid_python_and_no_secret(self) -> None:
+    def test_kaggle_kernel_script_and_notebook_valid(self) -> None:
         script = build_kernel_script(["--preset", "smoke"])
         ast.parse(script)
         self.assertNotIn("KGAT_", script)
         self.assertIn("train_crnn.py", script)
+        nb = json.loads(build_notebook_json(script))
+        self.assertEqual(nb["nbformat"], 4)
+        self.assertEqual(nb["cells"][0]["cell_type"], "code")
 
 
 if __name__ == "__main__":

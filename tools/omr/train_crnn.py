@@ -24,7 +24,7 @@ from omr_vocab import (
     decode_tokens_to_score,
     evaluate_prediction,
 )
-from render_synth import batch_pad_images, render_sample
+from render_synth import batch_pad_images, render_sample, save_eval_contact_sheet
 from score_generator import generate_synthetic_score
 
 PRESETS: Dict[str, Dict[str, object]] = {
@@ -139,6 +139,8 @@ def evaluate(
     total_items = 0
     ser_sum = 0.0
     ner_sum = 0.0
+    header_sum = 0.0
+    rhythm_sum = 0.0
     exact_seq_sum = 0.0
     exact_notes_sum = 0.0
     sample_records: List[Dict[str, object]] = []
@@ -164,6 +166,8 @@ def evaluate(
             metrics = evaluate_prediction(pred_toks, tgt_toks)
             ser_sum += metrics["ser"]
             ner_sum += metrics["ner"]
+            header_sum += metrics["header_ok"]
+            rhythm_sum += metrics["rhythm_valid_rate"]
             exact_seq_sum += metrics["exact_sequence"]
             exact_notes_sum += metrics["exact_notes"]
             total_items += 1
@@ -173,6 +177,8 @@ def evaluate(
                 sample_records.append({
                     "ser": round(metrics["ser"], 4),
                     "ner": round(metrics["ner"], 4),
+                    "header_ok": metrics["header_ok"],
+                    "rhythm_valid_rate": round(metrics["rhythm_valid_rate"], 4),
                     "target_tokens": tgt_toks,
                     "pred_tokens": pred_toks,
                     "target_notes": tgt_notes,
@@ -183,6 +189,8 @@ def evaluate(
     summary = {
         "val_ser": ser_sum / n,
         "val_ner": ner_sum / n,
+        "val_header_acc": header_sum / n,
+        "val_rhythm_valid_rate": rhythm_sum / n,
         "val_exact_sequence": exact_seq_sum / n,
         "val_exact_notes": exact_notes_sum / n,
     }
@@ -246,6 +254,8 @@ def main() -> None:
     parser.add_argument("--lr", type=float, default=1.2e-3)
     parser.add_argument("--patience", type=int, default=None)
     parser.add_argument("--seed", type=int, default=20261214)
+    parser.add_argument("--min-measures", type=int, default=2)
+    parser.add_argument("--max-measures", type=int, default=4)
     parser.add_argument("--workers", type=int, default=min(4, os.cpu_count() or 2))
     parser.add_argument("--out-dir", type=Path, default=Path("omr_out"))
     parser.add_argument("--resume", type=Path, default=None)
@@ -270,8 +280,31 @@ def main() -> None:
     print(f"[omr] device={device} preset={args.preset} train={train_n} val={val_n} epochs={epochs} bs={batch_size}")
 
     t0 = time.time()
-    train_ds = SyntheticStaffDataset(train_n, base_seed=args.seed, augment=True, workers=args.workers)
-    val_ds = SyntheticStaffDataset(val_n, base_seed=args.seed + 500_000, augment=True, workers=args.workers)
+    train_ds = SyntheticStaffDataset(
+        train_n,
+        base_seed=args.seed,
+        augment=True,
+        min_measures=args.min_measures,
+        max_measures=args.max_measures,
+        workers=args.workers,
+    )
+    val_ds = SyntheticStaffDataset(
+        val_n,
+        base_seed=args.seed + 500_000,
+        augment=True,
+        min_measures=args.min_measures,
+        max_measures=args.max_measures,
+        workers=args.workers,
+    )
+    clean_n = min(val_n, 200)
+    val_clean_ds = SyntheticStaffDataset(
+        clean_n,
+        base_seed=args.seed + 500_000,
+        augment=False,
+        min_measures=args.min_measures,
+        max_measures=args.max_measures,
+        workers=args.workers,
+    )
     gen_sec = time.time() - t0
     print(f"[omr] dataset prêt en {gen_sec:.1f}s (vocab={len(VOCAB)})")
 
@@ -371,10 +404,33 @@ def main() -> None:
             print(f"[omr] arrêt anticipé à l'époque {epoch} (meilleure époque={best_epoch}, SER={best_ser*100:.2f}%)")
             break
 
-    # Recharge le meilleur point de contrôle pour l'export ONNX
+    # Recharge le meilleur point de contrôle pour l'export ONNX et l'évaluation propre vs photo
     if (out_dir / "best.pt").exists():
         best_ckpt = torch.load(out_dir / "best.pt", map_location="cpu", weights_only=False)
         model.load_state_dict(best_ckpt["model"])
+
+    val_clean_loader = DataLoader(
+        val_clean_ds,
+        batch_size=batch_size,
+        shuffle=False,
+        collate_fn=collate_batch,
+        pin_memory=(device.type == "cuda"),
+    )
+    model_dev = model.to(device)
+    _, clean_metrics, _ = evaluate(model_dev, val_clean_loader, criterion, device)
+    print(
+        f"[omr] éval gravure propre : SER={clean_metrics['val_ser']*100:.2f}% "
+        f"NER={clean_metrics['val_ner']*100:.2f}% exact_notes={clean_metrics['val_exact_notes']*100:.1f}%"
+    )
+
+    preview_items = []
+    for idx in range(min(8, len(val_ds), len(best_samples))):
+        img_arr, _, _ = val_ds[idx]
+        rec = best_samples[idx]
+        tgt_preview = " ".join(rec["target_notes"][:6])
+        pred_preview = " ".join(rec["pred_notes"][:6]) or "<vide>"
+        preview_items.append((img_arr, f"Cible: {tgt_preview}  |  Préd: {pred_preview}"))
+    save_eval_contact_sheet(preview_items, str(out_dir / "eval_preview.png"))
 
     onnx_info = verify_and_quantize_onnx(model, val_ds, out_dir)
 
@@ -383,12 +439,14 @@ def main() -> None:
         "preset": args.preset,
         "train_samples": train_n,
         "val_samples": val_n,
+        "val_clean_samples": clean_n,
         "input_height": INPUT_HEIGHT,
         "vocab_size": len(VOCAB),
         "param_count": param_count,
         "dataset_gen_sec": round(gen_sec, 2),
         "best_epoch": best_epoch,
         "best_metrics": {k: round(v, 5) for k, v in best_metrics.items()},
+        "best_clean_metrics": {k: round(v, 5) for k, v in clean_metrics.items()},
         "onnx": onnx_info,
         "history": history,
     }

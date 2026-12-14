@@ -247,20 +247,43 @@ def levenshtein_distance(seq_a: Sequence[object], seq_b: Sequence[object]) -> in
 
 
 def evaluate_prediction(pred_tokens: Sequence[str], target_tokens: Sequence[str]) -> Dict[str, float]:
-    """Calcule le SER (taux d'erreur par jeton) et le NER (taux d'erreur par note/silence décodés)."""
+    """Calcule SER, NER, exactitude d'en-tête (clé/armure/chiffrage) et validité rythmique."""
     sym_dist = levenshtein_distance(pred_tokens, target_tokens)
     sym_len = max(len(target_tokens), 1)
     ser = sym_dist / sym_len
 
-    pred_events = decode_tokens_to_score(pred_tokens).event_signatures()
-    target_events = decode_tokens_to_score(target_tokens).event_signatures()
+    pred_score = decode_tokens_to_score(pred_tokens)
+    target_score = decode_tokens_to_score(target_tokens)
+    pred_events = pred_score.event_signatures()
+    target_events = target_score.event_signatures()
     ev_dist = levenshtein_distance(pred_events, target_events)
     ev_len = max(len(target_events), 1)
     ner = ev_dist / ev_len
 
+    header_ok = (
+        pred_score.clef == target_score.clef
+        and pred_score.fifths == target_score.fifths
+        and pred_score.time_signature == target_score.time_signature
+    )
+
+    beats, unit = TIME_SIGNATURES.get(pred_score.time_signature, (4, 4))
+    expected_len = Fraction(beats, unit)
+    if pred_score.measures:
+        valid_measures = sum(
+            1
+            for m in pred_score.measures
+            if sum((ev.duration for ev in m if isinstance(ev, (DecodedNote, DecodedRest))), Fraction(0, 1))
+            == expected_len
+        )
+        rhythm_valid_rate = valid_measures / len(pred_score.measures)
+    else:
+        rhythm_valid_rate = 0.0
+
     return {
         "ser": ser,
         "ner": ner,
+        "header_ok": 1.0 if header_ok else 0.0,
+        "rhythm_valid_rate": rhythm_valid_rate,
         "exact_sequence": 1.0 if list(pred_tokens) == list(target_tokens) else 0.0,
         "exact_notes": 1.0 if pred_events == target_events else 0.0,
     }

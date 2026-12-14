@@ -114,6 +114,28 @@ subprocess.check_call(cmd)
 '''
 
 
+def build_notebook_json(script_text: str) -> str:
+    """Enveloppe un script Python dans un notebook Jupyter minimal pour Kaggle."""
+    nb = {
+        "cells": [
+            {
+                "cell_type": "code",
+                "execution_count": None,
+                "metadata": {},
+                "outputs": [],
+                "source": [line + "\n" for line in script_text.splitlines()],
+            }
+        ],
+        "metadata": {
+            "kernelspec": {"display_name": "Python 3", "language": "python", "name": "python3"},
+            "language_info": {"name": "python"},
+        },
+        "nbformat": 4,
+        "nbformat_minor": 4,
+    }
+    return json.dumps(nb, ensure_ascii=False)
+
+
 def cmd_push(args: argparse.Namespace) -> None:
     token = load_token()
     user = args.user or current_username(token)
@@ -128,14 +150,19 @@ def cmd_push(args: argparse.Namespace) -> None:
         train_args += ["--epochs", str(args.epochs)]
     if args.batch_size is not None:
         train_args += ["--batch-size", str(args.batch_size)]
+    if args.min_measures is not None:
+        train_args += ["--min-measures", str(args.min_measures)]
+    if args.max_measures is not None:
+        train_args += ["--max-measures", str(args.max_measures)]
 
     script_text = build_kernel_script(train_args)
+    kernel_text = build_notebook_json(script_text) if args.kernel_type == "notebook" else script_text
     payload = {
         "slug": kernel_ref,
         "newTitle": args.title,
-        "text": script_text,
+        "text": kernel_text,
         "language": "python",
-        "kernelType": "script",
+        "kernelType": args.kernel_type,
         "isPrivate": True,
         "enableGpu": not args.cpu,
         "enableInternet": True,
@@ -203,6 +230,9 @@ def main() -> None:
     p_push.add_argument("--val-samples", type=int, default=None)
     p_push.add_argument("--epochs", type=int, default=None)
     p_push.add_argument("--batch-size", type=int, default=None)
+    p_push.add_argument("--min-measures", type=int, default=None)
+    p_push.add_argument("--max-measures", type=int, default=None)
+    p_push.add_argument("--kernel-type", choices=("script", "notebook"), default="notebook")
     p_push.add_argument("--cpu", action="store_true")
     p_push.add_argument("--wait", action="store_true")
     p_push.add_argument("--poll-sec", type=int, default=20)

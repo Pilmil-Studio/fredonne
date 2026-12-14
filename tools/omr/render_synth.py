@@ -6,7 +6,7 @@ import random
 from typing import Optional, Sequence, Tuple
 
 import numpy as np
-from PIL import Image, ImageFilter
+from PIL import Image, ImageDraw, ImageFilter
 import verovio
 
 try:
@@ -205,3 +205,31 @@ def batch_pad_images(images: Sequence[np.ndarray]) -> Tuple[np.ndarray, np.ndarr
         batch[i, 0, :, :w] = img
         widths[i] = w
     return batch, widths
+
+
+def save_eval_contact_sheet(
+    items: Sequence[Tuple[np.ndarray, str]],
+    out_path: str,
+) -> None:
+    """Enregistre une planche-contact PNG des portées normalisées avec leur légende cible/prédiction."""
+    if not items:
+        return
+    pad = 12
+    caption_h = 34
+    max_w = max(img.shape[1] for img, _ in items)
+    row_h = TARGET_HEIGHT + caption_h + pad
+    canvas_w = max_w + pad * 2
+    canvas_h = len(items) * row_h + pad
+    sheet = Image.new("RGB", (canvas_w, canvas_h), (250, 248, 244))
+    draw = ImageDraw.Draw(sheet)
+
+    for idx, (img_arr, caption) in enumerate(items):
+        y = pad + idx * row_h
+        # Reconvertit [0=papier, 1=encre] en niveaux de gris lisibles [255=papier, 0=encre]
+        gray = np.clip((1.0 - img_arr) * 255.0, 0, 255).astype(np.uint8)
+        pil_row = Image.fromarray(gray, mode="L").convert("RGB")
+        sheet.paste(pil_row, (pad, y))
+        draw.rectangle([pad, y, pad + img_arr.shape[1], y + TARGET_HEIGHT], outline=(210, 206, 198))
+        draw.text((pad, y + TARGET_HEIGHT + 4), caption[:160], fill=(30, 29, 26))
+
+    sheet.save(out_path)
