@@ -37,7 +37,7 @@ Le mode pupitre agrandit la portée et la suit pendant la lecture. Il propose la
 
 Contrôler sur iPhone et iPad la première ouverture avec micro refusé, la fermeture du pupitre, la rotation pendant la saisie et la lisibilité à grande taille de texte. Les captures Paparazzi doivent être régénérées avec les écrans validés.
 
-La dictée permet de réécouter une même prise à la noire, à la croche ou à la double croche. L’aide aux mesures incomplètes propose des silences ou la prolongation de la dernière note quand la durée le permet. Chaque correction s’annule en une fois.
+La dictée permet de réécouter une même prise à la noire, à la croche ou à la double croche et de régler son tempo entre 30 et 240 BPM avant validation. L’annulation restaure le tempo précédent. Vérifier la fluidité du curseur sur une prise de 20 secondes. L’aide aux mesures incomplètes propose des silences ou la prolongation de la dernière note quand la durée le permet. Chaque correction s’annule en une fois.
 
 Le corpus de régression couvre les 20 instruments du catalogue en notes écrites et en sons réels, avec aller-retour MusicXML interne. La compatibilité avec les logiciels tiers reste à vérifier.
 

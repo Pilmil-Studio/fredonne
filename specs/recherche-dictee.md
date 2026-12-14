@@ -8,7 +8,13 @@ Dans le résumé de la CI Android, relever le SHA et les résultats de « Dicté
 
 Comparer deux révisions avec le même corpus, la même grille et le même tempo. En cas de changement du générateur ou du calcul des scores, rejouer les deux moteurs avec le nouveau test. Garder les résultats par scénario. Une moyenne peut masquer la perte d’une octave ou l’apparition d’une note dans le silence.
 
-## Première expérience proposée
+Le test `HumBenchmarkTest` compare sept cas synthétiques à 120 BPM. Le score de hauteur compare les notes au même rang, octave comprise. Le score de durée inclut les silences. Le dénominateur est la plus grande des deux longueurs. Une insertion peut donc décaler toute la suite. Les cas de silence et de bruit seul sont jugés sur le statut et l’absence de mélodie validée.
+
+## Première expérience sur les tenues
+
+Le test de régression dans `AudioMelodyTranscriberTest` injecte deux trames à l’octave opposée dans vingt trames de 20 ms. À 120 BPM sur une grille à la croche, 400 ms donnent une noire et 360 ms une croche. La variante restitue ce temps si les deux voisins ont la même hauteur et durent au moins trois trames. Le calcul de confiance continue d’exclure les trames écartées. Le test vérifie les deux directions et un saut prolongé. Il reste à évaluer la correction sur des phrases indépendantes et des voix réelles.
+
+### Protocole d’extension
 
 Hypothèse à vérifier sur la référence : une excursion brève de la voix peut raccourcir une note tenue au point de changer sa valeur rythmique. Dans `AudioMelodyTranscriber`, les segments de moins de trois trames sont supprimés. Ensuite, `buildMelody` réunit les voisins identiques sans restituer les trames supprimées.
 
