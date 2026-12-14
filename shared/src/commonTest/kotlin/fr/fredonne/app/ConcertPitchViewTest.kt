@@ -27,7 +27,7 @@ class ConcertPitchViewTest {
     @Test
     fun clarinetteVueEcrite_do4DevientSiBemol3Reel() {
         val s = emptyState(Instruments.CLARINET_BB).insertDisplayedNote(Pitch(Step.C, 4))
-        assertEquals(Pitch(Step.B, 3, -1), s.firstNote())
+        assertEquals(Pitch(Step.B, 3, -1), s.firstNote().pitch)
         assertEquals(58, s.firstNote().pitch.midi)
         assertEquals(60, s.firstNote(s.displayedMelody).pitch.midi)
         assertEquals(Step.C, s.firstNote(s.displayedMelody).pitch.step)
@@ -52,35 +52,35 @@ class ConcertPitchViewTest {
     @Test
     fun clarinetteVueSonsReels_do4RestedO4() {
         val s = emptyState(Instruments.CLARINET_BB, concert = true).insertDisplayedNote(Pitch(Step.C, 4))
-        assertEquals(Pitch(Step.C, 4), s.firstNote())
-        assertEquals(Pitch(Step.C, 4), s.firstNote(s.displayedMelody))
+        assertEquals(Pitch(Step.C, 4), s.firstNote().pitch)
+        assertEquals(Pitch(Step.C, 4), s.firstNote(s.displayedMelody).pitch)
     }
 
     @Test
     fun saxAltoVueEcrite_do4DevientMiBemol3() {
         val s = emptyState(Instruments.SAX_ALTO).insertDisplayedNote(Pitch(Step.C, 4))
-        assertEquals(Pitch(Step.E, 3, -1), s.firstNote())
+        assertEquals(Pitch(Step.E, 3, -1), s.firstNote().pitch)
         assertEquals(60, s.firstNote(s.displayedMelody).pitch.midi)
     }
 
     @Test
     fun corEnFaVueEcrite_do4DevientFa3() {
         val s = emptyState(Instruments.HORN_F).insertDisplayedNote(Pitch(Step.C, 4))
-        assertEquals(Pitch(Step.F, 3), s.firstNote())
+        assertEquals(Pitch(Step.F, 3), s.firstNote().pitch)
         assertEquals(60, s.firstNote(s.displayedMelody).pitch.midi)
     }
 
     @Test
     fun sansInstrument_saisieInchangee() {
         val s = emptyState(null).insertDisplayedNote(Pitch(Step.C, 4))
-        assertEquals(Pitch(Step.C, 4), s.firstNote())
+        assertEquals(Pitch(Step.C, 4), s.firstNote().pitch)
         assertFalse(s.isTransposingInstrument)
     }
 
     @Test
     fun instrumentNonTranspositeur_saisieInchangee() {
         val s = emptyState(Instruments.FLUTE).insertDisplayedNote(Pitch(Step.C, 4))
-        assertEquals(Pitch(Step.C, 4), s.firstNote())
+        assertEquals(Pitch(Step.C, 4), s.firstNote().pitch)
     }
 
     @Test
@@ -89,7 +89,7 @@ class ConcertPitchViewTest {
         val t = s.toggleConcertPitchView()
         assertTrue(t.concertPitchView)
         assertEquals(s.melody, t.melody)
-        assertEquals(Pitch(Step.B, 3, -1), t.firstNote(t.displayedMelody))
+        assertEquals(Pitch(Step.B, 3, -1), t.firstNote(t.displayedMelody).pitch)
         assertFalse(t.toggleConcertPitchView().concertPitchView)
     }
 
