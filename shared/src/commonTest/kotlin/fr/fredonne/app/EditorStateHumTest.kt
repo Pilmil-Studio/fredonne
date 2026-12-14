@@ -1,6 +1,7 @@
 package fr.fredonne.app
 
 import fr.fredonne.core.music.Durations
+import fr.fredonne.core.music.Fraction
 import fr.fredonne.core.music.Instruments
 import fr.fredonne.core.music.Key
 import fr.fredonne.core.music.Measure
@@ -16,6 +17,8 @@ import kotlin.math.sin
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertIs
+import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
 class EditorStateHumTest {
@@ -139,6 +142,40 @@ class EditorStateHumTest {
         assertTrue(outcome.melody.hasTranscribedNotes())
         val firstNote = outcome.melody.measures.first().events.filterIsInstance<Note>().first()
         assertEquals(Pitch(Step.A, 4, 0), firstNote.pitch)
+    }
+
+    @Test
+    fun `une prise donne trois rythmes sans relire le PCM`() {
+        val pcm = sineSamples(440.0, 6_400, amplitude = 0.4f)
+        val analysis = analyzeHumSamples(pcm, 120, TimeSignature(4, 4), Key(Step.C, 0, Mode.MAJOR))
+        pcm.fill(0f)
+
+        val notes = HumGrid.entries.map { grid ->
+            val outcome = assertIs<HumTranscriptionOutcome.Success>(analysis.transcribe(grid))
+            outcome.melody.measures.flatMap { it.events }.filterIsInstance<Note>().single()
+        }
+        assertEquals(List(3) { Pitch(Step.A, 4, 0) }, notes.map { it.pitch })
+        assertEquals(listOf(Durations.QUARTER, Durations.EIGHTH, Fraction.of(3, 16)), notes.map { it.written })
+    }
+
+    @Test
+    fun `changer de grille ne rend pas une prise douteuse fiable ou un silence transcrivable`() {
+        val key = Key(Step.C, 0, Mode.MAJOR)
+        val time = TimeSignature(4, 4)
+        val mixed = deterministicNoise(16_000, amplitude = 0.25f) +
+            sineSamples(329.63, 4_800, amplitude = 0.25f) +
+            deterministicNoise(16_000, amplitude = 0.25f)
+        val doubtful = analyzeHumSamples(mixed, 120, time, key)
+        val silent = analyzeHumSamples(FloatArray(HUM_SAMPLE_RATE), 120, time, key)
+        val impulses = FloatArray(8_000) { i -> if (i % 4_000 == 0) 0.5f else 0f }
+        val empty = analyzeHumSamples(impulses, 120, time, key)
+
+        for (grid in HumGrid.entries) {
+            val outcome = assertIs<HumTranscriptionOutcome.Unreliable>(doubtful.transcribe(grid))
+            assertTrue(assertNotNull(outcome.candidate).hasTranscribedNotes())
+            assertEquals(HumTranscriptionOutcome.Silent, silent.transcribe(grid))
+            assertEquals(HumTranscriptionOutcome.Empty, empty.transcribe(grid))
+        }
     }
 
     @Test

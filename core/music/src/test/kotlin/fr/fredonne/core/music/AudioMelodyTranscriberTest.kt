@@ -40,6 +40,21 @@ class AudioMelodyTranscriberTest {
     }
 
     @Test
+    fun `les estimations PCM sont reutilisables avec une autre grille`() {
+        val transcriber = AudioMelodyTranscriber()
+        val pcm = synthTone(440.0, 0.4)
+        val estimates = transcriber.estimatePcm(pcm)
+
+        for (denominator in listOf(4, 8, 16)) {
+            val grid = Fraction.of(1, denominator)
+            val direct = transcriber.transcribePcmWithStatus(pcm, bpm = 120, grid = grid)
+            val reused = transcriber.transcribeEstimatesWithStatus(estimates, bpm = 120, grid = grid)
+            assertEquals(MelodyTranscriptionStatus.RELIABLE, reused.status)
+            assertEquals(direct, reused)
+        }
+    }
+
+    @Test
     fun `detecte la hauteur exacte du La 440 Hz`() {
         val detector = AudioPitchDetector(sampleRate = 16_000)
         val frame = synthTone(440.0, 0.08)

@@ -3545,6 +3545,9 @@ private fun HumDialog(
     var capture by remember { mutableStateOf<HumCapture?>(null) }
     var session by remember { mutableStateOf<LiveMicSession?>(null) }
     var transcriptionJob by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
+    var analysis by remember { mutableStateOf<HumAnalysis?>(null) }
+    var grid by remember { mutableStateOf(HumGrid.EIGHTH) }
+    var doubtfulAccepted by remember { mutableStateOf(false) }
     var previewMelody by remember { mutableStateOf<Melody?>(null) }
     var doubtfulCandidate by remember { mutableStateOf<Melody?>(null) }
     var previewPlaying by remember { mutableStateOf(false) }
@@ -3580,14 +3583,31 @@ private fun HumDialog(
         capture = null
     }
 
+    fun clearTranscription() {
+        analysis = null
+        doubtfulAccepted = false
+        previewMelody = null
+        doubtfulCandidate = null
+    }
+
+    fun showTranscription(outcome: HumTranscriptionOutcome) {
+        doubtfulCandidate = (outcome as? HumTranscriptionOutcome.Unreliable)?.candidate
+        previewMelody = (outcome as? HumTranscriptionOutcome.Success)?.melody
+            ?: doubtfulCandidate.takeIf { doubtfulAccepted }
+        status = if (outcome is HumTranscriptionOutcome.Unreliable && previewMelody != null) {
+            "Transcription incertaine : écoutez-la et vérifiez les notes avant de remplacer la portée."
+        } else {
+            humOutcomeMessage(outcome)
+        }
+    }
+
     fun startRecording() {
         val mic = createLiveMicSession()
         if (mic == null) {
             status = "Capture micro indisponible sur cet appareil."
             return
         }
-        previewMelody = null
-        doubtfulCandidate = null
+        clearTranscription()
         session = mic
         val current = HumCapture(scope)
         capture = current
@@ -3603,8 +3623,7 @@ private fun HumDialog(
     fun startCountdownThenRecord() {
         val beats = state.melody.time.beats.coerceAtLeast(1)
         val beatMs = (60_000L / state.tempoBpm.coerceAtLeast(1)).coerceAtLeast(1L)
-        previewMelody = null
-        doubtfulCandidate = null
+        clearTranscription()
         status = "Décompte… fredonnez dès la fin des clics."
         countdownJob = scope.launch {
             try {
@@ -3632,6 +3651,7 @@ private fun HumDialog(
         transcriptionJob?.cancel()
         transcriptionJob = null
         busy = false
+        clearTranscription()
         stopMicAndCapture()
         stopPreviewPlayback()
     }
@@ -3699,20 +3719,19 @@ private fun HumDialog(
                                 capture = null
                                 busy = true
                                 status = "Transcription en cours…"
+                                val bpm = state.tempoBpm
+                                val time = state.melody.time
+                                val key = state.melody.key
+                                val selectedGrid = grid
                                 transcriptionJob = scope.launch {
                                     try {
                                         val samples = finished?.finish() ?: FloatArray(0)
-                                        val outcome = withContext(Dispatchers.Default) {
-                                            transcribeHumSamples(
-                                                samples = samples,
-                                                bpm = state.tempoBpm,
-                                                time = state.melody.time,
-                                                key = state.melody.key,
-                                            )
+                                        val (prepared, outcome) = withContext(Dispatchers.Default) {
+                                            val prepared = analyzeHumSamples(samples, bpm, time, key)
+                                            prepared to prepared.transcribe(selectedGrid)
                                         }
-                                        previewMelody = (outcome as? HumTranscriptionOutcome.Success)?.melody
-                                        doubtfulCandidate = (outcome as? HumTranscriptionOutcome.Unreliable)?.candidate
-                                        status = humOutcomeMessage(outcome)
+                                        analysis = prepared
+                                        showTranscription(outcome)
                                     } catch (cancelled: kotlinx.coroutines.CancellationException) {
                                         throw cancelled
                                     } catch (_: Exception) {
@@ -3775,9 +3794,8 @@ private fun HumDialog(
                     if (candidate != null && !recording && !busy) {
                         OutlinedButton(
                             onClick = {
-                                previewMelody = candidate
-                                doubtfulCandidate = null
-                                status = "Transcription incertaine : écoutez-la et vérifiez les notes avant de remplacer la portée."
+                                doubtfulAccepted = true
+                                showTranscription(HumTranscriptionOutcome.Unreliable(candidate))
                             },
                             modifier = Modifier.fillMaxWidth(),
                         ) {
@@ -3792,6 +3810,25 @@ private fun HumDialog(
                     val measureCount = preview.measures.size
                     val previewNotesText = remember(displayedPreview) {
                         formatHumPreviewNotes(displayedPreview)
+                    }
+
+                    Text("Quantification", fontSize = 14.sp, color = palette.ink)
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        HumGrid.entries.forEach { option ->
+                            FilterChip(
+                                selected = grid == option,
+                                onClick = {
+                                    if (grid != option) {
+                                        analysis?.let { prepared ->
+                                            stopPreviewPlayback()
+                                            grid = option
+                                            showTranscription(prepared.transcribe(option))
+                                        }
+                                    }
+                                },
+                                label = { Text(option.label) },
+                            )
+                        }
                     }
 
                     Surface(
@@ -3889,7 +3926,7 @@ private fun HumDialog(
                     OutlinedButton(
                         onClick = {
                             stopPreviewPlayback()
-                            previewMelody = null
+                            clearTranscription()
                             status = "Appuyez sur Enregistrer puis fredonnez une courte phrase."
                         },
                         modifier = Modifier.fillMaxWidth(),

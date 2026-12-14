@@ -66,7 +66,11 @@ class AudioMelodyTranscriber(
         time: TimeSignature = TimeSignature(4, 4),
         key: Key = Key(Step.C, 0, Mode.MAJOR),
         grid: Fraction = Fraction.of(1, 8),
-    ): MelodyTranscriptionResult {
+    ): MelodyTranscriptionResult =
+        transcribeEstimatesWithStatus(estimatePcm(pcm, frameSize), bpm, time, key, grid)
+
+    fun estimatePcm(pcm: FloatArray, frameSize: Int = 1024): List<PitchEstimate> {
+        require(frameSize > 0 && hopSizeSamples > 0)
         val estimates = mutableListOf<PitchEstimate>()
         var offset = 0
         while (offset + frameSize <= pcm.size) {
@@ -74,7 +78,7 @@ class AudioMelodyTranscriber(
             estimates += detector.estimate(slice)
             offset += hopSizeSamples
         }
-        return transcribeEstimatesWithStatus(estimates, bpm, time, key, grid)
+        return estimates
     }
 
     fun transcribeEstimates(
