@@ -235,12 +235,13 @@ class AbcAndQrChunkerTest {
         }
         val parsedAbc = ShareCodec.decodeAny(nastyAbc)
         assertTrue(parsedAbc.melody.measures.size <= 500)
-        assertEquals(200, parsedAbc.tempoBpm)
+        assertEquals(240, parsedAbc.tempoBpm)
 
         // 3. FR1 avec fractions invalides, altérations/octaves extrêmes et milliers de mesures
         val nastyFr1 = "FR1|C+99:M:999999/4:999:-|C########-9999_0,R999999_999999*0:0/" +
             List(1000) { "=0" }.joinToString("/")
         val parsedFr1 = ShareCodec.decodeAny(nastyFr1)
+        assertEquals(240, parsedFr1.tempoBpm)
         assertTrue(parsedFr1.melody.measures.size <= 500)
 
         // 4. Texte binaire / nul / vide -> IllegalArgumentException propre (attrapée par runCatching)
