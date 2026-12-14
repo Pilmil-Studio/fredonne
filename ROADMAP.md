@@ -68,6 +68,8 @@ Ces seuils sont des cibles à valider. Publier le protocole, les appareils, les 
 
 ## P1 · 1.2 · Créer et corriger sur téléphone
 
+Suivre le [protocole de recherche sur la dictée](specs/recherche-dictee.md) pour comparer les versions du moteur et mesurer le temps de correction sur téléphone.
+
 - [ ] Ouvrir directement sur « Fredonner une idée », « Jouer une mélodie » et « Écrire une partition ». Garder import, exemple et compositions accessibles. Demander le micro au premier usage.
 - [ ] Afficher en direct niveau et hauteur. Détecter le tempo et la tonalité, corriger les sauts d’octave, atténuer vibrato et bruit, reconnaître le sifflement et les instruments monophoniques.
 - [ ] Recalculer une prise sans rechanter en ajustant la quantification, la sensibilité, le découpage et la durée minimale des notes. Dépasser la limite de 20 secondes en maîtrisant mémoire et temps de calcul. Importer les enregistrements de Dictaphone sur iOS.
