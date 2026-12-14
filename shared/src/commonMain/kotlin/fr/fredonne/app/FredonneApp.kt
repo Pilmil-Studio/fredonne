@@ -7,6 +7,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.focusable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -87,6 +88,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -95,6 +98,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.input.key.onKeyEvent
+import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
@@ -149,6 +154,8 @@ import fr.fredonne.core.music.TuningStatus
 import fr.fredonne.core.music.VoiceCrossing
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlin.math.roundToInt
@@ -350,9 +357,28 @@ fun FredonneApp(
     val compactLyrics = lyricsInputMode && !readingMode && lyricsFieldFocused &&
         windowSize.height > 0 && windowHeight < COMPACT_LYRICS_MAX_HEIGHT
     val hideTitle = compactLyrics && windowHeight < COMPACT_LYRICS_HIDE_TITLE_HEIGHT
+    val pageTurnEvents = remember { MutableSharedFlow<PageTurnDirection>(extraBufferCapacity = 8) }
+    val hasModalOverlay = showLibraryScreen || showTunerDialog || showHumDialog || showMicDeniedDialog ||
+        showKeyDialog || showInstrumentDialog || showFormatsDialog || showRehearsalDialog ||
+        showLyricDialog || showAboutDialog || showSettingsDialog || showConfirmClearDialog ||
+        showOverflowMenu
 
     Scaffold(
-        modifier = Modifier.onSizeChanged { windowSize = it },
+        modifier = Modifier
+            .onSizeChanged { windowSize = it }
+            .onPreviewKeyEvent { event ->
+                if (hasModalOverlay || (!readingMode && lyricsFieldFocused)) {
+                    false
+                } else {
+                    val direction = pageTurnDirectionForEvent(event, allowArrows = readingMode)
+                    if (direction != null) {
+                        pageTurnEvents.tryEmit(direction)
+                        true
+                    } else {
+                        false
+                    }
+                }
+            },
         containerColor = PaperBg,
         topBar = {
             if (!hideTitle) TopAppBar(
@@ -605,6 +631,8 @@ fun FredonneApp(
                         state = state,
                         playingPosition = playingPosition,
                         onSelectCursor = { m, e -> state = state.setCursor(m, e) },
+                        pageTurnEvents = pageTurnEvents,
+                        readingMode = readingMode,
                         modifier = Modifier
                             .fillMaxWidth()
                             .weight(1f),
@@ -1186,12 +1214,16 @@ private fun StaffCanvas(
     state: EditorState,
     playingPosition: Pair<Int, Int>?,
     onSelectCursor: (Int, Int) -> Unit,
+    pageTurnEvents: Flow<PageTurnDirection>? = null,
+    readingMode: Boolean = false,
     modifier: Modifier = Modifier,
 ) {
     val melody = state.displayedMelody
     val issues = state.issues
     val textMeasurer = rememberTextMeasurer()
     val verticalScrollState = rememberScrollState()
+    val staffFocusRequester = remember { FocusRequester() }
+    val pedalScrollScope = rememberCoroutineScope()
     val density = LocalDensity.current
 
     // Interligne : toutes les cotes de la portée en dérivent.
@@ -1397,9 +1429,50 @@ private fun StaffCanvas(
             }
         }
 
+        val latestSystemCount by rememberUpdatedState(systemLayouts.size)
+        val latestSystemHeightPx by rememberUpdatedState(systemHeightPx)
+        val latestContentTopPx by rememberUpdatedState(contentTopPx)
+        val latestViewportHeightPx by rememberUpdatedState(viewportHeightPx)
+
+        fun scrollPage(direction: PageTurnDirection) {
+            val target = computePageTurnTargetPx(
+                currentScrollPx = verticalScrollState.value,
+                maxScrollPx = verticalScrollState.maxValue,
+                viewportHeightPx = latestViewportHeightPx,
+                systemHeightPx = latestSystemHeightPx,
+                contentTopPx = latestContentTopPx,
+                systemCount = latestSystemCount,
+                direction = direction,
+            )
+            if (target != verticalScrollState.value) {
+                pedalScrollScope.launch { verticalScrollState.animateScrollTo(target) }
+            }
+        }
+
+        LaunchedEffect(readingMode) {
+            if (readingMode) {
+                staffFocusRequester.requestFocus()
+            }
+        }
+
+        LaunchedEffect(pageTurnEvents) {
+            pageTurnEvents?.collect(::scrollPage)
+        }
+
         Box(
             modifier = Modifier
                 .fillMaxSize()
+                .focusRequester(staffFocusRequester)
+                .focusable()
+                .onKeyEvent { event ->
+                    val direction = pageTurnDirectionForEvent(event, allowArrows = true)
+                    if (direction != null) {
+                        scrollPage(direction)
+                        true
+                    } else {
+                        false
+                    }
+                }
                 .verticalScroll(verticalScrollState),
         ) {
             Canvas(
@@ -1408,6 +1481,7 @@ private fun StaffCanvas(
                     .height(totalCanvasHeightDp)
                     .pointerInput(systemLayouts, melody, systemHeightPx, contentTopPx) {
                         detectTapGestures { offset ->
+                            staffFocusRequester.requestFocus()
                             val sysIdx = ((offset.y - contentTopPx) / systemHeightPx).toInt()
                                 .coerceIn(0, (systemLayouts.size - 1).coerceAtLeast(0))
                             val system = systemLayouts.getOrNull(sysIdx)
