@@ -225,7 +225,7 @@ def main() -> None:
     p_push.add_argument("--user", default=None)
     p_push.add_argument("--slug", default=DEFAULT_SLUG)
     p_push.add_argument("--title", default=DEFAULT_TITLE)
-    p_push.add_argument("--preset", choices=("smoke", "prototype", "full"), default="prototype")
+    p_push.add_argument("--preset", choices=("smoke", "prototype", "large", "full"), default="prototype")
     p_push.add_argument("--train-samples", type=int, default=None)
     p_push.add_argument("--val-samples", type=int, default=None)
     p_push.add_argument("--epochs", type=int, default=None)

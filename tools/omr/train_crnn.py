@@ -30,6 +30,7 @@ from score_generator import generate_synthetic_score
 PRESETS: Dict[str, Dict[str, object]] = {
     "smoke": {"train_samples": 400, "val_samples": 80, "epochs": 10, "batch_size": 16, "patience": 5},
     "prototype": {"train_samples": 4000, "val_samples": 400, "epochs": 28, "batch_size": 24, "patience": 7},
+    "large": {"train_samples": 20000, "val_samples": 1000, "epochs": 35, "batch_size": 32, "patience": 8},
     "full": {"train_samples": 50000, "val_samples": 2000, "epochs": 50, "batch_size": 32, "patience": 8},
 }
 
@@ -42,9 +43,11 @@ def _build_one_sample(args: Tuple[int, bool, int, int]) -> Tuple[np.ndarray, Lis
         max_measures=max_measures,
     )
     min_width = max(128, (len(tokens) + 8) * DOWNSAMPLE_W)
-    img = render_sample(xml_str, seed=seed + 100_000, augment=augment, min_width=min_width)
+    img_f32 = render_sample(xml_str, seed=seed + 100_000, augment=augment, min_width=min_width)
+    # Stockage uint8 (4x plus compact en RAM pour 20k-50k portées).
+    img_u8 = np.clip(np.round(img_f32 * 255.0), 0, 255).astype(np.uint8)
     token_ids = [TOKEN_TO_ID[t] for t in tokens]
-    return img, token_ids, tokens
+    return img_u8, token_ids, tokens
 
 
 class SyntheticStaffDataset(Dataset):
@@ -76,7 +79,7 @@ class SyntheticStaffDataset(Dataset):
 def collate_batch(
     batch: Sequence[Tuple[np.ndarray, List[int], List[str]]],
 ) -> Tuple[torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor, List[List[str]]]:
-    images = [item[0] for item in batch]
+    images = [item[0].astype(np.float32) / 255.0 for item in batch]
     padded, widths = batch_pad_images(images)
     input_lengths = torch.from_numpy(widths // DOWNSAMPLE_W).to(torch.long)
 
@@ -211,7 +214,7 @@ def verify_and_quantize_onnx(
         import onnxruntime as ort
 
         sample_img, _, _ = val_dataset[0]
-        inp = sample_img[None, None, :, :].astype(np.float32)
+        inp = (sample_img.astype(np.float32) / 255.0)[None, None, :, :]
 
         model.eval().to("cpu")
         with torch.no_grad():
@@ -429,7 +432,7 @@ def main() -> None:
         rec = best_samples[idx]
         tgt_preview = " ".join(rec["target_notes"][:6])
         pred_preview = " ".join(rec["pred_notes"][:6]) or "<vide>"
-        preview_items.append((img_arr, f"Cible: {tgt_preview}  |  Préd: {pred_preview}"))
+        preview_items.append((img_arr.astype(np.float32) / 255.0, f"Cible: {tgt_preview}  |  Préd: {pred_preview}"))
     save_eval_contact_sheet(preview_items, str(out_dir / "eval_preview.png"))
 
     onnx_info = verify_and_quantize_onnx(model, val_ds, out_dir)
