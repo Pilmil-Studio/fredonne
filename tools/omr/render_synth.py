@@ -105,9 +105,9 @@ def augment_photo(arr: np.ndarray, rng: random.Random) -> np.ndarray:
     """Simule les défauts d'une photo prise sur téléphone (inclinaison, ombres, flou, grain, JPEG)."""
     img = Image.fromarray(arr, mode="L")
 
-    # 1. Légère variation d'épaisseur d'encre (impression grasse ou fine)
-    if rng.random() < 0.35:
-        img = img.filter(ImageFilter.MinFilter(3) if rng.random() < 0.5 else ImageFilter.MaxFilter(3))
+    # 1. Légère variation d'épaisseur d'encre (impression grasse sans effacer les lignes fines de portée)
+    if rng.random() < 0.25:
+        img = img.filter(ImageFilter.MinFilter(3))
 
     # 2. Rotation légère et léger cisaillement perspectif
     angle = rng.uniform(-2.2, 2.2)

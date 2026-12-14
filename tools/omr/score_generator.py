@@ -128,7 +128,7 @@ def generate_synthetic_score(
         '<?xml version="1.0" encoding="UTF-8"?>',
         '<score-partwise version="4.0">',
         '  <part-list>',
-        '    <score-part id="P1"><part-name>Mélodie</part-name></score-part>',
+        '    <score-part id="P1"><part-name></part-name></score-part>',
         '  </part-list>',
         '  <part id="P1">',
     ]
