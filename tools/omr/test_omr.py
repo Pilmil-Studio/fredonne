@@ -1,0 +1,128 @@
+"""Tests unitaires du vocabulaire OMR et du générateur de portées synthétiques."""
+
+from fractions import Fraction
+import ast
+import sys
+from pathlib import Path
+import unittest
+import xml.etree.ElementTree as ET
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+from kaggle_run import build_kernel_script  # noqa: E402
+from omr_vocab import (  # noqa: E402
+    BLANK_ID,
+    DecodedNote,
+    DecodedRest,
+    MeasureAccidentals,
+    STEP_TO_ORD,
+    TIME_SIGNATURES,
+    TOKEN_TO_ID,
+    VOCAB,
+    ctc_greedy_decode,
+    decode_tokens_to_score,
+    evaluate_prediction,
+)
+from score_generator import DIVISIONS, generate_synthetic_score  # noqa: E402
+
+
+class TestOmrVocabAndGenerator(unittest.TestCase):
+
+    def test_vocab_unique_and_blank_zero(self) -> None:
+        self.assertEqual(VOCAB[BLANK_ID], "<blank>")
+        self.assertEqual(len(VOCAB), len(set(VOCAB)))
+        self.assertEqual(len(VOCAB), len(TOKEN_TO_ID))
+
+    def test_ctc_greedy_decode(self) -> None:
+        ids = [
+            0,
+            TOKEN_TO_ID["clef:G2"],
+            TOKEN_TO_ID["clef:G2"],
+            0,
+            TOKEN_TO_ID["time:4/4"],
+            0,
+            TOKEN_TO_ID["staff_step:4"],
+            TOKEN_TO_ID["staff_step:4"],
+            TOKEN_TO_ID["dur:quarter"],
+            0,
+            TOKEN_TO_ID["staff_step:4"],
+        ]
+        self.assertEqual(
+            ctc_greedy_decode(ids),
+            ["clef:G2", "time:4/4", "staff_step:4", "dur:quarter", "staff_step:4"],
+        )
+
+    def test_generator_roundtrip_and_xml_consistency(self) -> None:
+        for seed in range(200):
+            xml_str, tokens, meta = generate_synthetic_score(seed=seed)
+            root = ET.fromstring(xml_str)
+            score = decode_tokens_to_score(tokens)
+
+            self.assertEqual(score.clef, meta["clef"])
+            self.assertEqual(score.fifths, meta["fifths"])
+            self.assertEqual(score.time_signature, meta["time_signature"])
+            self.assertEqual(len(score.measures), meta["num_measures"])
+
+            beats, unit = TIME_SIGNATURES[score.time_signature]
+            expected_len = Fraction(beats, unit)
+
+            # Vérifie que chaque mesure XML correspond exactement au décodage depuis les jetons
+            xml_measures = root.findall("./part/measure")
+            self.assertEqual(len(xml_measures), len(score.measures))
+
+            for xml_m, dec_m in zip(xml_measures, score.measures):
+                total_dur = sum(
+                    (ev.duration for ev in dec_m if isinstance(ev, (DecodedNote, DecodedRest))),
+                    Fraction(0, 1),
+                )
+                self.assertEqual(total_dur, expected_len, f"seed={seed}")
+
+                xml_notes = xml_m.findall("note")
+                self.assertEqual(len(xml_notes), len(dec_m), f"seed={seed}")
+                for xml_n, dec_ev in zip(xml_notes, dec_m):
+                    dur_units = int(xml_n.findtext("duration"))
+                    self.assertEqual(Fraction(dur_units, 4 * DIVISIONS), dec_ev.duration)
+                    if xml_n.find("rest") is not None:
+                        self.assertIsInstance(dec_ev, DecodedRest)
+                    else:
+                        self.assertIsInstance(dec_ev, DecodedNote)
+                        step = xml_n.findtext("pitch/step")
+                        alter_txt = xml_n.findtext("pitch/alter")
+                        alter = int(alter_txt) if alter_txt is not None else 0
+                        octave = int(xml_n.findtext("pitch/octave"))
+                        self.assertEqual((dec_ev.step, dec_ev.alter, dec_ev.octave), (step, alter, octave))
+
+    def test_evaluate_prediction_perfect_and_error(self) -> None:
+        _, tokens, _ = generate_synthetic_score(seed=7)
+        perfect = evaluate_prediction(tokens, tokens)
+        self.assertEqual(perfect["ser"], 0.0)
+        self.assertEqual(perfect["ner"], 0.0)
+        self.assertEqual(perfect["exact_sequence"], 1.0)
+        self.assertEqual(perfect["exact_notes"], 1.0)
+
+        corrupted = tokens[:-1]
+        err = evaluate_prediction(corrupted, tokens)
+        self.assertGreater(err["ser"], 0.0)
+
+    def test_measure_accidentals_octave_scoped_and_reset_on_barline(self) -> None:
+        acc = MeasureAccidentals(fifths=1)  # Fa# à la clé
+        f5_diatonic = 5 * 7 + STEP_TO_ORD["F"]
+        f4_diatonic = 4 * 7 + STEP_TO_ORD["F"]
+        # Fa5 dièse suit l'armure : aucun signe visible
+        self.assertIsNone(acc.visible_accidental(f5_diatonic, "F", 1))
+        # Fa5 bécarre : signe visible 'n'
+        self.assertEqual(acc.visible_accidental(f5_diatonic, "F", 0), "n")
+        # Fa4 dièse (autre octave) reste régi par l'armure : aucun signe visible
+        self.assertIsNone(acc.visible_accidental(f4_diatonic, "F", 1))
+        # Deuxième Fa5 bécarre dans la même mesure : aucun signe visible
+        self.assertIsNone(acc.visible_accidental(f5_diatonic, "F", 0))
+
+    def test_kaggle_kernel_script_valid_python_and_no_secret(self) -> None:
+        script = build_kernel_script(["--preset", "smoke"])
+        ast.parse(script)
+        self.assertNotIn("KGAT_", script)
+        self.assertIn("train_crnn.py", script)
+
+
+if __name__ == "__main__":
+    unittest.main()
