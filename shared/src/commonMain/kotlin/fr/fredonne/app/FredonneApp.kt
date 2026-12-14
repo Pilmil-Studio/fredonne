@@ -595,7 +595,7 @@ fun FredonneApp(
                         onClick = { state = state.undo() },
                         enabled = state.canUndo && !isPlaying,
                     ) {
-                        Icon(Icons.AutoMirrored.Filled.Undo, contentDescription = tr("Annuler", "Undo"))
+                        Icon(Icons.AutoMirrored.Filled.Undo, contentDescription = tr("Annuler l’action", "Undo"))
                     }
                     IconButton(
                         onClick = { state = state.redo() },

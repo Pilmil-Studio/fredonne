@@ -287,4 +287,5 @@ internal val TRANSLATIONS_DE: Map<String, String> = mapOf(
     "Terminer" to "Beenden",
     "Aucune erreur : bravo !" to "Keine Fehler: bravo!",
     "Travailler la mesure la plus difficile" to "Den schwierigsten Takt üben",
+    "Annuler l’action" to "Rückgängig",
 )
