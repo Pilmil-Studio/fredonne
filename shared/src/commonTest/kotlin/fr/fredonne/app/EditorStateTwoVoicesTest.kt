@@ -61,7 +61,7 @@ class EditorStateTwoVoicesTest {
 
         val onLower = start.selectVoice(1).setCursor(1, 0).insertNote(g3)
         assertEquals(upperBefore, onLower.melody)
-        assertEquals(listOf(Note(g3, Durations.QUARTER), Rest(Durations.WHOLE)), onLower.lowerVoice!!.measures[1].events)
+        assertEquals(listOf(Note(g3, Durations.QUARTER), Rest(Durations.dotted(Durations.HALF))), onLower.lowerVoice!!.measures[1].events)
         assertEquals(lowerBefore.measures[0], onLower.lowerVoice!!.measures[0])
         assertEquals(1, onLower.activeVoice)
         assertEquals(1, onLower.cursorMeasure)
@@ -189,5 +189,77 @@ class EditorStateTwoVoicesTest {
         val both = ToneSynthesizer.synthesizeTwoVoices(upper, lower, 120)
         assertEquals(solo.second, both.second)
         assertTrue(both.first.size >= solo.first.size)
+    }
+
+    private fun lowerAt(s: EditorState, measure: Int, event: Int) =
+        s.enableLowerVoice().selectVoice(1).setCursor(measure, event)
+
+    @Test
+    fun `une note de la voix 2 remplace le silence sous le curseur et découpe le reste`() {
+        val s = lowerAt(twoMeasures(), 0, 0).insertNote(g3)
+        assertEquals(
+            listOf(Note(g3, Durations.QUARTER), Rest(Durations.dotted(Durations.HALF))),
+            s.lowerVoice!!.measures[0].events,
+        )
+        assertEquals(1, s.cursorEventIndex)
+        assertTrue(s.lowerVoiceIssues.isEmpty())
+        // La note suivante consomme le silence restant et découpe encore.
+        val t = s.insertNote(g3)
+        assertEquals(
+            listOf(Note(g3, Durations.QUARTER), Note(g3, Durations.QUARTER), Rest(Durations.HALF)),
+            t.lowerVoice!!.measures[0].events,
+        )
+        assertTrue(t.lowerVoiceIssues.isEmpty())
+    }
+
+    @Test
+    fun `une note plus longue que le silence consomme les silences suivants`() {
+        val base = lowerAt(twoMeasures(), 0, 0)
+        val split = base.copy(
+            lowerVoice = base.lowerVoice!!.copy(
+                measures = listOf(
+                    Measure(List(4) { Rest(Durations.QUARTER) }),
+                    base.lowerVoice!!.measures[1],
+                ),
+            ),
+        )
+        val s = split.setDuration(Durations.HALF).insertNote(g3)
+        assertEquals(
+            listOf(Note(g3, Durations.HALF), Rest(Durations.QUARTER), Rest(Durations.QUARTER)),
+            s.lowerVoice!!.measures[0].events,
+        )
+        assertEquals(base.melody, s.melody)
+    }
+
+    @Test
+    fun `la voix 1 continue d insérer sans consommer de silence`() {
+        val s = EditorState().insertRest().setCursor(0, 0).insertNote(c4)
+        assertEquals(listOf(Note(c4, Durations.QUARTER), Rest(Durations.QUARTER)), s.melody.measures[0].events)
+    }
+
+    @Test
+    fun `le MusicXML à deux voix fait l aller-retour`() {
+        val s = lowerAt(twoMeasures(), 0, 0).insertNote(g3)
+        val back = EditorState().importMusicXml(s.exportMusicXml())
+        assertEquals(s.melody.measures, back.melody.measures)
+        assertEquals(s.lowerVoice!!.measures, back.lowerVoice!!.measures)
+        assertEquals(s.melody.key, back.lowerVoice!!.key)
+    }
+
+    @Test
+    fun `le MusicXML sans voix 2 reste à une partie`() {
+        val xml = twoMeasures().exportMusicXml()
+        assertTrue(!xml.contains("""<part id="P2">"""))
+        assertNull(EditorState().importMusicXml(xml).lowerVoice)
+    }
+
+    @Test
+    fun `le MIDI à deux voix est en format 1 avec deux pistes`() {
+        val bytes = lowerAt(twoMeasures(), 0, 0).insertNote(g3).exportMidi()
+        assertEquals(1, bytes[9].toInt())
+        assertEquals(2, bytes[11].toInt())
+        val single = twoMeasures().exportMidi()
+        assertEquals(0, single[9].toInt())
+        assertEquals(1, single[11].toInt())
     }
 }

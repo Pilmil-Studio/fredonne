@@ -37,22 +37,25 @@ data class EditorSnapshot(
     val lowerVoice: Melody? = null,
 )
 
-/** Mesure remplie de silences, pour une voix qui n'a encore rien reçu. */
-internal fun silentMeasure(time: TimeSignature): Measure {
+/** Silences de valeurs valides dont la somme vaut [length] (le reste inférieur à une triple croche est ignoré). */
+internal fun restsFor(length: Fraction): List<Event> {
     val sizes = listOf(
         Durations.WHOLE, Durations.dotted(Durations.HALF), Durations.HALF, Durations.dotted(Durations.QUARTER),
         Durations.QUARTER, Durations.dotted(Durations.EIGHTH), Durations.EIGHTH,
         Durations.dotted(Durations.SIXTEENTH), Durations.SIXTEENTH, Durations.THIRTY_SECOND,
     )
-    var left = time.measureLength
+    var left = length
     val rests = mutableListOf<Event>()
     while (left > Fraction.ZERO) {
         val size = sizes.firstOrNull { it <= left } ?: break
         rests += Rest(size)
         left -= size
     }
-    return Measure(rests)
+    return rests
 }
+
+/** Mesure remplie de silences, pour une voix qui n'a encore rien reçu. */
+internal fun silentMeasure(time: TimeSignature): Measure = Measure(restsFor(time.measureLength))
 
 data class EditorState(
     val title: String = "",
@@ -295,9 +298,13 @@ data class EditorState(
 
     /** Insère une touche lue dans la vue courante ; le son réel est stocké. */
     fun insertDisplayedNote(displayedPitch: Pitch): EditorState {
-        if (onLowerVoice) return viaLowerVoice { insertDisplayedNote(displayedPitch) }
-        if (concertPitchView || !isTransposingInstrument) return insertNote(displayedPitch)
-        return insertEvent(Note(soundingPitchFor(displayedPitch), effectiveDuration))
+        if (onLowerVoice) return viaLowerVoice { insertDisplayedNote(displayedPitch, consumeRests = true) }
+        return insertDisplayedNote(displayedPitch, consumeRests = false)
+    }
+
+    private fun insertDisplayedNote(displayedPitch: Pitch, consumeRests: Boolean): EditorState {
+        if (concertPitchView || !isTransposingInstrument) return insertNote(displayedPitch, consumeRests)
+        return insertEvent(Note(soundingPitchFor(displayedPitch), effectiveDuration), consumeRests)
     }
 
     /**
@@ -326,19 +333,27 @@ data class EditorState(
     fun toggleConcertPitchView(): EditorState =copy(concertPitchView = !concertPitchView)
 
     fun insertNote(soundingPitch: Pitch): EditorState {
-        if (onLowerVoice) return viaLowerVoice { insertNote(soundingPitch) }
+        if (onLowerVoice) return viaLowerVoice { insertNote(soundingPitch, consumeRests = true) }
+        return insertNote(soundingPitch, consumeRests = false)
+    }
+
+    private fun insertNote(soundingPitch: Pitch, consumeRests: Boolean): EditorState {
         val spelled = if (soundingPitch.alter != 0) {
             MusicTheory.spellPitch(soundingPitch.midi, melody.key, prevMidi = previousNoteMidi())
         } else {
             soundingPitch
         }
-        return insertEvent(Note(spelled, effectiveDuration))
+        return insertEvent(Note(spelled, effectiveDuration), consumeRests)
     }
 
     fun insertRest(): EditorState = insertEvent(Rest(effectiveDuration))
 
-    private fun insertEvent(event: Event): EditorState {
-        if (onLowerVoice) return viaLowerVoice { insertEvent(event) }
+    /**
+     * Avec [consumeRests] (voix 2), une note remplace les silences placés sous le curseur ;
+     * ce qui reste du dernier silence est redécoupé en silences de valeurs valides.
+     */
+    private fun insertEvent(event: Event, consumeRests: Boolean = false): EditorState {
+        if (onLowerVoice) return viaLowerVoice { insertEvent(event, consumeRests = true) }
         val base = pushUndo()
         val measures = base.melody.measures.toMutableList()
         var targetMeasure = base.cursorMeasure.coerceIn(0, (measures.size - 1).coerceAtLeast(0))
@@ -376,7 +391,14 @@ data class EditorState(
             }
         } else {
             val updatedEvents = currentMeasure.events.toMutableList().apply {
-                add(insertIndex, event)
+                val span = if (consumeRests && event is Note) restSpanAt(currentMeasure.events, insertIndex, event.length) else 0
+                if (span > 0) {
+                    val covered = currentMeasure.events.subList(insertIndex, insertIndex + span).fold(Fraction.ZERO) { acc, e -> acc + e.length }
+                    repeat(span) { removeAt(insertIndex) }
+                    addAll(insertIndex, listOf(event) + restsFor((covered - event.length).coerceAtLeast(Fraction.ZERO)))
+                } else {
+                    add(insertIndex, event)
+                }
             }
             measures[targetMeasure] = Measure(updatedEvents)
             base.copy(
@@ -386,6 +408,19 @@ data class EditorState(
             )
         }
         return result.withAlignedVoices()
+    }
+
+    /** Nombre de silences simples consécutifs à partir de [from] à consommer pour couvrir [needed] (0 si aucun silence). */
+    private fun restSpanAt(events: List<Event>, from: Int, needed: Fraction): Int {
+        var covered = Fraction.ZERO
+        var count = 0
+        while (covered < needed) {
+            val e = events.getOrNull(from + count) as? Rest ?: break
+            if (e.tuplet != null) break
+            covered += e.length
+            count++
+        }
+        return count
     }
 
     fun deleteAtCursor(): EditorState {
@@ -706,14 +741,16 @@ data class EditorState(
     }
 
     fun exportMusicXml(title: String = "Mélodie Fredonne"): String =
-        MusicXmlCodec.export(melody = melody, instrument = instrument, title = title)
+        MusicXmlCodec.export(melody = melody, instrument = instrument, title = title, lowerVoice = lowerVoice)
 
     fun importMusicXml(xml: String): EditorState {
-        val (importedMelody, importedInstrument) = MusicXmlCodec.import(xml)
+        val imported = MusicXmlCodec.importScore(xml)
+        val importedMelody = imported.melody
+        val importedInstrument = imported.instrument
         val base = pushUndo()
         return base.copy(
             melody = importedMelody,
-            lowerVoice = null,
+            lowerVoice = imported.lowerVoice,
             activeVoice = 0,
             instrument = importedInstrument ?: base.instrument,
             cursorMeasure = 0,
@@ -722,7 +759,7 @@ data class EditorState(
     }
 
     fun exportMidi(): ByteArray =
-        MidiCodec.export(melody = melody, bpm = tempoBpm, instrument = instrument)
+        MidiCodec.export(melody = melody, bpm = tempoBpm, instrument = instrument, lowerVoice = lowerVoice)
 
     fun importMidi(bytes: ByteArray): EditorState {
         val (importedMelody, importedBpm) = MidiCodec.import(bytes)

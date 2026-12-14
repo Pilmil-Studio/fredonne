@@ -3282,6 +3282,13 @@ private fun ExportTabContent(
             contentPadding = PaddingValues(horizontal = 8.dp, vertical = 10.dp),
         ) { Text("ABC", maxLines = 1, softWrap = false, fontSize = 13.sp) }
     }
+    if (state.lowerVoice != null) {
+        Text(
+            text = tr("PDF et ABC : voix 1 seulement", "PDF and ABC: voice 1 only"),
+            fontSize = 12.sp,
+            color = palette.muted,
+        )
+    }
     OutlinedButton(
         onClick = { shareAudio() },
         enabled = !audioRendering,
