@@ -4318,6 +4318,10 @@ private fun SettingsDialog(
                         null to tr("Automatique", "Automatic"),
                         AppLanguage.FR.code to "Français",
                         AppLanguage.EN.code to "English",
+                        AppLanguage.ES.code to "Español",
+                        AppLanguage.DE.code to "Deutsch",
+                        AppLanguage.IT.code to "Italiano",
+                        AppLanguage.PT.code to "Português",
                     ).forEach { (code, label) ->
                         FilterChip(
                             selected = languagePref == code,

@@ -6,7 +6,11 @@ import androidx.compose.runtime.setValue
 
 enum class AppLanguage {
     FR,
-    EN;
+    EN,
+    ES,
+    DE,
+    IT,
+    PT;
 
     /** Valeur persistée : null = automatique (langue du système). */
     val code: String get() = name.lowercase()
@@ -17,8 +21,28 @@ enum class AppLanguage {
             when (code?.lowercase()) {
                 "fr" -> FR
                 "en" -> EN
-                else -> if (systemCode.lowercase().startsWith("en")) EN else FR
+                "es" -> ES
+                "de" -> DE
+                "it" -> IT
+                "pt" -> PT
+                else -> fromSystem(systemCode)
             }
+
+        private fun fromSystem(systemCode: String): AppLanguage {
+            val code = systemCode.lowercase()
+            return entries.firstOrNull { it != FR && code.startsWith(it.code) } ?: FR
+        }
+    }
+}
+
+/** Dictionnaires des langues autres que FR et EN, indexés par le texte français de [tr]. */
+internal object Translations {
+    fun lookup(language: AppLanguage, fr: String): String? = when (language) {
+        AppLanguage.ES -> TRANSLATIONS_ES[fr]
+        AppLanguage.DE -> TRANSLATIONS_DE[fr]
+        AppLanguage.IT -> TRANSLATIONS_IT[fr]
+        AppLanguage.PT -> TRANSLATIONS_PT[fr]
+        else -> null
     }
 }
 
@@ -27,8 +51,12 @@ object Strings {
     var language by mutableStateOf(AppLanguage.FR)
 }
 
-/** Texte selon la langue courante ; le français sert de repli. */
-fun tr(fr: String, en: String): String = if (Strings.language == AppLanguage.EN) en else fr
+/** Texte selon la langue courante ; le français sert de repli, l'anglais pour une traduction absente. */
+fun tr(fr: String, en: String): String = when (val language = Strings.language) {
+    AppLanguage.FR -> fr
+    AppLanguage.EN -> en
+    else -> Translations.lookup(language, fr) ?: en
+}
 
 /** Code de langue du système (« fr », « en »…). */
 expect fun systemLanguageCode(): String

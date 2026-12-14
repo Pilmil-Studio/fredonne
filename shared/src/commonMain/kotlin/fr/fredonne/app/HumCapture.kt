@@ -39,8 +39,15 @@ private val LIVE_NOTE_NAMES =
 private val LIVE_NOTE_NAMES_EN =
     arrayOf("C", "C♯", "D", "D♯", "E", "F", "F♯", "G", "G♯", "A", "A♯", "B")
 
+private val LIVE_NOTE_NAMES_DE =
+    arrayOf("C", "C♯", "D", "D♯", "E", "F", "F♯", "G", "G♯", "A", "A♯", "H")
+
 internal fun humLiveNoteLabel(midi: Int): String {
-    val names = if (Strings.language == AppLanguage.EN) LIVE_NOTE_NAMES_EN else LIVE_NOTE_NAMES
+    val names = when (Strings.language) {
+        AppLanguage.EN -> LIVE_NOTE_NAMES_EN
+        AppLanguage.DE -> LIVE_NOTE_NAMES_DE
+        else -> LIVE_NOTE_NAMES
+    }
     return "${names[midi.mod(12)]} ${midi.floorDiv(12) - 1}"
 }
 
