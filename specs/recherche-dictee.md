@@ -10,12 +10,12 @@ Comparer deux révisions avec le même corpus, la même grille et le même tempo
 
 ## Première expérience proposée
 
-Hypothèse à vérifier sur la référence : une excursion brève de la voix peut scinder une note tenue en deux notes identiques. Dans `AudioMelodyTranscriber`, les segments de moins de trois trames sont supprimés sans réunir leurs voisins.
+Hypothèse à vérifier sur la référence : une excursion brève de la voix peut raccourcir une note tenue au point de changer sa valeur rythmique. Dans `AudioMelodyTranscriber`, les segments de moins de trois trames sont supprimés. Ensuite, `buildMelody` réunit les voisins identiques sans restituer les trames supprimées.
 
 1. Fabriquer deux séries appariées. Dans la première, insérer une brève excursion entre deux parties d’une même note tenue. Dans la seconde, répéter volontairement la note avec une attaque distincte et une respiration. Ajouter un vrai saut d’octave et un demi-ton bref.
-2. Mesurer d’abord les erreurs de la version actuelle. Si elles sont reproduites, comparer une variante qui réunit les voisins uniquement en présence d’une hauteur parasite instable. Conserver la durée écoulée. Ne changer aucun autre paramètre.
+2. Mesurer d’abord les erreurs de la version actuelle. Si elles sont reproduites, comparer une variante qui restitue les trames écartées entre deux voisins identiques uniquement en présence d’une hauteur parasite instable. Ne changer aucun autre paramètre.
 3. Régler la variante sur une partie des phrases. Réserver d’autres mélodies, registres et tempos à l’évaluation finale. Figer les cas avant le réglage.
-4. Adopter la variante seulement si elle réduit les notes ajoutées sur les tenues sans perdre de répétitions, de sauts ou de silences sur le jeu réservé. Vérifier aussi les durées, le taux de prises refusées et le temps de calcul. Conserver un cas de régression par défaut corrigé.
+4. Adopter la variante seulement si elle réduit les erreurs de durée sur les tenues sans perdre de répétitions, de sauts ou de silences sur le jeu réservé. Vérifier aussi les durées, le taux de prises refusées et le temps de calcul. Conserver un cas de régression par défaut corrigé.
 
 ## Essai sur téléphone
 
