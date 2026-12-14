@@ -24,12 +24,15 @@ object ScorePdfGenerator {
         instrument: Instrument? = null,
         tempoBpm: Int = 96,
         title: String = "Partition Fredonne",
+        lowerVoice: Melody? = null,
     ): ByteArray {
-        val written = if (instrument != null && instrument.transposition != Interval.UNISON) {
-            melody.transposed(-instrument.transposition).respellPractical()
+        fun toWritten(voice: Melody) = if (instrument != null && instrument.transposition != Interval.UNISON) {
+            voice.transposed(-instrument.transposition).respellPractical()
         } else {
-            melody.respellPractical()
+            voice.respellPractical()
         }
+        val written = toWritten(melody)
+        val lowerWritten = lowerVoice?.let(::toWritten)
 
         val content = StringBuilder()
 
@@ -142,11 +145,16 @@ object ScorePdfGenerator {
         )
 
         // 3. Systèmes de portées (2 à 4 mesures par système selon la longueur de la pièce)
-        val measures = written.measures.ifEmpty { listOf(Measure(emptyList())) }
+        val measures = written.measures.ifEmpty { listOf(Measure(emptyList())) }.let { upper ->
+            val lowerCount = lowerWritten?.measures?.size ?: 0
+            if (lowerCount > upper.size) upper + List(lowerCount - upper.size) { Measure(emptyList()) } else upper
+        }
         val lineSpacing = 7.8f
-        val stepHalf = lineSpacing / 2f
         val clef = Clef.resolveFor(written, instrument)
         val staffHeader = StaffHeader(clef, written.key.fifths)
+        val lowerClef = lowerWritten?.let { Clef.resolveFor(it, instrument) }
+        val lowerStaffHeader = lowerClef?.let { StaffHeader(it, written.key.fifths) }
+        val lowerBottomLineDiatonic = lowerClef?.bottomLinePitch?.diatonic ?: 0
         val bottomLineDiatonic = clef.bottomLinePitch.diatonic
         val staffUsableWidth = PAGE_WIDTH - 2 * MARGIN_X
 
@@ -156,6 +164,7 @@ object ScorePdfGenerator {
         val timeX = clefX + staffHeader.width * lineSpacing
         val systems = layoutPrintedSystems(
             measures, clef, lineSpacing, staffUsableWidth - (timeX - MARGIN_X) - 20f, headerBottomY,
+            lowerMeasures = lowerWritten?.measures, lowerClef = lowerClef ?: clef,
         )
         systems.forEachIndexed { sysIdx, system ->
             if (system.startsPage) {
@@ -181,29 +190,21 @@ object ScorePdfGenerator {
                 drawSymbol(content, mark.symbol, x, y, lineSpacing)
             }
 
-            if (sysIdx == 0) {
-                drawText(
-                    sb = content,
-                    x = timeX,
-                    y = systemTopY - lineSpacing * 1.75f,
-                    size = 12f,
-                    text = "${written.time.beats}",
-                    font = Font.TIMES_BOLD,
-                    r = 0.12f,
-                    g = 0.11f,
-                    b = 0.10f,
-                )
-                drawText(
-                    sb = content,
-                    x = timeX,
-                    y = systemTopY - lineSpacing * 3.75f,
-                    size = 12f,
-                    text = "${written.time.unit}",
-                    font = Font.TIMES_BOLD,
-                    r = 0.12f,
-                    g = 0.11f,
-                    b = 0.10f,
-                )
+            if (sysIdx == 0) drawTimeSignature(content, written.time, timeX, systemTopY, lineSpacing)
+
+            val lowerTopY = system.lowerTop
+            val lowerBottomLineY = lowerTopY?.let { it - 4f * lineSpacing }
+            if (lowerTopY != null && lowerBottomLineY != null && lowerStaffHeader != null) {
+                for (line in 0..4) {
+                    val y = lowerTopY - line * lineSpacing
+                    drawLine(content, MARGIN_X, y, PAGE_WIDTH - MARGIN_X, y, 0.72f, 0.20f, 0.19f, 0.17f)
+                }
+                // Ligne verticale de début de système reliant les deux portées
+                drawLine(content, MARGIN_X, systemTopY + 1f, MARGIN_X, lowerBottomLineY - 1f, 1.8f, 0.157f, 0.365f, 0.302f)
+                for (mark in lowerStaffHeader.symbols) {
+                    drawSymbol(content, mark.symbol, clefX + mark.x * lineSpacing, lowerBottomLineY + mark.y * lineSpacing, lineSpacing)
+                }
+                if (sysIdx == 0) drawTimeSignature(content, written.time, timeX, lowerTopY, lineSpacing)
             }
 
             val headerOffset = timeX - MARGIN_X + if (sysIdx == 0) 20f else 3f
@@ -236,166 +237,31 @@ object ScorePdfGenerator {
                     b = 0.39f,
                 )
 
-                val accidentals = MeasureAccidentals(written.key)
-                var eventCursorX = measureStartX + 6f * stretch
-                val eventCxs = spec.slots.map { slot ->
-                    val slotW = slot * stretch
-                    val cx = eventCursorX + slotW * 0.5f
-                    eventCursorX += slotW
-                    cx
-                }
+                val upperScale = stretch * spec.fill
+                drawVoiceMeasure(
+                    content, written, globalMeasureIdx, measure, bottomLineDiatonic, bottomLineY, lineSpacing,
+                    measureStartX, 6f * stretch, upperScale, spec.slots, system.numberY - 3f, system.labelY,
+                )
 
-                // Ligatures : sens et extrémité des hampes communs à chaque groupe.
-                val beamedStems = mutableMapOf<Int, Pair<Boolean, Float>>()
-                val beamLayouts = written.beamGroups(globalMeasureIdx).map { group ->
-                    val positions = group.map { (measure.events[it.eventIndex] as Note).pitch.diatonic - bottomLineDiatonic }
-                    val stemUp = beamStemUp(positions.map { it - 4 })
-                    val layout = layoutBeam(
-                        notes = group,
-                        stemXs = group.map { eventCxs[it.eventIndex] + if (stemUp) 4f else -4f },
-                        headYs = positions.map { bottomLineY + it * stepHalf },
-                        stemUp = stemUp,
-                        spacing = lineSpacing,
-                        stemLength = lineSpacing * 2.85f,
-                        stemWidth = 1.15f,
+                if (lowerWritten != null && lowerBottomLineY != null) {
+                    drawVoiceMeasure(
+                        content, lowerWritten, globalMeasureIdx, spec.lowerMeasure ?: Measure(emptyList()),
+                        lowerBottomLineDiatonic, lowerBottomLineY, lineSpacing,
+                        measureStartX, 6f * stretch, stretch * spec.lowerFill, spec.lowerSlots,
+                        lowerBottomLineY + 4f * lineSpacing + 8f, null,
                     )
-                    group.forEachIndexed { i, note -> beamedStems[note.eventIndex] = stemUp to layout.stemEndYs[i] }
-                    layout
                 }
 
-                measure.events.forEachIndexed { eIdx, event ->
-                    val cx = eventCxs[eIdx]
-
-                    when (event) {
-                        is Note -> {
-                            val d = event.pitch.diatonic
-                            val cy = bottomLineY + (d - bottomLineDiatonic) * stepHalf
-
-                            // Lignes supplémentaires (sous Mi4 ou au-dessus de Fa5)
-                            val lowLineD = bottomLineDiatonic
-                            val highLineD = bottomLineDiatonic + 8
-                            if (d <= lowLineD - 2) {
-                                var ld = lowLineD - 2
-                                while (ld >= d) {
-                                    val ly = bottomLineY + (ld - bottomLineDiatonic) * stepHalf
-                                    drawLine(content, cx - 7.5f, ly, cx + 7.5f, ly, 0.85f, 0.12f, 0.11f, 0.10f)
-                                    ld -= 2
-                                }
-                            } else if (d >= highLineD + 2) {
-                                var ld = highLineD + 2
-                                while (ld <= d) {
-                                    val ly = bottomLineY + (ld - bottomLineDiatonic) * stepHalf
-                                    drawLine(content, cx - 7.5f, ly, cx + 7.5f, ly, 0.85f, 0.12f, 0.11f, 0.10f)
-                                    ld += 2
-                                }
-                            }
-
-                            accidentals.next(event.pitch)?.let { symbol ->
-                                val offset = if (symbol == StaffSymbol.DOUBLE_FLAT) 2.45f else 1.8f
-                                drawSymbol(content, symbol, cx - lineSpacing * offset, cy, lineSpacing)
-                            }
-
-                            val isWhole = event.written >= Durations.WHOLE
-                            val isHalf = event.written >= Durations.HALF && event.written < Durations.WHOLE
-                            val rx = 4.5f
-                            val ry = 3.2f
-                            drawOval(content, cx, cy, rx, ry, filled = !(isWhole || isHalf), r = 0.12f, g = 0.11f, b = 0.10f)
-
-                            // Hampe selon la règle d'Elaine Gould
-                            if (!isWhole) {
-                                val beamed = beamedStems[eIdx]
-                                val stemUp = beamed?.first ?: (d < bottomLineDiatonic + 4)
-                                val stemX = if (stemUp) cx + rx - 0.5f else cx - rx + 0.5f
-                                val stemEndY = beamed?.second
-                                    ?: if (stemUp) cy + lineSpacing * 2.85f else cy - lineSpacing * 2.85f
-                                drawLine(content, stemX, cy, stemX, stemEndY, 1.15f, 0.12f, 0.11f, 0.10f)
-
-                                val flags = if (beamed == null) flagCount(event.written) else 0
-                                repeat(flags) { f ->
-                                    val fy = if (stemUp) stemEndY - f * 4.5f else stemEndY + f * 4.5f
-                                    val tipY = if (stemUp) fy - 7f else fy + 7f
-                                    drawLine(content, stemX, fy, stemX + 6f, tipY, 1.25f, 0.12f, 0.11f, 0.10f)
-                                }
-                            }
-
-                            // Point de prolongation
-                            if (event.written.numerator == 3L && event.written.denominator >= 4L) {
-                                drawOval(content, cx + rx + 4f, cy + 1f, 1.4f, 1.4f, filled = true, r = 0.12f, g = 0.11f, b = 0.10f)
-                            }
-
-                            // Repère de respiration (') au-dessus de la ligne supérieure à droite de la note
-                            if (event.breathMark) {
-                                drawText(
-                                    sb = content,
-                                    x = cx + rx + 5f,
-                                    y = system.numberY - 3f,
-                                    size = 13f,
-                                    text = "'",
-                                    font = Font.TIMES_BOLD,
-                                    r = 0.157f,
-                                    g = 0.365f,
-                                    b = 0.302f,
-                                )
-                            }
-
-                            // Nom de note discret sous la portée (décalé sous la tête si note grave sur ligne supplémentaire)
-                            val noteLabel = stepFrench(event.pitch.step) +
-                                (if (event.pitch.alter > 0) "#" else if (event.pitch.alter < 0) "b" else "")
-                            val labelY = system.labelY
-                            drawText(
-                                sb = content,
-                                x = cx - 5f,
-                                y = labelY,
-                                size = 7.5f,
-                                text = noteLabel,
-                                font = Font.HELVETICA,
-                                r = 0.42f,
-                                g = 0.40f,
-                                b = 0.36f,
-                            )
-
-                            // Paroles syllabiques centrées sous la portée
-                            val lyricText = event.lyric?.trim()
-                            if (!lyricText.isNullOrEmpty()) {
-                                val fullWidth = lyricWidth(lyricText)
-                                drawText(
-                                    sb = content,
-                                    x = cx - fullWidth / 2f,
-                                    y = labelY - 11f,
-                                    size = 8.5f,
-                                    text = lyricText,
-                                    font = Font.HELVETICA,
-                                    r = 0.12f,
-                                    g = 0.11f,
-                                    b = 0.10f,
-                                )
-                            }
-                        }
-                        is Rest -> {
-                            val rest = event.staffMark()
-                            drawSymbol(content, rest.symbol, cx + rest.x * lineSpacing, bottomLineY + rest.y * lineSpacing, lineSpacing)
-                        }
-                    }
-                }
-
-                for (layout in beamLayouts) {
-                    val half = layout.thickness / 2f
-                    for (beam in layout.segments) {
-                        content.appendLine("0.12 0.11 0.10 rg")
-                        content.appendLine("${fmt(beam.startX)} ${fmt(beam.startY + half)} m")
-                        content.appendLine("${fmt(beam.endX)} ${fmt(beam.endY + half)} l")
-                        content.appendLine("${fmt(beam.endX)} ${fmt(beam.endY - half)} l")
-                        content.appendLine("${fmt(beam.startX)} ${fmt(beam.startY - half)} l h f")
-                    }
-                }
-
-                // Barre de mesure à droite (double barre finale sur la dernière mesure)
+                // Barre de mesure à droite (double barre finale sur la dernière mesure), sur chaque portée
                 val isVeryLast = globalMeasureIdx == measures.lastIndex
-                if (isVeryLast) {
-                    drawLine(content, measureEndX - 3.2f, systemTopY, measureEndX - 3.2f, bottomLineY, 0.8f, 0.12f, 0.11f, 0.10f)
-                    drawLine(content, measureEndX, systemTopY, measureEndX, bottomLineY, 2.2f, 0.12f, 0.11f, 0.10f)
-                } else {
-                    drawLine(content, measureEndX, systemTopY, measureEndX, bottomLineY, 0.9f, 0.12f, 0.11f, 0.10f)
+                val staves = listOfNotNull(systemTopY to bottomLineY, lowerBottomLineY?.let { (it + 4f * lineSpacing) to it })
+                for ((staffTopY, staffBottomY) in staves) {
+                    if (isVeryLast) {
+                        drawLine(content, measureEndX - 3.2f, staffTopY, measureEndX - 3.2f, staffBottomY, 0.8f, 0.12f, 0.11f, 0.10f)
+                        drawLine(content, measureEndX, staffTopY, measureEndX, staffBottomY, 2.2f, 0.12f, 0.11f, 0.10f)
+                    } else {
+                        drawLine(content, measureEndX, staffTopY, measureEndX, staffBottomY, 0.9f, 0.12f, 0.11f, 0.10f)
+                    }
                 }
 
                 measureStartX = measureEndX
@@ -490,6 +356,203 @@ object ScorePdfGenerator {
 
         pages.add(content.toString())
         return buildPdf(pages)
+    }
+
+    /** Dessine une mesure d'une voix sur sa portée ; [labelY] nul : ni noms de notes ni paroles. */
+    private fun drawVoiceMeasure(
+        content: StringBuilder,
+        voice: Melody,
+        measureIndex: Int,
+        measure: Measure,
+        bottomLineDiatonic: Int,
+        bottomLineY: Float,
+        lineSpacing: Float,
+        measureStartX: Float,
+        padX: Float,
+        slotScale: Float,
+        slots: List<Float>,
+        breathY: Float,
+        labelY: Float?,
+    ) {
+        val stepHalf = lineSpacing / 2f
+        val accidentals = MeasureAccidentals(voice.key)
+        var eventCursorX = measureStartX + padX
+        val eventCxs = slots.map { slot ->
+            val slotW = slot * slotScale
+            val cx = eventCursorX + slotW * 0.5f
+            eventCursorX += slotW
+            cx
+        }
+
+        // Ligatures : sens et extrémité des hampes communs à chaque groupe.
+        val beamedStems = mutableMapOf<Int, Pair<Boolean, Float>>()
+        val beamLayouts = voice.beamGroups(measureIndex).map { group ->
+            val positions = group.map { (measure.events[it.eventIndex] as Note).pitch.diatonic - bottomLineDiatonic }
+            val stemUp = beamStemUp(positions.map { it - 4 })
+            val layout = layoutBeam(
+                notes = group,
+                stemXs = group.map { eventCxs[it.eventIndex] + if (stemUp) 4f else -4f },
+                headYs = positions.map { bottomLineY + it * stepHalf },
+                stemUp = stemUp,
+                spacing = lineSpacing,
+                stemLength = lineSpacing * 2.85f,
+                stemWidth = 1.15f,
+            )
+            group.forEachIndexed { i, note -> beamedStems[note.eventIndex] = stemUp to layout.stemEndYs[i] }
+            layout
+        }
+
+        measure.events.forEachIndexed { eIdx, event ->
+            val cx = eventCxs[eIdx]
+
+            when (event) {
+                is Note -> {
+                    val d = event.pitch.diatonic
+                    val cy = bottomLineY + (d - bottomLineDiatonic) * stepHalf
+
+                    // Lignes supplémentaires (sous Mi4 ou au-dessus de Fa5)
+                    val lowLineD = bottomLineDiatonic
+                    val highLineD = bottomLineDiatonic + 8
+                    if (d <= lowLineD - 2) {
+                        var ld = lowLineD - 2
+                        while (ld >= d) {
+                            val ly = bottomLineY + (ld - bottomLineDiatonic) * stepHalf
+                            drawLine(content, cx - 7.5f, ly, cx + 7.5f, ly, 0.85f, 0.12f, 0.11f, 0.10f)
+                            ld -= 2
+                        }
+                    } else if (d >= highLineD + 2) {
+                        var ld = highLineD + 2
+                        while (ld <= d) {
+                            val ly = bottomLineY + (ld - bottomLineDiatonic) * stepHalf
+                            drawLine(content, cx - 7.5f, ly, cx + 7.5f, ly, 0.85f, 0.12f, 0.11f, 0.10f)
+                            ld += 2
+                        }
+                    }
+
+                    accidentals.next(event.pitch)?.let { symbol ->
+                        val offset = if (symbol == StaffSymbol.DOUBLE_FLAT) 2.45f else 1.8f
+                        drawSymbol(content, symbol, cx - lineSpacing * offset, cy, lineSpacing)
+                    }
+
+                    val isWhole = event.written >= Durations.WHOLE
+                    val isHalf = event.written >= Durations.HALF && event.written < Durations.WHOLE
+                    val rx = 4.5f
+                    val ry = 3.2f
+                    drawOval(content, cx, cy, rx, ry, filled = !(isWhole || isHalf), r = 0.12f, g = 0.11f, b = 0.10f)
+
+                    // Hampe selon la règle d'Elaine Gould
+                    if (!isWhole) {
+                        val beamed = beamedStems[eIdx]
+                        val stemUp = beamed?.first ?: (d < bottomLineDiatonic + 4)
+                        val stemX = if (stemUp) cx + rx - 0.5f else cx - rx + 0.5f
+                        val stemEndY = beamed?.second
+                            ?: if (stemUp) cy + lineSpacing * 2.85f else cy - lineSpacing * 2.85f
+                        drawLine(content, stemX, cy, stemX, stemEndY, 1.15f, 0.12f, 0.11f, 0.10f)
+
+                        val flags = if (beamed == null) flagCount(event.written) else 0
+                        repeat(flags) { f ->
+                            val fy = if (stemUp) stemEndY - f * 4.5f else stemEndY + f * 4.5f
+                            val tipY = if (stemUp) fy - 7f else fy + 7f
+                            drawLine(content, stemX, fy, stemX + 6f, tipY, 1.25f, 0.12f, 0.11f, 0.10f)
+                        }
+                    }
+
+                    // Point de prolongation
+                    if (event.written.numerator == 3L && event.written.denominator >= 4L) {
+                        drawOval(content, cx + rx + 4f, cy + 1f, 1.4f, 1.4f, filled = true, r = 0.12f, g = 0.11f, b = 0.10f)
+                    }
+
+                    // Repère de respiration (') au-dessus de la ligne supérieure à droite de la note
+                    if (event.breathMark) {
+                        drawText(
+                            sb = content,
+                            x = cx + rx + 5f,
+                            y = breathY,
+                            size = 13f,
+                            text = "'",
+                            font = Font.TIMES_BOLD,
+                            r = 0.157f,
+                            g = 0.365f,
+                            b = 0.302f,
+                        )
+                    }
+
+                    if (labelY != null) {
+                        // Nom de note discret sous la portée (décalé sous la tête si note grave sur ligne supplémentaire)
+                        val noteLabel = stepFrench(event.pitch.step) +
+                            (if (event.pitch.alter > 0) "#" else if (event.pitch.alter < 0) "b" else "")
+                        drawText(
+                            sb = content,
+                            x = cx - 5f,
+                            y = labelY,
+                            size = 7.5f,
+                            text = noteLabel,
+                            font = Font.HELVETICA,
+                            r = 0.42f,
+                            g = 0.40f,
+                            b = 0.36f,
+                        )
+
+                        // Paroles syllabiques centrées sous la portée
+                        val lyricText = event.lyric?.trim()
+                        if (!lyricText.isNullOrEmpty()) {
+                            val fullWidth = lyricWidth(lyricText)
+                            drawText(
+                                sb = content,
+                                x = cx - fullWidth / 2f,
+                                y = labelY - 11f,
+                                size = 8.5f,
+                                text = lyricText,
+                                font = Font.HELVETICA,
+                                r = 0.12f,
+                                g = 0.11f,
+                                b = 0.10f,
+                            )
+                        }
+                    }
+                }
+                is Rest -> {
+                    val rest = event.staffMark()
+                    drawSymbol(content, rest.symbol, cx + rest.x * lineSpacing, bottomLineY + rest.y * lineSpacing, lineSpacing)
+                }
+            }
+        }
+
+        for (layout in beamLayouts) {
+            val half = layout.thickness / 2f
+            for (beam in layout.segments) {
+                content.appendLine("0.12 0.11 0.10 rg")
+                content.appendLine("${fmt(beam.startX)} ${fmt(beam.startY + half)} m")
+                content.appendLine("${fmt(beam.endX)} ${fmt(beam.endY + half)} l")
+                content.appendLine("${fmt(beam.endX)} ${fmt(beam.endY - half)} l")
+                content.appendLine("${fmt(beam.startX)} ${fmt(beam.startY - half)} l h f")
+            }
+        }
+    }
+
+    private fun drawTimeSignature(content: StringBuilder, time: TimeSignature, x: Float, topY: Float, lineSpacing: Float) {
+        drawText(
+            sb = content,
+            x = x,
+            y = topY - lineSpacing * 1.75f,
+            size = 12f,
+            text = "${time.beats}",
+            font = Font.TIMES_BOLD,
+            r = 0.12f,
+            g = 0.11f,
+            b = 0.10f,
+        )
+        drawText(
+            sb = content,
+            x = x,
+            y = topY - lineSpacing * 3.75f,
+            size = 12f,
+            text = "${time.unit}",
+            font = Font.TIMES_BOLD,
+            r = 0.12f,
+            g = 0.11f,
+            b = 0.10f,
+        )
     }
 
     private fun drawSymbol(content: StringBuilder, symbol: StaffSymbol, x: Float, y: Float, spacing: Float) {

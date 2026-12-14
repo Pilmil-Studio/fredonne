@@ -241,6 +241,16 @@ data class EditorState(
             melody.transposed(-instrument!!.transposition).respellPractical()
         }
 
+    /** Voix 2 affichée, avec la même transposition que [displayedMelody] (null sans voix 2). */
+    val displayedLowerVoice: Melody?
+        get() = lowerVoice?.let { low ->
+            if (concertPitchView || !isTransposingInstrument) {
+                low.respellPractical()
+            } else {
+                low.transposed(-instrument!!.transposition).respellPractical()
+            }
+        }
+
     /** Tonalité détectée automatiquement par le modèle cognitif de Krumhansl-Schmuckler (1990). */
     val detectedKey: Key
         get() = MusicTheory.detectKey(melody)
@@ -775,7 +785,9 @@ data class EditorState(
     }
 
     fun exportPdf(title: String = this.title.trim().ifBlank { "Partition Fredonne" }): ByteArray =
-        ScorePdfGenerator.generate(melody = melody, instrument = instrument, tempoBpm = tempoBpm, title = title)
+        ScorePdfGenerator.generate(
+            melody = melody, instrument = instrument, tempoBpm = tempoBpm, title = title, lowerVoice = lowerVoice,
+        )
 
     fun exportAbc(title: String = "Partition Fredonne"): String =
         AbcCodec.encode(melody = melody, instrument = instrument, tempoBpm = tempoBpm, title = title)

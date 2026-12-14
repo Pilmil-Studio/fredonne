@@ -3284,7 +3284,7 @@ private fun ExportTabContent(
     }
     if (state.lowerVoice != null) {
         Text(
-            text = tr("PDF et ABC : voix 1 seulement", "PDF and ABC: voice 1 only"),
+            text = tr("ABC : voix 1 seulement", "ABC: voice 1 only"),
             fontSize = 12.sp,
             color = palette.muted,
         )
