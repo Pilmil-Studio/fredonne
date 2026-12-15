@@ -62,7 +62,7 @@ fun runFullPageOmrPipeline(
     val allTokens = mutableListOf<List<String>>()
     for (rect in pixelRects) {
         val (cropBytes, cw, ch) = OmrImagePreprocess.cropGrayRegion(
-            grayPixels, width, height, rect.left, rect.top, rect.right, rect.bottom,
+            grayPixels, width, height, rect.x0, rect.y0, rect.x1, rect.y1,
         )
         val deskewed = OmrImagePreprocess.deskewStaffCrop(cropBytes, cw, ch)
         val staff = OmrImagePreprocess.normalizeStaffCrop(deskewed.pixels, deskewed.width, deskewed.height)
