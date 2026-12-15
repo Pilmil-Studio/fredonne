@@ -2,11 +2,16 @@
 
 import io
 import math
+import os
 import random
+import re
+import shutil
+import subprocess
+import tempfile
 from typing import List, Optional, Sequence, Tuple
 
 import numpy as np
-from PIL import Image, ImageDraw, ImageFilter
+from PIL import Image, ImageDraw, ImageFilter, ImageFont
 import verovio
 
 try:
@@ -23,6 +28,16 @@ TARGET_HEIGHT = 128
 VEROVIO_FONTS: Tuple[str, ...] = ("Leipzig", "Bravura", "Gootville", "Petaluma")
 _TOOLKIT: Optional["verovio.toolkit"] = None
 
+# Part des échantillons rendus par LilyPond (second graveur) quand il est installé.
+LILYPOND_PROB = 0.27
+# Part des échantillons recevant des distracteurs typographiques hors portée.
+DISTRACTOR_PROB = 0.30
+LILYPOND_TIMEOUT_S = 60
+_LYRIC_SYLLABLES: Tuple[str, ...] = (
+    "la", "lu", "mi", "do", "ré", "sol", "ve", "na", "ne", "ci", "ma", "lo", "ter", "ra", "ni", "pour",
+)
+_DYNAMICS: Tuple[str, ...] = ("p", "mf", "f", "mp", "pp", "ff")
+
 
 def _get_toolkit() -> "verovio.toolkit":
     global _TOOLKIT
@@ -35,8 +50,18 @@ def render_musicxml_to_grayscale(
     musicxml: str,
     rng: random.Random,
     font_name: Optional[str] = None,
+    use_lilypond: bool = False,
 ) -> np.ndarray:
-    """Rend une portée MusicXML sur une seule ligne via Verovio et renvoie un tableau uint8 (H, W)."""
+    """
+    Rend une portée MusicXML sur une seule ligne et renvoie un tableau uint8 (H, W).
+
+    Verovio par défaut ; avec `use_lilypond=True`, tente LilyPond d'abord et retombe
+    silencieusement sur Verovio en cas d'absence ou d'erreur.
+    """
+    if use_lilypond:
+        arr_ly = render_musicxml_lilypond(musicxml, rng)
+        if arr_ly is not None:
+            return arr_ly
     chosen_font = font_name or rng.choice(VEROVIO_FONTS)
     tk = _get_toolkit()
     tk.setOptions({
@@ -74,6 +99,142 @@ def render_musicxml_to_grayscale(
         raise RuntimeError("Aucun moteur SVG->PNG disponible (cairosvg ou resvg_py requis).")
     arr = np.asarray(img, dtype=np.uint8)
     return crop_ink_bbox(arr, rng)
+
+
+def lilypond_available() -> bool:
+    """Vrai si `lilypond` et `musicxml2ly` sont dans le PATH."""
+    return shutil.which("lilypond") is not None and shutil.which("musicxml2ly") is not None
+
+
+def _prepare_lilypond_source(ly_source: str, staff_size: float) -> str:
+    """Force une seule ligne sans marge ni titre ; le bloc est inséré après `\\version`."""
+    block = (
+        "\\paper {\n"
+        "  indent = 0\\mm\n"
+        "  page-breaking = #ly:one-line-breaking\n"
+        "  oddHeaderMarkup = ##f\n  evenHeaderMarkup = ##f\n"
+        "  oddFooterMarkup = ##f\n  evenFooterMarkup = ##f\n"
+        "}\n"
+        f"#(set-global-staff-size {staff_size:.1f})\n"
+    )
+    m = re.search(r"^\\version\s+\"[^\"]*\"\s*$", ly_source, flags=re.MULTILINE)
+    if m is None:
+        return block + ly_source
+    return ly_source[:m.end()] + "\n" + block + ly_source[m.end():]
+
+
+def render_musicxml_lilypond(musicxml: str, rng: random.Random) -> Optional[np.ndarray]:
+    """
+    Rend la portée via `musicxml2ly` + `lilypond --png` et renvoie un uint8 (H, W) recadré,
+    ou None si LilyPond est absent, échoue, dépasse le délai ou produit une image vide.
+    """
+    if not lilypond_available():
+        return None
+    staff_size = rng.uniform(18.0, 26.0)
+    resolution = rng.choice((110, 130, 150))
+    try:
+        with tempfile.TemporaryDirectory(prefix="omr_ly_") as tmp:
+            xml_path = os.path.join(tmp, "in.musicxml")
+            ly_path = os.path.join(tmp, "in.ly")
+            with open(xml_path, "w", encoding="utf-8") as fh:
+                fh.write(musicxml)
+            run_kw = dict(cwd=tmp, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=LILYPOND_TIMEOUT_S, check=True)
+            subprocess.run(["musicxml2ly", "-o", ly_path, xml_path], **run_kw)
+            with open(ly_path, "r", encoding="utf-8") as fh:
+                ly_source = fh.read()
+            with open(ly_path, "w", encoding="utf-8") as fh:
+                fh.write(_prepare_lilypond_source(ly_source, staff_size))
+            out_base = os.path.join(tmp, "out")
+            subprocess.run(
+                ["lilypond", "--png", f"-dresolution={resolution}", "-dno-point-and-click", "-o", out_base, ly_path],
+                **run_kw,
+            )
+            png_path = out_base + ".png"
+            if not os.path.exists(png_path):
+                return None
+            rgba = Image.open(png_path).convert("RGBA")
+            white = Image.new("RGBA", rgba.size, (255, 255, 255, 255))
+            img = Image.alpha_composite(white, rgba).convert("L")
+        arr = np.asarray(img, dtype=np.uint8)
+        if not np.any(arr < 200):
+            return None
+        return crop_ink_bbox(arr, rng)
+    except Exception:
+        return None
+
+
+def _load_text_font(size: int, bold_italic: bool = False) -> "ImageFont.ImageFont":
+    names = ("DejaVuSerif-BoldItalic.ttf", "DejaVuSans-BoldOblique.ttf") if bold_italic else ("DejaVuSerif.ttf", "DejaVuSans.ttf")
+    for name in names:
+        try:
+            return ImageFont.truetype(name, size)
+        except Exception:
+            continue
+    try:
+        return ImageFont.load_default(size=size)  # type: ignore[call-arg]
+    except Exception:
+        return ImageFont.load_default()
+
+
+def _staff_geometry(arr: np.ndarray) -> Tuple[int, int, int, int]:
+    """Renvoie (haut_ligne, bas_ligne, haut_encre, bas_encre) ; les lignes de portée sont les rangées très encrées."""
+    dark = arr < 160
+    ys = np.where(dark.any(axis=1))[0]
+    if len(ys) == 0:
+        return 0, arr.shape[0] - 1, 0, arr.shape[0] - 1
+    ink_top, ink_bot = int(ys.min()), int(ys.max())
+    frac = dark.mean(axis=1)
+    rows = np.where(frac >= max(0.35 * float(frac.max()), 0.05))[0]
+    if len(rows) < 2:
+        return ink_top, ink_bot, ink_top, ink_bot
+    return int(rows.min()), int(rows.max()), ink_top, ink_bot
+
+
+def add_typographic_distractors(arr: np.ndarray, rng: random.Random) -> np.ndarray:
+    """
+    Ajoute hors portée des éléments typographiques que le modèle doit ignorer :
+    paroles factices sous la portée, nuance ou numéro de mesure discret au-dessus.
+    L'image est agrandie en blanc si la place manque ; la portée elle-même n'est pas modifiée.
+    """
+    line_top, line_bot, ink_top, ink_bot = _staff_geometry(arr)
+    space = max((line_bot - line_top) / 4.0, 4.0)
+    h, w = arr.shape
+    want_lyrics = rng.random() < 0.55
+    want_above = rng.random() < 0.6 or not want_lyrics
+    font_px = max(8, int(round(space * rng.uniform(1.3, 1.9))))
+    font = _load_text_font(font_px)
+    dyn_font = _load_text_font(font_px + 2, bold_italic=True)
+    pad = int(font_px * 2.2)
+    top_pad = pad if want_above else 0
+    bot_pad = pad + int(space * 2) if want_lyrics else 0
+    if top_pad == 0 and bot_pad == 0:
+        return arr
+    canvas = Image.new("L", (w, h + top_pad + bot_pad), 255)
+    canvas.paste(Image.fromarray(arr, mode="L"), (0, top_pad))
+    draw = ImageDraw.Draw(canvas)
+    ink = rng.randint(15, 90)
+
+    if want_above:
+        label_gap = int(0.3 * space)
+        if rng.random() < 0.5:
+            text, txt_font, x = str(rng.randint(2, 48)), font, rng.randint(2, 12)
+        else:
+            text, txt_font = rng.choice(_DYNAMICS), dyn_font
+            x = rng.randint(max(8, w // 10), max(9, w // 2))
+        bb = draw.textbbox((0, 0), text, font=txt_font)
+        y = max(0, top_pad + min(line_top, ink_top) - label_gap - bb[3])
+        draw.text((x, y), text, fill=ink, font=txt_font)
+
+    if want_lyrics:
+        y = int(top_pad + max(line_bot + 1.6 * space, ink_bot + 0.4 * space))
+        x = rng.randint(6, max(7, w // 8))
+        while x < w - font_px * 2:
+            syl = rng.choice(_LYRIC_SYLLABLES)
+            if rng.random() < 0.3:
+                syl += "-"
+            draw.text((x, y), syl, fill=ink, font=font)
+            x += int(font_px * rng.uniform(2.2, 5.5))
+    return np.asarray(canvas, dtype=np.uint8)
 
 
 def crop_ink_bbox(arr: np.ndarray, rng: random.Random) -> np.ndarray:
@@ -117,8 +278,11 @@ def _perspective_coeffs(
     return tuple(float(c) for c in coeffs)
 
 
-def augment_photo(arr: np.ndarray, rng: random.Random) -> np.ndarray:
+def augment_photo(arr: np.ndarray, rng: random.Random, distractor_prob: float = DISTRACTOR_PROB) -> np.ndarray:
     """Simule les défauts d'une photo prise sur téléphone (perspective, ombres, parasites, flou, grain, JPEG)."""
+    # 0. Distracteurs typographiques hors portée (paroles, nuance, numéro de mesure), avant la perspective
+    if distractor_prob > 0 and rng.random() < distractor_prob:
+        arr = add_typographic_distractors(arr, rng)
     img = Image.fromarray(arr, mode="L")
 
     # 1. Légère variation d'épaisseur d'encre (impression grasse sans effacer les lignes fines de portée)
@@ -229,10 +393,19 @@ def render_sample(
     seed: int,
     augment: bool = True,
     min_width: int = 128,
+    use_lilypond: Optional[bool] = None,
 ) -> np.ndarray:
-    """Pipeline complet MusicXML -> image normalisée (H=128, W) float32 dans [0, 1]."""
+    """
+    Pipeline complet MusicXML -> image normalisée (H=128, W) float32 dans [0, 1].
+
+    `use_lilypond` : True force l'essai LilyPond, False l'interdit ; None (défaut) l'active
+    sur ~27 % des échantillons en mode `augment` si LilyPond est installé.
+    Le tirage utilise un générateur séparé : le flux `rng` de Verovio/augmentation reste inchangé.
+    """
     rng = random.Random(seed)
-    raw = render_musicxml_to_grayscale(musicxml, rng)
+    if use_lilypond is None:
+        use_lilypond = augment and lilypond_available() and random.Random(seed * 7919 + 13).random() < LILYPOND_PROB
+    raw = render_musicxml_to_grayscale(musicxml, rng, use_lilypond=bool(use_lilypond))
     if augment:
         raw = augment_photo(raw, rng)
     return normalize_staff_image(raw, target_height=TARGET_HEIGHT, min_width=min_width)

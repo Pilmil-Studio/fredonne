@@ -148,6 +148,48 @@ class TestOmrVocabAndGenerator(unittest.TestCase):
             loaded_xml = read_mxl_xml(mxl_path)
             self.assertIn("<score-partwise", loaded_xml)
 
+    def test_render_synth_compiles_and_lilypond_fallback(self) -> None:
+        src = (Path(__file__).resolve().parent / "render_synth.py").read_text(encoding="utf-8")
+        compile(src, "render_synth.py", "exec")
+        try:
+            import numpy as np
+            from PIL import Image  # noqa: F401
+        except ImportError:
+            self.skipTest("numpy/Pillow absents")
+        import random
+        import types
+        from unittest import mock
+
+        if "verovio" not in sys.modules:
+            try:
+                import verovio  # noqa: F401
+            except ImportError:
+                sys.modules["verovio"] = types.SimpleNamespace(toolkit=lambda: None)  # type: ignore[assignment]
+        import render_synth as rs
+
+        # Sans lilypond : helper silencieux, repli possible
+        with mock.patch.object(rs.shutil, "which", return_value=None):
+            self.assertFalse(rs.lilypond_available())
+            self.assertIsNone(rs.render_musicxml_lilypond("<score-partwise/>", random.Random(1)))
+        # lilypond présent mais en échec : None, jamais d'exception
+        with mock.patch.object(rs.shutil, "which", return_value="/bin/true"), \
+                mock.patch.object(rs.subprocess, "run", side_effect=OSError("boom")):
+            self.assertIsNone(rs.render_musicxml_lilypond("<score-partwise/>", random.Random(1)))
+        self.assertIn("one-line-breaking", rs._prepare_lilypond_source('\\version "2.24.0"\n\\score {}', 20.0))
+
+        # Distracteurs : portée intacte, image toujours valide, jamais plus étroite
+        staff = np.full((60, 400), 255, dtype=np.uint8)
+        for y in (20, 25, 30, 35, 40):
+            staff[y, :] = 0
+        for seed in range(12):
+            out = rs.add_typographic_distractors(staff, random.Random(seed))
+            self.assertEqual(out.dtype, np.uint8)
+            self.assertEqual(out.shape[1], staff.shape[1])
+            self.assertGreaterEqual(out.shape[0], staff.shape[0])
+            self.assertEqual(int((out == 0).all(axis=1).sum()), 5)
+        aug = rs.augment_photo(staff, random.Random(3), distractor_prob=1.0)
+        self.assertEqual(aug.ndim, 2)
+
 
 if __name__ == "__main__":
     unittest.main()

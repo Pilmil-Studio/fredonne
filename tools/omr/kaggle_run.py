@@ -100,6 +100,16 @@ def ensure_deps() -> None:
         import cairosvg  # noqa: F401
     except Exception:
         subprocess.check_call([sys.executable, "-m", "pip", "install", "-q", "resvg-py"])
+    # LilyPond (second graveur) : optionnel, jamais bloquant ; repli sur Verovio seul s'il manque.
+    try:
+        import shutil
+        if shutil.which("lilypond") is None:
+            subprocess.run("apt-get update -qq && apt-get install -y -qq lilypond",
+                           shell=True, check=False, timeout=900,
+                           stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        print("[kaggle_run] lilypond :", "présent" if shutil.which("lilypond") else "absent (Verovio seul)", flush=True)
+    except Exception as exc:
+        print("[kaggle_run] lilypond indisponible :", exc, flush=True)
 
 ensure_deps()
 
