@@ -197,9 +197,8 @@ object OmrImagePreprocess {
 
     private fun sameStaffRow(a: DetectedStaffBox, b: DetectedStaffBox): Boolean {
         val vy = max(0f, min(a.cy + a.h * 0.5f, b.cy + b.h * 0.5f) - max(a.cy - a.h * 0.5f, b.cy - b.h * 0.5f))
-        val vx = max(0f, min(a.cx + a.w * 0.5f, b.cx + b.w * 0.5f) - max(a.cx - a.w * 0.5f, b.cx - b.w * 0.5f))
         val minH = max(1e-6f, min(a.h, b.h))
-        return (vy / minH) >= 0.55f && vx > 0f
+        return (vy / minH) >= 0.60f
     }
 
     /**

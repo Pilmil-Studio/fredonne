@@ -57,8 +57,13 @@ def generate_full_page_sample(
     et ses boîtes normalisées `(cx, cy, w, h)` dans `[0, 1]`, triées de haut en bas.
     """
     rng = random.Random(seed)
-    page_w = rng.randint(820, 1080)
-    page_h = int(round(page_w * rng.uniform(1.25, 1.48)))  # Format A4 / Letter / cahier
+    page_w = rng.randint(820, 1180)
+    if rng.random() < 0.28:
+        page_h = int(round(page_w * rng.uniform(0.35, 0.85)))
+        num_staves = rng.randint(1, 4)
+    else:
+        page_h = int(round(page_w * rng.uniform(1.15, 1.48)))  # Format A4 / Letter / cahier
+        num_staves = rng.randint(3, 8)
 
     page = Image.new("L", (page_w, page_h), 255)
     draw = ImageDraw.Draw(page)
@@ -75,7 +80,6 @@ def generate_full_page_sample(
     if rng.random() < 0.5:
         draw.text((page_w - margin_x - 20, rng.randint(8, 22)), str(rng.randint(1, 48)), fill=rng.randint(40, 100))
 
-    num_staves = rng.randint(3, 8)
     raw_boxes: List[Tuple[float, float, float, float]] = []
     frags = list(openscore_fragments) if openscore_fragments else []
 

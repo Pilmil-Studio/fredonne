@@ -100,12 +100,11 @@ def _cxcywh_to_xyxy(box: Tuple[float, float, float, float]) -> Tuple[float, floa
 
 
 def _same_staff_row(a: Tuple[float, float, float, float], b: Tuple[float, float, float, float]) -> bool:
-    ax0, ay0, ax1, ay1 = a
-    bx0, by0, bx1, by1 = b
+    _, ay0, _, ay1 = a
+    _, by0, _, by1 = b
     vy = max(0.0, min(ay1, by1) - max(ay0, by0))
-    vx = max(0.0, min(ax1, bx1) - max(ax0, bx0))
     min_h = max(1e-6, min(ay1 - ay0, by1 - by0))
-    return (vy / min_h) >= 0.55 and vx > 0.0
+    return (vy / min_h) >= 0.60
 
 
 def decode_staff_boxes(

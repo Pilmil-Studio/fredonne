@@ -39,11 +39,14 @@ def run_full_page_inference(
     staff_results: List[Dict[str, object]] = []
 
     for idx, (cx, cy, bw, bh, score) in enumerate(boxes):
+        # Marge de sécurité (+3 % largeur, +8 % hauteur) pour ne jamais couper une barre finale ou ligne supplémentaire
+        bw_pad = bw * 1.06
+        bh_pad = bh * 1.16
         # Convertit du repère letterbox [0, 1] vers le repère pixel de l'image d'origine
-        x0_lb = (cx - bw * 0.5) * PAGE_INPUT_SIZE
-        y0_lb = (cy - bh * 0.5) * PAGE_INPUT_SIZE
-        x1_lb = (cx + bw * 0.5) * PAGE_INPUT_SIZE
-        y1_lb = (cy + bh * 0.5) * PAGE_INPUT_SIZE
+        x0_lb = (cx - bw_pad * 0.5) * PAGE_INPUT_SIZE
+        y0_lb = (cy - bh_pad * 0.5) * PAGE_INPUT_SIZE
+        x1_lb = (cx + bw_pad * 0.5) * PAGE_INPUT_SIZE
+        y1_lb = (cy + bh_pad * 0.5) * PAGE_INPUT_SIZE
 
         x0 = max(0, int(round((x0_lb - pad_x) / scale)))
         y0 = max(0, int(round((y0_lb - pad_y) / scale)))

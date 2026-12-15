@@ -23,6 +23,7 @@ SOURCE_FILES = (
     "train_crnn.py",
     "page_generator.py",
     "staff_detector.py",
+    "eval_full_page.py",
 )
 DEFAULT_SLUG = "fredonne-omr-prototype"
 DEFAULT_TITLE = "Fredonne OMR Prototype"
@@ -222,6 +223,74 @@ def wait_and_download(token: str, user: str, slug: str, out_dir: Path, poll_sec:
         time.sleep(poll_sec)
 
 
+def cmd_eval_real(args: argparse.Namespace) -> None:
+    token = load_token()
+    user = args.user or current_username(token)
+    slug = args.slug
+    kernel_ref = f"{user}/{slug}"
+    det_kernel = args.detector_kernel if "/" in args.detector_kernel else f"{user}/{args.detector_kernel}"
+    crnn_kernel = args.crnn_kernel if "/" in args.crnn_kernel else f"{user}/{args.crnn_kernel}"
+
+    encoded_src = {
+        name: base64.b64encode((OMR_DIR / name).read_bytes()).decode("ascii")
+        for name in SOURCE_FILES
+    }
+    encoded_imgs: Dict[str, str] = {
+        p.name: base64.b64encode(p.read_bytes()).decode("ascii")
+        for p in sorted(args.images_dir.iterdir())
+        if p.is_file() and p.suffix.lower() in (".png", ".jpg", ".jpeg")
+    }
+
+    script_text = f'''import base64
+from pathlib import Path
+import subprocess
+import sys
+
+subprocess.check_call([sys.executable, "-m", "pip", "install", "-q", "onnxruntime", "verovio"])
+
+src_dir = Path("/kaggle/working/omr_src")
+src_dir.mkdir(parents=True, exist_ok=True)
+for fname, b64 in {json.dumps(encoded_src)}.items():
+    (src_dir / fname).write_bytes(base64.b64decode(b64))
+
+imgs_dir = Path("/kaggle/working/real_pages")
+imgs_dir.mkdir(parents=True, exist_ok=True)
+for fname, b64 in {json.dumps(encoded_imgs)}.items():
+    (imgs_dir / fname).write_bytes(base64.b64decode(b64))
+
+det_candidates = list(Path("/kaggle/input").rglob("fredonne_staff_detector.int8.onnx"))
+crnn_candidates = list(Path("/kaggle/input").rglob("fredonne_omr_crnn.int8.onnx"))
+assert det_candidates, "fredonne_staff_detector.int8.onnx introuvable dans /kaggle/input"
+assert crnn_candidates, "fredonne_omr_crnn.int8.onnx introuvable dans /kaggle/input"
+
+out_dir = Path("/kaggle/working/omr_out")
+out_dir.mkdir(parents=True, exist_ok=True)
+subprocess.check_call([
+    sys.executable, "-B", str(src_dir / "eval_full_page.py"),
+    "--images-dir", str(imgs_dir),
+    "--detector-onnx", str(det_candidates[0]),
+    "--crnn-onnx", str(crnn_candidates[0]),
+    "--out-dir", str(out_dir),
+])
+'''
+    payload = {
+        "slug": kernel_ref,
+        "newTitle": "Fredonne OMR Eval Real",
+        "text": build_notebook_json(script_text),
+        "language": "python",
+        "kernelType": "notebook",
+        "isPrivate": True,
+        "enableGpu": False,
+        "enableInternet": True,
+        "datasetDataSources": [],
+        "competitionDataSources": [],
+        "kernelDataSources": [det_kernel, crnn_kernel],
+    }
+    res = api_request("POST", "kernels/push", token, payload=payload)
+    print(f"[kaggle] eval-real poussé : {kernel_ref} -> {json.dumps(res, ensure_ascii=False)}")
+    wait_and_download(token, user, slug, args.out_dir, poll_sec=15)
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description="Pilote Kaggle pour l'entraînement OMR")
     sub = parser.add_subparsers(dest="command", required=True)
@@ -253,6 +322,14 @@ def main() -> None:
     p_dl.add_argument("--slug", default=DEFAULT_SLUG)
     p_dl.add_argument("--out-dir", type=Path, default=Path(".omr-runs/latest"))
 
+    p_ev = sub.add_parser("eval-real", help="Évalue le pipeline complet sur images réelles via Kaggle CPU")
+    p_ev.add_argument("--user", default=None)
+    p_ev.add_argument("--slug", default="fredonne-omr-eval-real")
+    p_ev.add_argument("--detector-kernel", default="fredonne-staff-detector-v2")
+    p_ev.add_argument("--crnn-kernel", default="fredonne-omr-large")
+    p_ev.add_argument("--images-dir", type=Path, default=Path(".omr-runs/real-pages"))
+    p_ev.add_argument("--out-dir", type=Path, default=Path(".omr-runs/real-eval"))
+
     args = parser.parse_args()
     if args.command == "push":
         cmd_push(args)
@@ -264,6 +341,8 @@ def main() -> None:
         token = load_token()
         user = args.user or current_username(token)
         download_outputs(token, user, args.slug, args.out_dir)
+    elif args.command == "eval-real":
+        cmd_eval_real(args)
 
 
 if __name__ == "__main__":

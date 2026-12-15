@@ -137,6 +137,19 @@ class DecodedScore:
     time_signature: str
     measures: List[List[object]]
 
+    def rhythm_valid_rate(self) -> float:
+        if not self.measures:
+            return 0.0
+        beats, unit = TIME_SIGNATURES.get(self.time_signature, (4, 4))
+        expected_len = Fraction(beats, unit)
+        valid_measures = sum(
+            1
+            for m in self.measures
+            if sum((ev.duration for ev in m if isinstance(ev, (DecodedNote, DecodedRest))), Fraction(0, 1))
+            == expected_len
+        )
+        return valid_measures / len(self.measures)
+
     def event_signatures(self) -> List[DecodedEvent]:
         events: List[DecodedEvent] = []
         for measure in self.measures:
@@ -266,18 +279,7 @@ def evaluate_prediction(pred_tokens: Sequence[str], target_tokens: Sequence[str]
         and pred_score.time_signature == target_score.time_signature
     )
 
-    beats, unit = TIME_SIGNATURES.get(pred_score.time_signature, (4, 4))
-    expected_len = Fraction(beats, unit)
-    if pred_score.measures:
-        valid_measures = sum(
-            1
-            for m in pred_score.measures
-            if sum((ev.duration for ev in m if isinstance(ev, (DecodedNote, DecodedRest))), Fraction(0, 1))
-            == expected_len
-        )
-        rhythm_valid_rate = valid_measures / len(pred_score.measures)
-    else:
-        rhythm_valid_rate = 0.0
+    rhythm_valid_rate = pred_score.rhythm_valid_rate()
 
     return {
         "ser": ser,
