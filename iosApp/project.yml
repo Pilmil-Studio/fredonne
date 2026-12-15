@@ -7,12 +7,22 @@ settings:
   base:
     MARKETING_VERSION: "0.1.0"
     CURRENT_PROJECT_VERSION: "1"
+# Pont ONNX Runtime pour la lecture de partition (OMR) : voir Fredonne/OnnxOmrEngine.swift.
+# Les modèles fredonne_staff_detector.int8.onnx et fredonne_omr_crnn.int8.onnx se déposent
+# dans iosApp/Fredonne/omr/ (non versionnés) ; sans eux, l'OMR affiche un message d'erreur.
+packages:
+  OnnxRuntime:
+    url: https://github.com/microsoft/onnxruntime-swift-package-manager
+    from: 1.20.0
 targets:
   Fredonne:
     type: application
     platform: iOS
     sources:
       - Fredonne
+    dependencies:
+      - package: OnnxRuntime
+        product: onnxruntime
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: fr.fredonne.app

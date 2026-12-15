@@ -2991,29 +2991,31 @@ private fun FormatsDialog(
     val activeTab = if (importTab) FormatsTab.IMPORT else FormatsTab.EXPORT
     var statusMessage by remember { mutableStateOf<String?>(null) }
     var showQrScanner by remember { mutableStateOf(false) }
+    var showOmrCamera by remember { mutableStateOf(false) }
     var pendingOmrResult by remember { mutableStateOf<OmrRecognitionResult?>(null) }
-    val ocrRecognizer = rememberStaffOcrRecognizer(
-        onRecognized = { result ->
-            val hasNotes = state.melody.measures.any { it.events.isNotEmpty() }
-            if (hasNotes) {
-                pendingOmrResult = result
+    val handleOmrResult: (OmrRecognitionResult) -> Unit = { result ->
+        val hasNotes = state.melody.measures.any { it.events.isNotEmpty() }
+        if (hasNotes) {
+            pendingOmrResult = result
+        } else {
+            val updated = state.importMelody(result.decoded.melody)
+            onUpdateState(updated)
+            val invalidCount = result.decoded.invalidMeasures.size
+            statusMessage = if (invalidCount > 0) {
+                tr(
+                    "${result.detectedStaves} portées lues (${updated.melody.measures.size} mesures) — $invalidCount mesure(s) à vérifier.",
+                    "${result.detectedStaves} staves read (${updated.melody.measures.size} measures) — $invalidCount measure(s) to check.",
+                )
             } else {
-                val updated = state.importMelody(result.decoded.melody)
-                onUpdateState(updated)
-                val invalidCount = result.decoded.invalidMeasures.size
-                statusMessage = if (invalidCount > 0) {
-                    tr(
-                        "${result.detectedStaves} portées lues (${updated.melody.measures.size} mesures) — $invalidCount mesure(s) à vérifier.",
-                        "${result.detectedStaves} staves read (${updated.melody.measures.size} measures) — $invalidCount measure(s) to check.",
-                    )
-                } else {
-                    tr(
-                        "Partition lue depuis l'image (${result.detectedStaves} portées, ${updated.melody.measures.size} mesures).",
-                        "Score read from image (${result.detectedStaves} staves, ${updated.melody.measures.size} measures).",
-                    )
-                }
+                tr(
+                    "Partition lue depuis l'image (${result.detectedStaves} portées, ${updated.melody.measures.size} mesures).",
+                    "Score read from image (${result.detectedStaves} staves, ${updated.melody.measures.size} measures).",
+                )
             }
-        },
+        }
+    }
+    val ocrRecognizer = rememberStaffOcrRecognizer(
+        onRecognized = handleOmrResult,
         onError = { message -> statusMessage = message },
     )
     val importer = rememberScoreImporter(
@@ -3060,6 +3062,16 @@ private fun FormatsDialog(
                     }
             },
             onDismiss = { showQrScanner = false },
+        )
+    }
+
+    if (showOmrCamera) {
+        OmrCameraDialog(
+            onRecognized = { result ->
+                showOmrCamera = false
+                handleOmrResult(result)
+            },
+            onDismiss = { showOmrCamera = false },
         )
     }
 
@@ -3139,6 +3151,7 @@ private fun FormatsDialog(
                         onPickFile = { importer.pickFile() },
                         onScanQr = { showQrScanner = true },
                         onPickPageImage = { ocrRecognizer.pickPageImage() },
+                        onCapturePageImage = { showOmrCamera = true },
                         onImported = { updated, msg ->
                             onUpdateState(updated)
                             statusMessage = msg
@@ -3492,6 +3505,7 @@ private fun ImportTabContent(
     onPickFile: () -> Unit,
     onScanQr: () -> Unit,
     onPickPageImage: () -> Unit,
+    onCapturePageImage: () -> Unit,
     onImported: (EditorState, String) -> Unit,
     onError: (String) -> Unit,
 ) {
@@ -3531,6 +3545,13 @@ private fun ImportTabContent(
         border = BorderStroke(1.dp, palette.sage),
     ) {
         Text(tr("Importer une photo de partition (bêta)", "Import a score photo (beta)"), color = palette.sage)
+    }
+    OutlinedButton(
+        onClick = onCapturePageImage,
+        modifier = Modifier.fillMaxWidth(),
+        border = BorderStroke(1.dp, palette.sage),
+    ) {
+        Text(tr("Photographier une partition", "Photograph a score"), color = palette.sage)
     }
     Text(
         text = tr("Page entière monophonique hors-ligne, puis relecture dans l'éditeur.", "Offline monophonic full page, then review in the editor."),

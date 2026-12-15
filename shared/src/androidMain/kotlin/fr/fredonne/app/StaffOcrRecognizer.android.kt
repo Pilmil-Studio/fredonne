@@ -62,7 +62,11 @@ private fun bitmapToGrayscale(bitmap: Bitmap): ByteArray {
     }
 }
 
-private fun runFullPageOnnx(context: Context, uri: Uri): OmrRecognitionResult {
+private fun runFullPageOnnx(context: Context, uri: Uri): OmrRecognitionResult =
+    runFullPageOnnxBitmap(context, decodeScaledBitmap(context, uri))
+
+/** Lit une page déjà décodée (galerie ou prise de vue directe). Recycle [bitmap]. */
+internal fun runFullPageOnnxBitmap(context: Context, bitmap: Bitmap): OmrRecognitionResult {
     if (!assetExists(context, DETECTOR_ASSET_PATH) || !assetExists(context, CRNN_ASSET_PATH)) {
         error(
             tr(
@@ -72,7 +76,6 @@ private fun runFullPageOnnx(context: Context, uri: Uri): OmrRecognitionResult {
         )
     }
 
-    val bitmap = decodeScaledBitmap(context, uri)
     val gray = bitmapToGrayscale(bitmap)
     val w = bitmap.width
     val h = bitmap.height

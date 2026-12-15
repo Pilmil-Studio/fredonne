@@ -2,7 +2,9 @@ package fr.fredonne.app
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -12,9 +14,11 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
@@ -28,12 +32,16 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
@@ -43,6 +51,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import fr.fredonne.core.music.PracticeLoop
+import kotlinx.coroutines.delay
+import kotlin.time.TimeSource
 
 private const val ZOOM_MIN = 100
 private const val ZOOM_MAX = 200
@@ -89,6 +99,7 @@ internal fun PupitreScreen(
                         )
                         Text(text = subtitle, fontSize = 12.sp, color = palette.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
+                    PupitreBeatIndicator(state, isPlaying)
                     OutlinedButton(onClick = onDismiss, modifier = Modifier.heightIn(min = 48.dp)) {
                         Icon(Icons.Default.Close, contentDescription = null)
                         Text(tr("Fermer", "Close"))
@@ -182,6 +193,54 @@ private fun ControlRow(content: @Composable () -> Unit) {
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) { content() }
+}
+
+/**
+ * Pulsation visuelle discrète : un point par temps de la mesure (par noire pointée en mesure composée),
+ * le premier temps en relief. Horloge propre calée sur le tempo à l'instant où la lecture démarre ;
+ * le décompte et les reprises de boucle durent des mesures entières, donc la phase est conservée.
+ * Décoratif : masqué pour les lecteurs d'écran.
+ */
+@Composable
+private fun PupitreBeatIndicator(state: EditorState, isPlaying: Boolean) {
+    val palette = LocalFredonnePalette.current
+    val time = state.melody.time
+    val pulses = (if (time.isCompound()) time.beats / 3 else time.beats).coerceAtLeast(1)
+    val bpm = state.effectivePlaybackBpm
+    var activeBeat by remember { mutableIntStateOf(-1) }
+
+    LaunchedEffect(isPlaying, pulses, bpm, time) {
+        if (!isPlaying) {
+            activeBeat = -1
+            return@LaunchedEffect
+        }
+        val pulseMs = measureDurationMs(time, bpm) / pulses
+        val start = TimeSource.Monotonic.markNow()
+        var index = 0L
+        while (true) {
+            activeBeat = (index % pulses).toInt()
+            index++
+            val waitMs = index * pulseMs - start.elapsedNow().inWholeMilliseconds
+            delay(waitMs.toLong().coerceAtLeast(1L))
+        }
+    }
+
+    Row(
+        modifier = Modifier.clearAndSetSemantics { },
+        horizontalArrangement = Arrangement.spacedBy(5.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        repeat(pulses) { beat ->
+            val on = beat == activeBeat
+            val dotSize = if (beat == 0) 14.dp else 10.dp
+            Box(
+                modifier = Modifier
+                    .size(dotSize)
+                    .clip(CircleShape)
+                    .background(if (on) palette.sage else palette.muted.copy(alpha = 0.25f)),
+            )
+        }
+    }
 }
 
 /** Interrupteur à grande cible : plein quand actif, et l'état est aussi dit au lecteur d'écran. */
