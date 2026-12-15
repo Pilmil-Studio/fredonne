@@ -3,7 +3,7 @@
 import io
 import math
 import random
-from typing import Optional, Sequence, Tuple
+from typing import List, Optional, Sequence, Tuple
 
 import numpy as np
 from PIL import Image, ImageDraw, ImageFilter
@@ -101,29 +101,57 @@ def crop_ink_bbox(arr: np.ndarray, rng: random.Random) -> np.ndarray:
     return canvas
 
 
+def _perspective_coeffs(
+    src_pts: Sequence[Tuple[float, float]],
+    dst_pts: Sequence[Tuple[float, float]],
+) -> Tuple[float, ...]:
+    """Calcule les 8 coefficients PIL Image.Transform.PERSPECTIVE (dst -> src)."""
+    matrix: List[List[float]] = []
+    rhs: List[float] = []
+    for (x, y), (u, v) in zip(dst_pts, src_pts):
+        matrix.append([x, y, 1.0, 0.0, 0.0, 0.0, -u * x, -u * y])
+        rhs.append(u)
+        matrix.append([0.0, 0.0, 0.0, x, y, 1.0, -v * x, -v * y])
+        rhs.append(v)
+    coeffs = np.linalg.solve(np.asarray(matrix, dtype=np.float64), np.asarray(rhs, dtype=np.float64))
+    return tuple(float(c) for c in coeffs)
+
+
 def augment_photo(arr: np.ndarray, rng: random.Random) -> np.ndarray:
-    """Simule les défauts d'une photo prise sur téléphone (inclinaison, ombres, flou, grain, JPEG)."""
+    """Simule les défauts d'une photo prise sur téléphone (perspective, ombres, parasites, flou, grain, JPEG)."""
     img = Image.fromarray(arr, mode="L")
 
     # 1. Légère variation d'épaisseur d'encre (impression grasse sans effacer les lignes fines de portée)
     if rng.random() < 0.25:
         img = img.filter(ImageFilter.MinFilter(3))
 
-    # 2. Rotation légère et léger cisaillement perspectif
-    angle = rng.uniform(-2.2, 2.2)
-    shear = rng.uniform(-0.025, 0.025)
+    # 1b. Parasites légers hors portée (bord d'une portée voisine ou numéro de page en haut/bas)
+    if rng.random() < 0.25:
+        draw = ImageDraw.Draw(img)
+        w, h = img.size
+        if rng.random() < 0.5:
+            y_edge = rng.randint(1, 5)
+            draw.line([(0, y_edge), (w, y_edge)], fill=rng.randint(120, 190), width=1)
+        else:
+            y_edge = max(0, h - rng.randint(2, 6))
+            draw.line([(0, y_edge), (w, y_edge)], fill=rng.randint(120, 190), width=1)
+
+    # 2. Rotation légère et homographie projective 4 points (téléphone incliné)
     w, h = img.size
+    angle = rng.uniform(-2.4, 2.4)
     rad = math.radians(angle)
     cos_a, sin_a = math.cos(rad), math.sin(rad)
     cx, cy = w / 2.0, h / 2.0
-    # Matrice affine autour du centre
-    a = cos_a
-    b = sin_a + shear
-    c = cx - a * cx - b * cy
-    d = -sin_a
-    e = cos_a
-    f = cy - d * cx - e * cy
-    img = img.transform((w, h), Image.Transform.AFFINE, (a, b, c, d, e, f), fillcolor=255)
+    dx_max = w * 0.015
+    dy_max = h * 0.045
+    src_corners = [(0.0, 0.0), (float(w), 0.0), (float(w), float(h)), (0.0, float(h))]
+    dst_corners: List[Tuple[float, float]] = []
+    for sx, sy in src_corners:
+        rx = (sx - cx) * cos_a - (sy - cy) * sin_a + cx + rng.uniform(-dx_max, dx_max)
+        ry = (sx - cx) * sin_a + (sy - cy) * cos_a + cy + rng.uniform(-dy_max, dy_max)
+        dst_corners.append((rx, ry))
+    coeffs = _perspective_coeffs(src_corners, dst_corners)
+    img = img.transform((w, h), Image.Transform.PERSPECTIVE, coeffs, resample=Image.Resampling.BILINEAR, fillcolor=255)
 
     # 3. Flou optique léger
     if rng.random() < 0.6:
@@ -131,19 +159,35 @@ def augment_photo(arr: np.ndarray, rng: random.Random) -> np.ndarray:
 
     out = np.asarray(img, dtype=np.float32)
 
-    # 4. Papier teinté / contraste réel et gradient d'éclairage / ombre
-    bg_level = rng.uniform(205.0, 250.0)
-    ink_level = rng.uniform(10.0, 65.0)
+    # 4. Papier teinté / contraste réel et gradient d'éclairage / ombre locale (pli ou main)
+    bg_level = rng.uniform(200.0, 250.0)
+    ink_level = rng.uniform(10.0, 68.0)
     norm_ink = (255.0 - out) / 255.0  # 0 sur papier, 1 sur encre noire
     out = bg_level - norm_ink * (bg_level - ink_level)
 
     if rng.random() < 0.85:
-        gx = np.linspace(rng.uniform(-28.0, 28.0), rng.uniform(-28.0, 28.0), out.shape[1], dtype=np.float32)
-        gy = np.linspace(rng.uniform(-18.0, 18.0), rng.uniform(-18.0, 18.0), out.shape[0], dtype=np.float32)
+        gx = np.linspace(rng.uniform(-32.0, 32.0), rng.uniform(-32.0, 32.0), out.shape[1], dtype=np.float32)
+        gy = np.linspace(rng.uniform(-22.0, 22.0), rng.uniform(-22.0, 22.0), out.shape[0], dtype=np.float32)
         out = out + gx[None, :] + gy[:, None]
 
+    if rng.random() < 0.35:
+        # Ombre portée douce (pli central d'un cahier ou ombre de la main)
+        xs = np.linspace(0.0, 1.0, out.shape[1], dtype=np.float32)[None, :]
+        center = rng.uniform(0.15, 0.85)
+        sigma = rng.uniform(0.08, 0.22)
+        depth = rng.uniform(18.0, 48.0)
+        out = out - depth * np.exp(-0.5 * ((xs - center) / sigma) ** 2)
+
+    if rng.random() < 0.18:
+        # Léger effet moiré (photo prise sur écran)
+        xs = np.arange(out.shape[1], dtype=np.float32)[None, :]
+        ys = np.arange(out.shape[0], dtype=np.float32)[:, None]
+        freq = rng.uniform(0.35, 0.85)
+        amp = rng.uniform(3.0, 8.0)
+        out = out + amp * np.sin(freq * (xs + 0.3 * ys))
+
     # 5. Bruit capteur / grain du papier
-    noise_std = rng.uniform(2.0, 11.0)
+    noise_std = rng.uniform(2.0, 11.5)
     np_rng = np.random.default_rng(rng.randint(0, 2**31 - 1))
     out = out + np_rng.normal(0.0, noise_std, size=out.shape).astype(np.float32)
     out = np.clip(out, 0, 255).astype(np.uint8)
@@ -151,7 +195,7 @@ def augment_photo(arr: np.ndarray, rng: random.Random) -> np.ndarray:
     # 6. Compression JPEG simulée
     if rng.random() < 0.7:
         buf = io.BytesIO()
-        Image.fromarray(out, mode="L").save(buf, format="JPEG", quality=rng.randint(48, 92))
+        Image.fromarray(out, mode="L").save(buf, format="JPEG", quality=rng.randint(45, 92))
         buf.seek(0)
         out = np.asarray(Image.open(buf).convert("L"), dtype=np.uint8)
 

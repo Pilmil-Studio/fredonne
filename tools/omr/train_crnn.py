@@ -25,6 +25,7 @@ from omr_vocab import (
     evaluate_prediction,
 )
 from render_synth import batch_pad_images, render_sample, save_eval_contact_sheet
+from openscore_loader import load_openscore_fragments
 from score_generator import generate_synthetic_score
 
 PRESETS: Dict[str, Dict[str, object]] = {
@@ -35,13 +36,18 @@ PRESETS: Dict[str, Dict[str, object]] = {
 }
 
 
-def _build_one_sample(args: Tuple[int, bool, int, int]) -> Tuple[np.ndarray, List[int], List[str]]:
-    seed, augment, min_measures, max_measures = args
-    xml_str, tokens, _ = generate_synthetic_score(
-        seed=seed,
-        min_measures=min_measures,
-        max_measures=max_measures,
-    )
+def _build_one_sample(
+    args: Tuple[int, bool, int, int, Optional[Tuple[str, List[str]]]],
+) -> Tuple[np.ndarray, List[int], List[str]]:
+    seed, augment, min_measures, max_measures, prebuilt = args
+    if prebuilt is not None:
+        xml_str, tokens = prebuilt
+    else:
+        xml_str, tokens, _ = generate_synthetic_score(
+            seed=seed,
+            min_measures=min_measures,
+            max_measures=max_measures,
+        )
     min_width = max(128, (len(tokens) + 8) * DOWNSAMPLE_W)
     img_f32 = render_sample(xml_str, seed=seed + 100_000, augment=augment, min_width=min_width)
     # Stockage uint8 (4x plus compact en RAM pour 20k-50k portées).
@@ -51,7 +57,7 @@ def _build_one_sample(args: Tuple[int, bool, int, int]) -> Tuple[np.ndarray, Lis
 
 
 class SyntheticStaffDataset(Dataset):
-    """Jeu synthétique conservé en mémoire pour un entraînement reproductible et rapide."""
+    """Jeu synthétique (et optionnellement OpenScore CC0) conservé en mémoire."""
 
     def __init__(
         self,
@@ -61,8 +67,18 @@ class SyntheticStaffDataset(Dataset):
         min_measures: int = 2,
         max_measures: int = 4,
         workers: int = 4,
+        openscore_fragments: Optional[Sequence[Tuple[str, List[str], Dict[str, object]]]] = None,
+        openscore_ratio: float = 0.0,
     ) -> None:
-        tasks = [(base_seed + i, augment, min_measures, max_measures) for i in range(num_samples)]
+        rng = random.Random(base_seed + 99_999)
+        tasks: List[Tuple[int, bool, int, int, Optional[Tuple[str, List[str]]]]] = []
+        frags = list(openscore_fragments) if openscore_fragments else []
+        for i in range(num_samples):
+            prebuilt: Optional[Tuple[str, List[str]]] = None
+            if frags and openscore_ratio > 0.0 and rng.random() < openscore_ratio:
+                xml_str, toks, _ = rng.choice(frags)
+                prebuilt = (xml_str, toks)
+            tasks.append((base_seed + i, augment, min_measures, max_measures, prebuilt))
         if workers > 1 and num_samples >= 32:
             with ProcessPoolExecutor(max_workers=workers) as pool:
                 self.samples = list(pool.map(_build_one_sample, tasks, chunksize=16))
@@ -239,6 +255,32 @@ def verify_and_quantize_onnx(
             q_tokens = ctc_greedy_decode(ort_q_out[0].argmax(axis=-1).tolist())
             fp_tokens = ctc_greedy_decode(ort_out[0].argmax(axis=-1).tolist())
             info["onnx_int8_token_match_sample0"] = (q_tokens == fp_tokens)
+
+            # Audit INT8 complet sur tout le jeu de validation
+            ser_sum = 0.0
+            ner_sum = 0.0
+            header_sum = 0.0
+            rhythm_sum = 0.0
+            exact_notes_sum = 0.0
+            n_val = len(val_dataset)
+            for idx in range(n_val):
+                v_img, _, v_toks = val_dataset[idx]
+                v_inp = (v_img.astype(np.float32) / 255.0)[None, None, :, :]
+                v_out = sess_q.run(["logits"], {"staff_image": v_inp})[0]
+                v_pred = ctc_greedy_decode(v_out[0].argmax(axis=-1).tolist())
+                m = evaluate_prediction(v_pred, v_toks)
+                ser_sum += m["ser"]
+                ner_sum += m["ner"]
+                header_sum += m["header_ok"]
+                rhythm_sum += m["rhythm_valid_rate"]
+                exact_notes_sum += m["exact_notes"]
+            denom = max(n_val, 1)
+            info["int8_val_samples"] = n_val
+            info["int8_val_ser"] = round(ser_sum / denom, 5)
+            info["int8_val_ner"] = round(ner_sum / denom, 5)
+            info["int8_val_header_acc"] = round(header_sum / denom, 5)
+            info["int8_val_rhythm_valid_rate"] = round(rhythm_sum / denom, 5)
+            info["int8_val_exact_notes"] = round(exact_notes_sum / denom, 5)
         except Exception as qe:
             info["onnx_int8_error"] = f"{type(qe).__name__}: {qe}"
     except Exception as e:
@@ -262,6 +304,9 @@ def main() -> None:
     parser.add_argument("--workers", type=int, default=min(4, os.cpu_count() or 2))
     parser.add_argument("--out-dir", type=Path, default=Path("omr_out"))
     parser.add_argument("--resume", type=Path, default=None)
+    parser.add_argument("--openscore-files", type=int, default=80, help="Nombre de fichiers .mxl OpenScore CC0 à charger (0 = désactivé)")
+    parser.add_argument("--openscore-ratio", type=float, default=0.5, help="Part d'échantillons OpenScore CC0 dans train/val")
+    parser.add_argument("--openscore-cache", type=Path, default=None)
     args = parser.parse_args()
 
     cfg = dict(PRESETS[args.preset])
@@ -282,6 +327,26 @@ def main() -> None:
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
     print(f"[omr] device={device} preset={args.preset} train={train_n} val={val_n} epochs={epochs} bs={batch_size}")
 
+    train_frags: List[Tuple[str, List[str], Dict[str, object]]] = []
+    val_frags: List[Tuple[str, List[str], Dict[str, object]]] = []
+    if args.openscore_files > 0 and args.openscore_ratio > 0.0:
+        cache_dir = args.openscore_cache or (out_dir / "openscore_cache")
+        all_frags = load_openscore_fragments(
+            cache_dir=cache_dir,
+            max_files=args.openscore_files,
+            min_measures=args.min_measures,
+            max_measures=args.max_measures,
+            download=True,
+            seed=args.seed,
+        )
+        if all_frags:
+            rng_split = random.Random(args.seed + 77)
+            rng_split.shuffle(all_frags)
+            split_idx = max(1, int(len(all_frags) * 0.85))
+            train_frags = all_frags[:split_idx]
+            val_frags = all_frags[split_idx:] or all_frags[:1]
+            print(f"[omr] OpenScore CC0 : {len(train_frags)} fragments train, {len(val_frags)} val")
+
     t0 = time.time()
     train_ds = SyntheticStaffDataset(
         train_n,
@@ -290,6 +355,8 @@ def main() -> None:
         min_measures=args.min_measures,
         max_measures=args.max_measures,
         workers=args.workers,
+        openscore_fragments=train_frags,
+        openscore_ratio=args.openscore_ratio,
     )
     val_ds = SyntheticStaffDataset(
         val_n,
@@ -298,6 +365,8 @@ def main() -> None:
         min_measures=args.min_measures,
         max_measures=args.max_measures,
         workers=args.workers,
+        openscore_fragments=val_frags,
+        openscore_ratio=args.openscore_ratio,
     )
     clean_n = min(val_n, 200)
     val_clean_ds = SyntheticStaffDataset(
@@ -307,6 +376,8 @@ def main() -> None:
         min_measures=args.min_measures,
         max_measures=args.max_measures,
         workers=args.workers,
+        openscore_fragments=val_frags,
+        openscore_ratio=args.openscore_ratio,
     )
     gen_sec = time.time() - t0
     print(f"[omr] dataset prêt en {gen_sec:.1f}s (vocab={len(VOCAB)})")

@@ -24,6 +24,7 @@ from omr_vocab import (  # noqa: E402
     decode_tokens_to_score,
     evaluate_prediction,
 )
+from openscore_loader import extract_fragments_from_musicxml, read_mxl_xml  # noqa: E402
 from score_generator import DIVISIONS, generate_synthetic_score  # noqa: E402
 
 
@@ -129,6 +130,23 @@ class TestOmrVocabAndGenerator(unittest.TestCase):
         nb = json.loads(build_notebook_json(script))
         self.assertEqual(nb["nbformat"], 4)
         self.assertEqual(nb["cells"][0]["cell_type"], "code")
+
+    def test_openscore_extract_fragments_and_mxl_roundtrip(self) -> None:
+        import tempfile
+        import zipfile
+
+        xml_src, expected_tokens, _ = generate_synthetic_score(seed=19, min_measures=3, max_measures=3)
+        frags = extract_fragments_from_musicxml(xml_src, min_measures=2, max_measures=4, source_name="test")
+        self.assertEqual(len(frags), 1)
+        _, extracted_tokens, _ = frags[0]
+        self.assertEqual(extracted_tokens, expected_tokens)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            mxl_path = Path(tmp) / "sample.mxl"
+            with zipfile.ZipFile(mxl_path, "w") as zf:
+                zf.writestr("score.xml", xml_src.encode("utf-8"))
+            loaded_xml = read_mxl_xml(mxl_path)
+            self.assertIn("<score-partwise", loaded_xml)
 
 
 if __name__ == "__main__":

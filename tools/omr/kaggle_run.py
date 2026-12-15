@@ -17,9 +17,12 @@ OMR_DIR = Path(__file__).resolve().parent
 SOURCE_FILES = (
     "omr_vocab.py",
     "score_generator.py",
+    "openscore_loader.py",
     "render_synth.py",
     "model_crnn.py",
     "train_crnn.py",
+    "page_generator.py",
+    "staff_detector.py",
 )
 DEFAULT_SLUG = "fredonne-omr-prototype"
 DEFAULT_TITLE = "Fredonne OMR Prototype"
@@ -71,7 +74,7 @@ def current_username(token: str) -> str:
     return user
 
 
-def build_kernel_script(train_args: List[str]) -> str:
+def build_kernel_script(train_args: List[str], entry_script: str = "train_crnn.py") -> str:
     """Construit un script Kaggle autonome embarquant les fichiers locaux `tools/omr/`."""
     encoded_files = {
         name: base64.b64encode((OMR_DIR / name).read_bytes()).decode("ascii")
@@ -108,7 +111,7 @@ for fname, b64 in EMBEDDED.items():
 out_dir = Path("/kaggle/working/omr_out")
 out_dir.mkdir(parents=True, exist_ok=True)
 
-cmd = [sys.executable, "-B", str(src_dir / "train_crnn.py"), *{args_repr}, "--out-dir", str(out_dir)]
+cmd = [sys.executable, "-B", str(src_dir / {json.dumps(entry_script)}), *{args_repr}, "--out-dir", str(out_dir)]
 print("[kaggle_run] lancement :", " ".join(cmd), flush=True)
 subprocess.check_call(cmd)
 '''
@@ -141,7 +144,13 @@ def cmd_push(args: argparse.Namespace) -> None:
     user = args.user or current_username(token)
     slug = args.slug
     kernel_ref = f"{user}/{slug}"
-    train_args = ["--preset", args.preset]
+    train_args: List[str] = []
+    if args.entry == "train_crnn.py":
+        train_args += ["--preset", args.preset]
+        if args.min_measures is not None:
+            train_args += ["--min-measures", str(args.min_measures)]
+        if args.max_measures is not None:
+            train_args += ["--max-measures", str(args.max_measures)]
     if args.train_samples is not None:
         train_args += ["--train-samples", str(args.train_samples)]
     if args.val_samples is not None:
@@ -150,12 +159,8 @@ def cmd_push(args: argparse.Namespace) -> None:
         train_args += ["--epochs", str(args.epochs)]
     if args.batch_size is not None:
         train_args += ["--batch-size", str(args.batch_size)]
-    if args.min_measures is not None:
-        train_args += ["--min-measures", str(args.min_measures)]
-    if args.max_measures is not None:
-        train_args += ["--max-measures", str(args.max_measures)]
 
-    script_text = build_kernel_script(train_args)
+    script_text = build_kernel_script(train_args, entry_script=args.entry)
     kernel_text = build_notebook_json(script_text) if args.kernel_type == "notebook" else script_text
     payload = {
         "slug": kernel_ref,
@@ -225,6 +230,7 @@ def main() -> None:
     p_push.add_argument("--user", default=None)
     p_push.add_argument("--slug", default=DEFAULT_SLUG)
     p_push.add_argument("--title", default=DEFAULT_TITLE)
+    p_push.add_argument("--entry", choices=("train_crnn.py", "staff_detector.py"), default="train_crnn.py")
     p_push.add_argument("--preset", choices=("smoke", "prototype", "large", "full"), default="prototype")
     p_push.add_argument("--train-samples", type=int, default=None)
     p_push.add_argument("--val-samples", type=int, default=None)
