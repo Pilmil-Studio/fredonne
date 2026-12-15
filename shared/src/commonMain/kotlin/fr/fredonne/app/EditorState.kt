@@ -771,6 +771,17 @@ data class EditorState(
     fun exportMidi(): ByteArray =
         MidiCodec.export(melody = melody, bpm = tempoBpm, instrument = instrument, lowerVoice = lowerVoice)
 
+    fun importMelody(imported: Melody): EditorState {
+        val base = pushUndo()
+        return base.copy(
+            melody = imported,
+            lowerVoice = null,
+            activeVoice = 0,
+            cursorMeasure = 0,
+            cursorEventIndex = 0,
+        )
+    }
+
     fun importMidi(bytes: ByteArray): EditorState {
         val (importedMelody, importedBpm) = MidiCodec.import(bytes)
         val base = pushUndo()

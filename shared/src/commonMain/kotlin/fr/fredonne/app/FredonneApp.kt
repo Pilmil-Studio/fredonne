@@ -2991,6 +2991,31 @@ private fun FormatsDialog(
     val activeTab = if (importTab) FormatsTab.IMPORT else FormatsTab.EXPORT
     var statusMessage by remember { mutableStateOf<String?>(null) }
     var showQrScanner by remember { mutableStateOf(false) }
+    var pendingOmrResult by remember { mutableStateOf<OmrRecognitionResult?>(null) }
+    val ocrRecognizer = rememberStaffOcrRecognizer(
+        onRecognized = { result ->
+            val hasNotes = state.melody.measures.any { it.events.isNotEmpty() }
+            if (hasNotes) {
+                pendingOmrResult = result
+            } else {
+                val updated = state.importMelody(result.decoded.melody)
+                onUpdateState(updated)
+                val invalidCount = result.decoded.invalidMeasures.size
+                statusMessage = if (invalidCount > 0) {
+                    tr(
+                        "${result.detectedStaves} portées lues (${updated.melody.measures.size} mesures) — $invalidCount mesure(s) à vérifier.",
+                        "${result.detectedStaves} staves read (${updated.melody.measures.size} measures) — $invalidCount measure(s) to check.",
+                    )
+                } else {
+                    tr(
+                        "Partition lue depuis l'image (${result.detectedStaves} portées, ${updated.melody.measures.size} mesures).",
+                        "Score read from image (${result.detectedStaves} staves, ${updated.melody.measures.size} measures).",
+                    )
+                }
+            }
+        },
+        onError = { message -> statusMessage = message },
+    )
     val importer = rememberScoreImporter(
         onFileLoaded = { file ->
             val isMidi = file.fileName.endsWith(".mid", ignoreCase = true) ||
@@ -3038,6 +3063,45 @@ private fun FormatsDialog(
         )
     }
 
+    pendingOmrResult?.let { omr ->
+        AlertDialog(
+            onDismissRequest = { pendingOmrResult = null },
+            title = { Text(tr("Remplacer la partition ?", "Replace current score?")) },
+            text = {
+                Text(
+                    tr(
+                        "La lecture de l'image a trouvé ${omr.detectedStaves} portée(s) et ${omr.decoded.melody.measures.size} mesure(s). Remplacer la partition actuelle ?",
+                        "Image reading found ${omr.detectedStaves} staff(ves) and ${omr.decoded.melody.measures.size} measure(s). Replace the current score?",
+                    ),
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        val updated = state.importMelody(omr.decoded.melody)
+                        onUpdateState(updated)
+                        val invalidCount = omr.decoded.invalidMeasures.size
+                        statusMessage = if (invalidCount > 0) {
+                            tr(
+                                "${omr.detectedStaves} portées importées ($invalidCount mesure(s) à vérifier).",
+                                "${omr.detectedStaves} staves imported ($invalidCount measure(s) to check).",
+                            )
+                        } else {
+                            tr(
+                                "Partition importée depuis l'image (${omr.detectedStaves} portées).",
+                                "Score imported from image (${omr.detectedStaves} staves).",
+                            )
+                        }
+                        pendingOmrResult = null
+                    },
+                ) { Text(tr("Remplacer", "Replace")) }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingOmrResult = null }) { Text(tr("Annuler", "Cancel")) }
+            },
+        )
+    }
+
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(tr("Exporter & Importer", "Export & Import")) },
@@ -3074,6 +3138,7 @@ private fun FormatsDialog(
                         state = state,
                         onPickFile = { importer.pickFile() },
                         onScanQr = { showQrScanner = true },
+                        onPickPageImage = { ocrRecognizer.pickPageImage() },
                         onImported = { updated, msg ->
                             onUpdateState(updated)
                             statusMessage = msg
@@ -3426,6 +3491,7 @@ private fun ImportTabContent(
     state: EditorState,
     onPickFile: () -> Unit,
     onScanQr: () -> Unit,
+    onPickPageImage: () -> Unit,
     onImported: (EditorState, String) -> Unit,
     onError: (String) -> Unit,
 ) {
@@ -3455,6 +3521,19 @@ private fun ImportTabContent(
     }
     Text(
         text = tr("Depuis une partition papier ou l'écran d'un autre musicien.", "From a paper score or another musician's screen."),
+        fontSize = 12.sp,
+        color = palette.muted,
+    )
+
+    OutlinedButton(
+        onClick = onPickPageImage,
+        modifier = Modifier.fillMaxWidth(),
+        border = BorderStroke(1.dp, palette.sage),
+    ) {
+        Text(tr("Importer une photo de partition (bêta)", "Import a score photo (beta)"), color = palette.sage)
+    }
+    Text(
+        text = tr("Page entière monophonique hors-ligne, puis relecture dans l'éditeur.", "Offline monophonic full page, then review in the editor."),
         fontSize = 12.sp,
         color = palette.muted,
     )
