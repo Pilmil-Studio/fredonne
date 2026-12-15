@@ -1,6 +1,7 @@
 import Foundation
-import OnnxRuntimeBindings
 import Shared
+#if canImport(OnnxRuntimeBindings)
+import OnnxRuntimeBindings
 
 /// Pont ONNX Runtime pour l'OMR page entière, branché sur `IosOmrOnnxRegistry` (module Shared).
 /// Les modèles sont cherchés dans le bundle (dossier `omr/` ou racine) ; absents, `isAvailable()` vaut false.
@@ -72,3 +73,13 @@ final class OnnxOmrEngine: NSObject, IosOmrOnnxEngine {
         }
     }
 }
+#else
+final class OnnxOmrEngine: NSObject, IosOmrOnnxEngine {
+    func isAvailable() -> Bool { false }
+    func runDetector(tensor: Data) -> Data? { nil }
+    func runCrnn(tensor: Data, height: Int32, width: Int32) -> Data? { nil }
+    func lastError() -> String? {
+        "ONNX Runtime iOS non lié dans ce build (ajouter onnxruntime.xcframework dans iosApp)."
+    }
+}
+#endif
