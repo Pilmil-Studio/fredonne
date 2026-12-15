@@ -20,6 +20,7 @@ from omr_vocab import (  # noqa: E402
     TIME_SIGNATURES,
     TOKEN_TO_ID,
     VOCAB,
+    ctc_beam_search_decode,
     ctc_greedy_decode,
     decode_tokens_to_score,
     evaluate_prediction,
@@ -53,6 +54,42 @@ class TestOmrVocabAndGenerator(unittest.TestCase):
             ctc_greedy_decode(ids),
             ["clef:G2", "time:4/4", "staff_step:4", "dur:quarter", "staff_step:4"],
         )
+
+    def test_ctc_beam_search_prefers_complete_measure_and_syntax(self) -> None:
+        def frames(spec):
+            rows = []
+            for scores in spec:
+                row = [-10.0] * len(VOCAB)
+                for tok, value in scores.items():
+                    row[TOKEN_TO_ID[tok]] = value
+                rows.append(row)
+            return rows
+
+        # Dernière durée ambiguë : le glouton choisit la noire (mesure 3/4), la recherche en faisceau la blanche (4/4)
+        logits = frames([
+            {"time:4/4": 5.0},
+            {"staff_step:0": 5.0},
+            {"dur:half": 5.0},
+            {"staff_step:2": 5.0},
+            {"dur:quarter": 2.0, "dur:half": 1.8},
+            {"barline": 5.0},
+        ])
+        greedy = ctc_greedy_decode([max(range(len(r)), key=r.__getitem__) for r in logits])
+        beam = ctc_beam_search_decode(logits)
+        self.assertEqual(greedy[4], "dur:quarter")
+        self.assertEqual(
+            beam,
+            ["time:4/4", "staff_step:0", "dur:half", "staff_step:2", "dur:half", "barline"],
+        )
+        self.assertEqual(decode_tokens_to_score(beam).rhythm_valid_rate(), 1.0)
+        self.assertLess(decode_tokens_to_score(greedy).rhythm_valid_rate(), 1.0)
+
+        # `vis_acc:*` doit être suivi de `staff_step:*` : un `dur:*` direct est élagué
+        self.assertEqual(
+            ctc_beam_search_decode(frames([{"vis_acc:#": 5.0}, {"dur:quarter": 5.0, "<blank>": 4.9}])),
+            ["vis_acc:#"],
+        )
+        self.assertEqual(ctc_beam_search_decode([]), [])
 
     def test_generator_roundtrip_and_xml_consistency(self) -> None:
         for seed in range(200):

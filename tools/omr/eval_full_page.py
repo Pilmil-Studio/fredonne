@@ -3,16 +3,126 @@
 import argparse
 import json
 from pathlib import Path
-from typing import Dict, List, Tuple
+from typing import Dict, List, Optional, Tuple
 
 import numpy as np
 import onnxruntime as ort
 from PIL import Image, ImageDraw
 
-from omr_vocab import ctc_greedy_decode, decode_tokens_to_score
+from omr_vocab import ctc_beam_search_decode, decode_tokens_to_score
 from page_generator import PAGE_INPUT_SIZE, letterbox_page
 from render_synth import normalize_staff_image
 from staff_detector import decode_staff_boxes
+
+
+WIDE_PAGE_RATIO_NUM, WIDE_PAGE_RATIO_DEN = 22, 10  # repli bandeau large si w / h > 2,2
+DESKEW_MAX_DEG = 4.0
+DESKEW_STEP_DEG = 0.5
+
+PixelBox = Tuple[int, int, int, int]  # (x0, y0, x1, y1), x1 et y1 exclusifs
+
+
+def _ink_threshold(gray: np.ndarray) -> int:
+    """Seuil d'encre (`pixel < seuil`) : 60 % du fond, le fond étant le 90e centile (au moins 64)."""
+    flat = gray.ravel()
+    idx = (flat.size - 1) * 9 // 10
+    p90 = int(np.partition(flat, idx)[idx])
+    return max(p90, 64) * 6 // 10
+
+
+def expand_box_by_ink_profile(gray: np.ndarray, x0: int, y0: int, x1: int, y1: int) -> PixelBox:
+    """Étend `[x0, x1]` de la boîte `[y0, y1]` jusqu'aux vrais bords gauche/droit de la portée (profil d'encre vertical).
+
+    Aligné sur `OmrImagePreprocess.expandBoxByInkProfile` : colonne de portée = au moins
+    `max(3, 3,5 % de la hauteur)` pixels d'encre ; trous tolérés `max(6, largeur // 100)` ; jamais de réduction.
+    """
+    h, w = gray.shape
+    top = min(max(y0, 0), h - 1)
+    bottom = min(max(y1, top + 1), h)
+    left = min(max(x0, 0), w - 1)
+    right = min(max(x1, left + 1), w)
+    cols = (gray[top:bottom] < _ink_threshold(gray)).sum(axis=0)
+    min_ink = max(3, ((bottom - top) * 35 + 500) // 1000)
+    max_gap = max(6, w // 100)
+
+    new_left, gap, x = left, 0, left - 1
+    while x >= 0:
+        if cols[x] >= min_ink:
+            new_left, gap = x, 0
+        else:
+            gap += 1
+            if gap > max_gap:
+                break
+        x -= 1
+    new_right, gap, x = right, 0, right
+    while x < w:
+        if cols[x] >= min_ink:
+            new_right, gap = x + 1, 0
+        else:
+            gap += 1
+            if gap > max_gap:
+                break
+        x += 1
+    return new_left, top, new_right, bottom
+
+
+def detect_wide_staff_band_fallback(gray: np.ndarray, detected_box_count: int = 0) -> Optional[PixelBox]:
+    """Repli sur image large (`w / h > 2,2`) sans boîte détectée : bande de portée par projection horizontale d'encre.
+
+    Aligné sur `OmrImagePreprocess.detectWideStaffBandFallback`.
+    """
+    h, w = gray.shape
+    if detected_box_count > 0 or w * WIDE_PAGE_RATIO_DEN <= h * WIDE_PAGE_RATIO_NUM:
+        return None
+    row_ink = (gray < _ink_threshold(gray)).sum(axis=1)
+    max_row = int(row_ink.max())
+    min_row = max(1, w * 25 // 100)
+    cluster_gap = max(4, h * 12 // 100)
+
+    clusters: List[List[int]] = []  # [première, dernière, effectif]
+    for y in range(h):
+        if row_ink[y] < min_row or int(row_ink[y]) * 10 < max_row * 4:
+            continue
+        if clusters and y - clusters[-1][1] <= cluster_gap:
+            clusters[-1][1] = y
+            clusters[-1][2] += 1
+        else:
+            clusters.append([y, y, 1])
+    if not clusters:
+        return None
+    best = clusters[0]
+    for c in clusters:
+        if c[2] > best[2]:
+            best = c
+    first, last = best[0], best[1]
+    if last - first < max(8, h // 10):
+        return None
+    pad = max(4, (last - first) * 6 // 10)
+    mid = w // 2
+    return expand_box_by_ink_profile(gray, mid, max(0, first - pad), mid + 1, min(h, last + 1 + pad))
+
+
+def deskew_staff_crop(crop: np.ndarray) -> Tuple[np.ndarray, float]:
+    """Estime l'inclinaison (-4° à +4°, pas de 0,5°) par variance de la projection horizontale puis redresse (bilinéaire).
+
+    Aligné sur `OmrImagePreprocess.deskewStaffCrop` ; l'angle 0 est gardé sauf gain de variance de plus de 1 %.
+    """
+    img = Image.fromarray(crop)
+
+    def projection_variance(arr: np.ndarray) -> float:
+        return float((255.0 - arr.astype(np.float64)).sum(axis=1).var())
+
+    base_var = projection_variance(crop)
+    best_var, best_angle, best_arr = base_var, 0.0, crop
+    steps = int(round(DESKEW_MAX_DEG / DESKEW_STEP_DEG))
+    for k in range(1, steps + 1):
+        for sign in (1, -1):
+            angle = sign * k * DESKEW_STEP_DEG
+            rotated = np.asarray(img.rotate(angle, resample=Image.BILINEAR, fillcolor=255), dtype=np.uint8)
+            var = projection_variance(rotated)
+            if var > best_var and var > base_var * 1.01:
+                best_var, best_angle, best_arr = var, angle, rotated
+    return best_arr, best_angle
 
 
 def run_full_page_inference(
@@ -38,7 +148,9 @@ def run_full_page_inference(
     draw = ImageDraw.Draw(annotated)
     staff_results: List[Dict[str, object]] = []
 
-    for idx, (cx, cy, bw, bh, score) in enumerate(boxes):
+    # Boîtes en pixels de l'image d'origine : (x0, y0, x1, y1, score, repli)
+    px_boxes: List[Tuple[int, int, int, int, float, bool]] = []
+    for cx, cy, bw, bh, score in boxes:
         # Marge de sécurité (+3 % largeur, +8 % hauteur) pour ne jamais couper une barre finale ou ligne supplémentaire
         bw_pad = bw * 1.06
         bh_pad = bh * 1.16
@@ -54,12 +166,21 @@ def run_full_page_inference(
         y1 = min(orig_h, int(round((y1_lb - pad_y) / scale)))
         if x1 - x0 < 24 or y1 - y0 < 12:
             continue
+        # La boîte du détecteur est tronquée horizontalement : on rejoint les vrais bords de la portée
+        x0, y0, x1, y1 = expand_box_by_ink_profile(arr, x0, y0, x1, y1)
+        px_boxes.append((x0, y0, x1, y1, float(score), False))
 
-        crop = arr[y0:y1, x0:x1]
+    if not boxes:
+        band = detect_wide_staff_band_fallback(arr, detected_box_count=0)
+        if band is not None and band[2] - band[0] >= 24 and band[3] - band[1] >= 12:
+            px_boxes.append((*band, 0.0, True))
+
+    for idx, (x0, y0, x1, y1, score, fallback) in enumerate(px_boxes):
+        crop, deskew_deg = deskew_staff_crop(arr[y0:y1, x0:x1])
         norm_staff = normalize_staff_image(crop)
         crnn_in = norm_staff[None, None, :, :]
         logits = crnn_sess.run(["logits"], {"staff_image": crnn_in})[0][0]
-        tokens = ctc_greedy_decode(logits.argmax(axis=-1).tolist())
+        tokens = ctc_beam_search_decode(logits)
         decoded = decode_tokens_to_score(tokens)
         notes_preview = [sig[1] for sig in decoded.event_signatures()[:12]]
 
@@ -70,6 +191,8 @@ def run_full_page_inference(
             "staff_index": idx + 1,
             "score": round(score, 3),
             "bbox_px": [x0, y0, x1, y1],
+            "fallback_wide_band": fallback,
+            "deskew_deg": deskew_deg,
             "clef": decoded.clef,
             "fifths": decoded.fifths,
             "time_signature": decoded.time_signature,

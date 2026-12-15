@@ -1,9 +1,12 @@
 package fr.fredonne.core.music
 
+import kotlin.math.PI
+import kotlin.math.cos
 import kotlin.math.exp
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
+import kotlin.math.sin
 
 /** Résultat du letterbox d'une page vers `(targetSize x targetSize)`. */
 data class LetterboxedPage(
@@ -30,6 +33,22 @@ data class NormalizedStaffTensor(
     val width: Int,
 )
 
+/** Rectangle en pixels `(x0, y0, x1, y1)`, `x1` et `y1` exclusifs. */
+data class PixelRect(
+    val x0: Int,
+    val y0: Int,
+    val x1: Int,
+    val y1: Int,
+)
+
+/** Bande de portée redressée et angle appliqué (degrés, positif = rotation anti-horaire). */
+data class DeskewedStaff(
+    val pixels: ByteArray,
+    val width: Int,
+    val height: Int,
+    val angleDeg: Float,
+)
+
 /**
  * Prétraitement d'image et décodage du détecteur de portées en Kotlin pur,
  * alignés 1:1 avec `tools/omr/page_generator.py`, `staff_detector.py` et `render_synth.py`.
@@ -38,6 +57,11 @@ object OmrImagePreprocess {
 
     const val PAGE_INPUT_SIZE = 640
     const val STAFF_TARGET_HEIGHT = 128
+
+    /** Repli bandeau large : actif seulement si `largeur / hauteur > 2,2` (soit `largeur * 10 > hauteur * 22`). */
+    const val WIDE_PAGE_RATIO = 2.2f
+    const val DESKEW_MAX_DEG = 4.0f
+    const val DESKEW_STEP_DEG = 0.5f
 
     /** Redimensionne une image niveaux de gris (`0..255` non signé) par interpolation bilinéaire. */
     fun resizeBilinear(
@@ -168,6 +192,227 @@ object OmrImagePreprocess {
             }
         }
         return Triple(out, cw, ch)
+    }
+
+    /** Seuil d'encre (`pixel < seuil`) : 60 % du fond, le fond étant le 90e centile (au moins 64). */
+    private fun inkThreshold(gray: ByteArray): Int {
+        if (gray.isEmpty()) return 0
+        val hist = IntArray(256)
+        for (b in gray) hist[b.toInt() and 0xFF]++
+        val target = (gray.size - 1).toLong() * 9L / 10L
+        var cum = 0L
+        var p90 = 255
+        for (v in 0..255) {
+            cum += hist[v]
+            if (cum > target) {
+                p90 = v
+                break
+            }
+        }
+        return max(p90, 64) * 6 / 10
+    }
+
+    /**
+     * Étend `[x0, x1]` d'une boîte détectée `[y0, y1]` jusqu'aux vrais bords gauche et droit de la portée.
+     *
+     * Le profil d'encre vertical (nombre de pixels d'encre par colonne dans la bande `[y0, y1]`) est calculé
+     * sur toute la largeur de la page ; une colonne appartient à la portée si elle porte au moins
+     * `max(3, 3,5 % de la hauteur)` pixels d'encre. L'extension traverse les trous de `max(6, largeur / 100)`
+     * colonnes au plus et ne réduit jamais la boîte d'origine. La bande verticale est inchangée.
+     */
+    fun expandBoxByInkProfile(
+        grayPixels: ByteArray,
+        width: Int,
+        height: Int,
+        x0: Int,
+        y0: Int,
+        x1: Int,
+        y1: Int,
+    ): PixelRect {
+        if (width <= 0 || height <= 0 || grayPixels.size < width * height) return PixelRect(x0, y0, x1, y1)
+        val top = y0.coerceIn(0, height - 1)
+        val bottom = y1.coerceIn(top + 1, height)
+        val left = x0.coerceIn(0, width - 1)
+        val right = x1.coerceIn(left + 1, width)
+        val thr = inkThreshold(grayPixels)
+        val bandH = bottom - top
+        val minInk = max(3, (bandH * 35 + 500) / 1000)
+        val maxGap = max(6, width / 100)
+
+        val cols = IntArray(width)
+        for (y in top until bottom) {
+            val row = y * width
+            for (x in 0 until width) {
+                if ((grayPixels[row + x].toInt() and 0xFF) < thr) cols[x]++
+            }
+        }
+
+        var newLeft = left
+        var gap = 0
+        var x = left - 1
+        while (x >= 0) {
+            if (cols[x] >= minInk) {
+                newLeft = x
+                gap = 0
+            } else {
+                gap++
+                if (gap > maxGap) break
+            }
+            x--
+        }
+        var newRight = right
+        gap = 0
+        x = right
+        while (x < width) {
+            if (cols[x] >= minInk) {
+                newRight = x + 1
+                gap = 0
+            } else {
+                gap++
+                if (gap > maxGap) break
+            }
+            x++
+        }
+        return PixelRect(newLeft, top, newRight, bottom)
+    }
+
+    /**
+     * Repli quand le détecteur ne retourne aucune boîte sur une image large (`largeur / hauteur > 2,2`).
+     *
+     * Les lignes de portée sont les rangées dont l'encre couvre au moins 25 % de la largeur et 40 % de la
+     * rangée la plus chargée ; la plus grande grappe de rangées (écart `max(4, 12 % de la hauteur)`) donne la
+     * bande, élargie d'une marge de 60 % de son épaisseur puis étendue horizontalement par
+     * [expandBoxByInkProfile]. Retourne `null` si le repli ne s'applique pas ou si aucune bande n'est trouvée.
+     */
+    fun detectWideStaffBandFallback(
+        grayPixels: ByteArray,
+        width: Int,
+        height: Int,
+        detectedBoxCount: Int = 0,
+    ): PixelRect? {
+        if (detectedBoxCount > 0 || width <= 0 || height <= 0 || grayPixels.size < width * height) return null
+        if (width * 10 <= height * 22) return null
+
+        val thr = inkThreshold(grayPixels)
+        val rowInk = IntArray(height)
+        for (y in 0 until height) {
+            val row = y * width
+            var n = 0
+            for (x in 0 until width) {
+                if ((grayPixels[row + x].toInt() and 0xFF) < thr) n++
+            }
+            rowInk[y] = n
+        }
+        val maxRow = rowInk.max()
+        val minRow = max(1, width * 25 / 100)
+        val clusterGap = max(4, height * 12 / 100)
+
+        // Grappes de rangées de lignes : (première, dernière, effectif)
+        val clusters = mutableListOf<IntArray>()
+        var cur: IntArray? = null
+        for (y in 0 until height) {
+            if (rowInk[y] < minRow || rowInk[y] * 10 < maxRow * 4) continue
+            val c = cur
+            if (c != null && y - c[1] <= clusterGap) {
+                c[1] = y
+                c[2]++
+            } else {
+                val fresh = intArrayOf(y, y, 1)
+                cur = fresh
+                clusters.add(fresh)
+            }
+        }
+        if (clusters.isEmpty()) return null
+        var best = clusters[0]
+        for (c in clusters) if (c[2] > best[2]) best = c
+        val first = best[0]
+        val last = best[1]
+        if (last - first < max(8, height / 10)) return null
+
+        val pad = max(4, (last - first) * 6 / 10)
+        val bandTop = max(0, first - pad)
+        val bandBottom = min(height, last + 1 + pad)
+        val mid = width / 2
+        return expandBoxByInkProfile(grayPixels, width, height, mid, bandTop, mid + 1, bandBottom)
+    }
+
+    /**
+     * Estime l'inclinaison d'une bande de portée (`-4,0°` à `+4,0°`, pas de `0,5°`) en maximisant la variance
+     * de la projection horizontale de l'encre, puis redresse par rotation bilinéaire autour du centre
+     * (fond rempli en blanc). L'angle `0` est conservé sauf gain de variance de plus de 1 %.
+     */
+    fun deskewStaffCrop(grayPixels: ByteArray, width: Int, height: Int): DeskewedStaff {
+        if (width <= 0 || height <= 0 || grayPixels.size < width * height) {
+            return DeskewedStaff(grayPixels, width, height, 0f)
+        }
+        val baseVar = projectionVariance(grayPixels, width, height)
+        var bestVar = baseVar
+        var bestAngle = 0f
+        var bestPixels: ByteArray? = null
+        val steps = (DESKEW_MAX_DEG / DESKEW_STEP_DEG).roundToInt()
+        for (k in 1..steps) {
+            for (sign in intArrayOf(1, -1)) {
+                val angle = sign * k * DESKEW_STEP_DEG
+                val rotated = rotateBilinear(grayPixels, width, height, angle)
+                val v = projectionVariance(rotated, width, height)
+                if (v > bestVar && v > baseVar * 1.01) {
+                    bestVar = v
+                    bestAngle = angle
+                    bestPixels = rotated
+                }
+            }
+        }
+        return DeskewedStaff(bestPixels ?: grayPixels.copyOf(), width, height, bestAngle)
+    }
+
+    private fun projectionVariance(gray: ByteArray, width: Int, height: Int): Double {
+        val sums = DoubleArray(height)
+        for (y in 0 until height) {
+            val row = y * width
+            var acc = 0L
+            for (x in 0 until width) acc += 255 - (gray[row + x].toInt() and 0xFF)
+            sums[y] = acc.toDouble()
+        }
+        val mean = sums.sum() / height
+        var variance = 0.0
+        for (s in sums) variance += (s - mean) * (s - mean)
+        return variance / height
+    }
+
+    /** Rotation bilinéaire de [angleDeg] degrés (positif = anti-horaire à l'écran) autour du centre. */
+    private fun rotateBilinear(gray: ByteArray, width: Int, height: Int, angleDeg: Float): ByteArray {
+        val rad = angleDeg * (PI / 180.0).toFloat()
+        val c = cos(rad)
+        val s = sin(rad)
+        val cx = (width - 1) * 0.5f
+        val cy = (height - 1) * 0.5f
+        val out = ByteArray(width * height)
+        for (y in 0 until height) {
+            val dy = y - cy
+            for (x in 0 until width) {
+                val dx = x - cx
+                val sx = cx + dx * c - dy * s
+                val sy = cy + dx * s + dy * c
+                if (sx < 0f || sy < 0f || sx > (width - 1).toFloat() || sy > (height - 1).toFloat()) {
+                    out[y * width + x] = 255.toByte()
+                    continue
+                }
+                val ix = sx.toInt()
+                val iy = sy.toInt()
+                val ix1 = min(ix + 1, width - 1)
+                val iy1 = min(iy + 1, height - 1)
+                val fx = sx - ix
+                val fy = sy - iy
+                val v00 = (gray[iy * width + ix].toInt() and 0xFF).toFloat()
+                val v10 = (gray[iy * width + ix1].toInt() and 0xFF).toFloat()
+                val v01 = (gray[iy1 * width + ix].toInt() and 0xFF).toFloat()
+                val v11 = (gray[iy1 * width + ix1].toInt() and 0xFF).toFloat()
+                val top = v00 + (v10 - v00) * fx
+                val bot = v01 + (v11 - v01) * fx
+                out[y * width + x] = (top + (bot - top) * fy + 0.5f).toInt().coerceIn(0, 255).toByte()
+            }
+        }
+        return out
     }
 
     private fun sigmoid(x: Float): Float {

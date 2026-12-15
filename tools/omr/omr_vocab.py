@@ -1,5 +1,6 @@
 """Vocabulaire visuel-sémantique et décodeur musical pour le prototype OMR de Fredonne."""
 
+import math
 from dataclasses import dataclass
 from fractions import Fraction
 from typing import Dict, List, Optional, Sequence, Tuple
@@ -240,6 +241,109 @@ def ctc_greedy_decode(frame_ids: Sequence[int]) -> List[str]:
                 out.append(tok)
         prev = idx
     return out
+
+
+# Bonus rythmique et élagage de ctc_beam_search_decode (alignés sur OmrDecoder.decodeCtcBeamSearch)
+CTC_LOG_CUTOFF = -12.0
+RHYTHM_BONUS = 1.0
+RHYTHM_PENALTY = 0.5
+DURATION_UNITS: Dict[str, int] = {key: int(spec[0] * 64) for key, spec in DURATION_SPECS.items()}
+_NEG_INF = float("-inf")
+
+
+def _log_add(a: float, b: float) -> float:
+    if a == _NEG_INF:
+        return b
+    if b == _NEG_INF:
+        return a
+    m = max(a, b)
+    return m + math.log(math.exp(a - m) + math.exp(b - m))
+
+
+def _ctc_allowed(last: Optional[int], nxt: int) -> bool:
+    """`vis_acc:*` doit être suivi de `staff_step:*`, et `staff_step:*` de `dur:*`."""
+    if last is None:
+        return True
+    last_tok, next_tok = VOCAB[last], VOCAB[nxt]
+    if last_tok.startswith("vis_acc:"):
+        return next_tok.startswith("staff_step:")
+    if last_tok.startswith("staff_step:"):
+        return next_tok.startswith("dur:")
+    return True
+
+
+def rhythm_bonus(prefix: Sequence[int]) -> float:
+    """+1 par mesure complète au chiffrage courant (4/4 par défaut), -0,5 par mesure non vide incomplète ou trop longue."""
+    expected = 64
+    acc = 0
+    bonus = 0.0
+    after_step = False
+    for idx in prefix:
+        tok = VOCAB[idx]
+        if tok.startswith("time:"):
+            parts = tok.split(":", 1)[1].split("/")
+            if len(parts) == 2 and parts[0].isdigit() and parts[1].isdigit() and int(parts[1]) > 0:
+                expected = int(parts[0]) * 64 // int(parts[1])
+            after_step = False
+        elif tok == "barline":
+            if acc > 0:
+                bonus += RHYTHM_BONUS if acc == expected else -RHYTHM_PENALTY
+            acc = 0
+            after_step = False
+        elif tok.startswith("staff_step:"):
+            after_step = True
+        elif tok.startswith("dur:"):
+            if after_step:
+                acc += DURATION_UNITS.get(tok.split(":", 1)[1], 0)
+            after_step = False
+        elif tok.startswith("rest:"):
+            acc += DURATION_UNITS.get(tok.split(":", 1)[1], 0)
+            after_step = False
+    return bonus
+
+
+def ctc_beam_search_decode(logits: Sequence[Sequence[float]], beam_width: int = 6) -> List[str]:
+    """Recherche en faisceau CTC (logits `(T, V)`) avec contraintes syntaxiques légères et bonus rythmique."""
+    if beam_width <= 0 or len(logits) == 0:
+        return []
+    beams: List[Tuple[int, ...]] = [()]
+    states: Dict[Tuple[int, ...], List[float]] = {(): [0.0, _NEG_INF]}  # préfixe -> [p_blank, p_non_blank]
+    for row in logits:
+        vals = [float(v) for v in row]
+        vocab_size = len(vals)
+        limit = min(vocab_size, len(VOCAB))
+        m = max(vals)
+        log_z = m + math.log(sum(math.exp(v - m) for v in vals))
+        lp = [v - log_z for v in vals]
+
+        nxt: Dict[Tuple[int, ...], List[float]] = {}
+
+        def state_of(prefix: Tuple[int, ...]) -> List[float]:
+            return nxt.setdefault(prefix, [_NEG_INF, _NEG_INF])
+
+        for prefix in beams:
+            pb, pnb = states[prefix]
+            total = _log_add(pb, pnb)
+            cur = state_of(prefix)
+            cur[0] = _log_add(cur[0], total + lp[BLANK_ID])
+            last = prefix[-1] if prefix else None
+            for c in range(1, limit):
+                if lp[c] < CTC_LOG_CUTOFF:
+                    continue
+                if c == last:
+                    cur[1] = _log_add(cur[1], pnb + lp[c])
+                    if _ctc_allowed(last, c):
+                        ext = state_of(prefix + (c,))
+                        ext[1] = _log_add(ext[1], pb + lp[c])
+                elif _ctc_allowed(last, c):
+                    ext = state_of(prefix + (c,))
+                    ext[1] = _log_add(ext[1], total + lp[c])
+
+        scored = [(_log_add(v[0], v[1]) + rhythm_bonus(k), k) for k, v in nxt.items()]
+        scored.sort(key=lambda item: (-item[0], item[1]))
+        beams = [k for _, k in scored[:beam_width]]
+        states = nxt
+    return [VOCAB[i] for i in beams[0]] if beams else []
 
 
 def levenshtein_distance(seq_a: Sequence[object], seq_b: Sequence[object]) -> int:

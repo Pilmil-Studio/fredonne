@@ -68,4 +68,43 @@ class OmrDecoderTest {
         assertEquals(2, merged.melody.measures.size)
         assertEquals(setOf(1), merged.invalidMeasures)
     }
+
+    @Test
+    fun ctcBeamSearchPrefersCompleteMeasureOverGreedy() {
+        val v = OmrDecoder.VOCAB.size
+        fun id(tok: String) = OmrDecoder.VOCAB.indexOf(tok)
+        val frames = listOf(
+            mapOf("time:4/4" to 5f),
+            mapOf("staff_step:0" to 5f),
+            mapOf("dur:half" to 5f),
+            mapOf("staff_step:2" to 5f),
+            mapOf("dur:quarter" to 2f, "dur:half" to 1.8f), // ambigu : le glouton choisit la noire
+            mapOf("barline" to 5f),
+        )
+        val logits = FloatArray(frames.size * v) { -10f }
+        frames.forEachIndexed { t, scores -> scores.forEach { (tok, value) -> logits[t * v + id(tok)] = value } }
+
+        val greedy = OmrDecoder.decodeCtcGreedy(logits, frames.size, v)
+        val beam = OmrDecoder.decodeCtcBeamSearch(logits, frames.size, v)
+
+        assertEquals("dur:quarter", greedy[4])
+        assertEquals(
+            listOf("time:4/4", "staff_step:0", "dur:half", "staff_step:2", "dur:half", "barline"),
+            beam,
+        )
+        assertTrue(OmrDecoder.decodeTokens(greedy).invalidMeasures.isNotEmpty())
+        assertTrue(OmrDecoder.decodeTokens(beam).invalidMeasures.isEmpty())
+    }
+
+    @Test
+    fun ctcBeamSearchPrunesSyntaxViolations() {
+        val v = OmrDecoder.VOCAB.size
+        val logits = FloatArray(2 * v) { -10f }
+        logits[OmrDecoder.VOCAB.indexOf("vis_acc:#")] = 5f
+        logits[v + OmrDecoder.VOCAB.indexOf("dur:quarter")] = 5f
+        logits[v + OmrDecoder.BLANK_ID] = 4.9f
+
+        assertEquals(listOf("vis_acc:#"), OmrDecoder.decodeCtcBeamSearch(logits, 2, v))
+        assertEquals(emptyList<String>(), OmrDecoder.decodeCtcBeamSearch(FloatArray(0), 0, v))
+    }
 }
