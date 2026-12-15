@@ -132,7 +132,13 @@ def run_full_page_inference(
     conf_thresh: float = 0.35,
 ) -> Tuple[Dict[str, object], Image.Image]:
     """Détecte les portées sur `image_path`, lit chaque portée au CRNN et produit un aperçu annoté."""
-    gray_img = Image.open(image_path).convert("L")
+    raw_img = Image.open(image_path)
+    if raw_img.mode in ("RGBA", "LA") or "transparency" in raw_img.info:
+        rgba = raw_img.convert("RGBA")
+        white = Image.new("RGBA", rgba.size, (255, 255, 255, 255))
+        gray_img = Image.alpha_composite(white, rgba).convert("L")
+    else:
+        gray_img = raw_img.convert("L")
     arr = np.asarray(gray_img, dtype=np.uint8)
     orig_h, orig_w = arr.shape
 

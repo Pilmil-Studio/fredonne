@@ -4,6 +4,7 @@ import androidx.compose.runtime.Composable
 import fr.fredonne.core.music.OmrDecodedResult
 import fr.fredonne.core.music.OmrDecoder
 import fr.fredonne.core.music.OmrImagePreprocess
+import fr.fredonne.core.music.PixelRect
 import kotlin.math.roundToInt
 
 data class OmrRecognitionResult(
@@ -36,7 +37,7 @@ fun runFullPageOmrPipeline(
     val detMap = runDetector(lb.tensor)
     val boxes = OmrImagePreprocess.decodeStaffBoxes(detMap)
 
-    val allTokens = mutableListOf<List<String>>()
+    val pixelRects = mutableListOf<PixelRect>()
     for (box in boxes) {
         val bwPad = box.w * 1.06f
         val bhPad = box.h * 1.16f
@@ -50,11 +51,23 @@ fun runFullPageOmrPipeline(
         val x1 = ((x1Lb - lb.padX) / lb.scale).roundToInt().coerceIn(x0 + 1, width)
         val y1 = ((y1Lb - lb.padY) / lb.scale).roundToInt().coerceIn(y0 + 1, height)
         if (x1 - x0 < 24 || y1 - y0 < 12) continue
+        pixelRects.add(OmrImagePreprocess.expandBoxByInkProfile(grayPixels, width, height, x0, y0, x1, y1))
+    }
 
-        val (cropBytes, cw, ch) = OmrImagePreprocess.cropGrayRegion(grayPixels, width, height, x0, y0, x1, y1)
-        val staff = OmrImagePreprocess.normalizeStaffCrop(cropBytes, cw, ch)
+    if (pixelRects.isEmpty()) {
+        OmrImagePreprocess.detectWideStaffBandFallback(grayPixels, width, height, detectedBoxCount = 0)
+            ?.let { pixelRects.add(it) }
+    }
+
+    val allTokens = mutableListOf<List<String>>()
+    for (rect in pixelRects) {
+        val (cropBytes, cw, ch) = OmrImagePreprocess.cropGrayRegion(
+            grayPixels, width, height, rect.left, rect.top, rect.right, rect.bottom,
+        )
+        val deskewed = OmrImagePreprocess.deskewStaffCrop(cropBytes, cw, ch)
+        val staff = OmrImagePreprocess.normalizeStaffCrop(deskewed.pixels, deskewed.width, deskewed.height)
         val (logits, timeSteps) = runCrnn(staff.tensor, staff.height, staff.width)
-        val tokens = OmrDecoder.decodeCtcGreedy(logits, timeSteps)
+        val tokens = OmrDecoder.decodeCtcBeamSearch(logits, timeSteps)
         if (tokens.isNotEmpty()) {
             allTokens.add(tokens)
         }
@@ -62,6 +75,6 @@ fun runFullPageOmrPipeline(
 
     return OmrRecognitionResult(
         decoded = OmrDecoder.mergeStaffTokens(allTokens),
-        detectedStaves = boxes.size,
+        detectedStaves = pixelRects.size,
     )
 }
