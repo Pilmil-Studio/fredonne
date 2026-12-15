@@ -37,7 +37,7 @@ class DepthwiseSepBlock(nn.Module):
 
 
 class StaffDetectorNet(nn.Module):
-    """Détecteur 1-classe (portée) sur grille 40x40, exportable ONNX dynamique/statique."""
+    """Détecteur 1-classe (portée) sur grille 40x40 avec contexte horizontal large, exportable ONNX."""
 
     def __init__(self) -> None:
         super().__init__()
@@ -49,18 +49,34 @@ class StaffDetectorNet(nn.Module):
             DepthwiseSepBlock(48, 48, stride=1),
             DepthwiseSepBlock(48, 96, stride=2),   # 80
             DepthwiseSepBlock(96, 96, stride=1),
-            DepthwiseSepBlock(96, 160, stride=2),  # 40
-            DepthwiseSepBlock(160, 160, stride=1),
-            DepthwiseSepBlock(160, 160, stride=1),
+            DepthwiseSepBlock(96, 128, stride=2),  # 40
+            DepthwiseSepBlock(128, 128, stride=1),
+        )
+        # Pyramide légère 40 -> 20 -> 10 -> 40 pour voir toute la largeur de la portée
+        self.down20 = DepthwiseSepBlock(128, 160, stride=2)
+        self.down10 = DepthwiseSepBlock(160, 192, stride=2)
+        self.proj10 = nn.Conv2d(192, 128, kernel_size=1, bias=False)
+        self.proj20 = nn.Conv2d(160, 128, kernel_size=1, bias=False)
+        self.horiz = nn.Sequential(
+            nn.Conv2d(128, 128, kernel_size=(3, 9), padding=(1, 4), groups=128, bias=False),
+            nn.BatchNorm2d(128),
+            nn.SiLU(inplace=True),
+            nn.Conv2d(128, 128, kernel_size=1, bias=False),
+            nn.BatchNorm2d(128),
+            nn.SiLU(inplace=True),
         )
         self.head = nn.Sequential(
-            DepthwiseSepBlock(160, 128, stride=1),
+            DepthwiseSepBlock(128, 128, stride=1),
             nn.Conv2d(128, 5, kernel_size=1),  # [obj_logit, dx, dy, w, h]
         )
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:
-        # Sortie : (B, 5, 40, 40)
-        return self.head(self.stem(x))
+        p40 = self.stem(x)
+        p20 = self.down20(p40)
+        p10 = self.down10(p20)
+        up20 = self.proj20(p20) + F.interpolate(self.proj10(p10), size=p20.shape[-2:], mode="bilinear", align_corners=False)
+        fused = p40 + F.interpolate(up20, size=p40.shape[-2:], mode="bilinear", align_corners=False)
+        return self.head(self.horiz(fused))
 
 
 def _box_iou_xyxy(a: Tuple[float, float, float, float], b: Tuple[float, float, float, float]) -> float:
@@ -83,9 +99,18 @@ def _cxcywh_to_xyxy(box: Tuple[float, float, float, float]) -> Tuple[float, floa
     return (cx - w * 0.5, cy - h * 0.5, cx + w * 0.5, cy + h * 0.5)
 
 
+def _same_staff_row(a: Tuple[float, float, float, float], b: Tuple[float, float, float, float]) -> bool:
+    ax0, ay0, ax1, ay1 = a
+    bx0, by0, bx1, by1 = b
+    vy = max(0.0, min(ay1, by1) - max(ay0, by0))
+    vx = max(0.0, min(ax1, bx1) - max(ax0, bx0))
+    min_h = max(1e-6, min(ay1 - ay0, by1 - by0))
+    return (vy / min_h) >= 0.55 and vx > 0.0
+
+
 def decode_staff_boxes(
     pred_map: np.ndarray,
-    conf_thresh: float = 0.35,
+    conf_thresh: float = 0.42,
     iou_thresh: float = 0.35,
 ) -> List[Tuple[float, float, float, float, float]]:
     """
@@ -111,7 +136,11 @@ def decode_staff_boxes(
     kept: List[Tuple[float, float, float, float, float]] = []
     for cand in candidates:
         c_xyxy = _cxcywh_to_xyxy(cand[:4])
-        if all(_box_iou_xyxy(c_xyxy, _cxcywh_to_xyxy(k[:4])) < iou_thresh for k in kept):
+        if all(
+            _box_iou_xyxy(c_xyxy, _cxcywh_to_xyxy(k[:4])) < iou_thresh
+            and not _same_staff_row(c_xyxy, _cxcywh_to_xyxy(k[:4]))
+            for k in kept
+        ):
             kept.append(cand)
 
     kept.sort(key=lambda item: item[1])
@@ -192,7 +221,25 @@ def detector_loss(pred: torch.Tensor, target: torch.Tensor) -> torch.Tensor:
     box_pred = torch.sigmoid(pred[:, 1:5]).permute(0, 2, 3, 1)[pos_mask]
     box_tgt = target[:, 1:5].permute(0, 2, 3, 1)[pos_mask]
     box_loss = F.smooth_l1_loss(box_pred, box_tgt, beta=0.05)
-    return obj_loss + 6.0 * box_loss
+
+    # Perte IoU directe sur les centres/tailles dans la grille
+    pos_indices = pos_mask.nonzero(as_tuple=False)
+    gx = pos_indices[:, 2].float()
+    gy = pos_indices[:, 1].float()
+    p_cx = (gx + box_pred[:, 0]) / GRID_SIZE
+    p_cy = (gy + box_pred[:, 1]) / GRID_SIZE
+    t_cx = (gx + box_tgt[:, 0]) / GRID_SIZE
+    t_cy = (gy + box_tgt[:, 1]) / GRID_SIZE
+    px0, py0 = p_cx - box_pred[:, 2] * 0.5, p_cy - box_pred[:, 3] * 0.5
+    px1, py1 = p_cx + box_pred[:, 2] * 0.5, p_cy + box_pred[:, 3] * 0.5
+    tx0, ty0 = t_cx - box_tgt[:, 2] * 0.5, t_cy - box_tgt[:, 3] * 0.5
+    tx1, ty1 = t_cx + box_tgt[:, 2] * 0.5, t_cy + box_tgt[:, 3] * 0.5
+    inter = (torch.min(px1, tx1) - torch.max(px0, tx0)).clamp(min=0.0) * (
+        torch.min(py1, ty1) - torch.max(py0, ty0)
+    ).clamp(min=0.0)
+    union = (box_pred[:, 2] * box_pred[:, 3]) + (box_tgt[:, 2] * box_tgt[:, 3]) - inter + 1e-6
+    iou_loss = (1.0 - inter / union).mean()
+    return obj_loss + 4.0 * box_loss + 2.0 * iou_loss
 
 
 def evaluate_detector(
@@ -287,7 +334,7 @@ def main() -> None:
 
     frags = []
     if args.openscore_files > 0:
-        frags = load_openscore_fragments(out_dir / "openscore_cache", max_files=args.openscore_files, download=True, seed=args.seed)
+        frags = load_openscore_fragments(out_dir.parent / "openscore_cache", max_files=args.openscore_files, download=True, seed=args.seed)
         print(f"[detector] OpenScore fragments: {len(frags)}")
 
     t0 = time.time()
@@ -342,15 +389,16 @@ def main() -> None:
     model_cpu = model.to("cpu").eval()
     dummy = torch.zeros(1, 1, PAGE_INPUT_SIZE, PAGE_INPUT_SIZE, dtype=torch.float32)
     onnx_fp32 = out_dir / "fredonne_staff_detector.onnx"
-    torch.onnx.export(
-        model_cpu,
-        dummy,
-        str(onnx_fp32),
-        input_names=["page_image"],
-        output_names=["detections"],
-        opset_version=17,
-        do_constant_folding=True,
-    )
+    export_kwargs = {
+        "input_names": ["page_image"],
+        "output_names": ["detections"],
+        "opset_version": 17,
+        "do_constant_folding": True,
+    }
+    try:
+        torch.onnx.export(model_cpu, dummy, str(onnx_fp32), dynamo=False, **export_kwargs)
+    except TypeError:
+        torch.onnx.export(model_cpu, dummy, str(onnx_fp32), **export_kwargs)
     onnx_info: Dict[str, object] = {"onnx_fp32_bytes": onnx_fp32.stat().st_size}
     try:
         from onnxruntime.quantization import QuantType, quantize_dynamic

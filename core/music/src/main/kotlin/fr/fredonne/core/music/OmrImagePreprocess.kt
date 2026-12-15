@@ -195,13 +195,20 @@ object OmrImagePreprocess {
         return inter / max(areaA + areaB - inter, 1e-6f)
     }
 
+    private fun sameStaffRow(a: DetectedStaffBox, b: DetectedStaffBox): Boolean {
+        val vy = max(0f, min(a.cy + a.h * 0.5f, b.cy + b.h * 0.5f) - max(a.cy - a.h * 0.5f, b.cy - b.h * 0.5f))
+        val vx = max(0f, min(a.cx + a.w * 0.5f, b.cx + b.w * 0.5f) - max(a.cx - a.w * 0.5f, b.cx - b.w * 0.5f))
+        val minH = max(1e-6f, min(a.h, b.h))
+        return (vy / minH) >= 0.55f && vx > 0f
+    }
+
     /**
      * Décode la sortie `(5, gridSize, gridSize)` du détecteur de portées en boîtes triées de haut en bas.
      */
     fun decodeStaffBoxes(
         predMap: FloatArray,
         gridSize: Int = 40,
-        confThresh: Float = 0.35f,
+        confThresh: Float = 0.42f,
         iouThresh: Float = 0.35f,
     ): List<DetectedStaffBox> {
         val plane = gridSize * gridSize
@@ -233,7 +240,7 @@ object OmrImagePreprocess {
         candidates.sortByDescending { it.score }
         val kept = mutableListOf<DetectedStaffBox>()
         for (cand in candidates) {
-            if (kept.none { boxIou(cand, it) >= iouThresh }) {
+            if (kept.none { boxIou(cand, it) >= iouThresh || sameStaffRow(cand, it) }) {
                 kept.add(cand)
             }
         }

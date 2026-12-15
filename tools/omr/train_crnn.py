@@ -330,7 +330,7 @@ def main() -> None:
     train_frags: List[Tuple[str, List[str], Dict[str, object]]] = []
     val_frags: List[Tuple[str, List[str], Dict[str, object]]] = []
     if args.openscore_files > 0 and args.openscore_ratio > 0.0:
-        cache_dir = args.openscore_cache or (out_dir / "openscore_cache")
+        cache_dir = args.openscore_cache or (out_dir.parent / "openscore_cache")
         all_frags = load_openscore_fragments(
             cache_dir=cache_dir,
             max_files=args.openscore_files,
