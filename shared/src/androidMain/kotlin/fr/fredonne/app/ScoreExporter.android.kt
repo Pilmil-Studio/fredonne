@@ -7,6 +7,8 @@ import android.content.Intent
 import android.os.Build
 import android.os.Environment
 import android.provider.MediaStore
+import android.widget.Toast
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.activity.compose.LocalActivityResultRegistryOwner
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -21,41 +23,45 @@ import java.io.File
 
 class AndroidScoreExporter(
     private val context: Context,
-    private val onLaunchCreateDocument: (fileName: String, bytes: ByteArray, onResult: (String?) -> Unit) -> Unit,
+    private val onLaunchCreateDocument: (fileName: String, bytes: ByteArray, onResult: (ExportResult) -> Unit) -> Unit,
 ) : ScoreExporter {
 
-    override fun exportBytes(fileName: String, mimeType: String, bytes: ByteArray): String {
-        val dir = File(context.cacheDir, "exports").apply { mkdirs() }
-        val file = File(dir, fileName)
-        file.writeBytes(bytes)
-
-        runCatching {
-            val uri = FileProvider.getUriForFile(
-                context,
-                "${context.packageName}.fileprovider",
-                file,
-            )
-            val sendIntent = Intent(Intent.ACTION_SEND).apply {
-                type = mimeType
-                putExtra(Intent.EXTRA_TITLE, fileName)
-                putExtra(Intent.EXTRA_STREAM, uri)
-                if (mimeType.contains("xml") || mimeType.startsWith("text/")) {
-                    putExtra(Intent.EXTRA_TEXT, bytes.decodeToString())
-                }
-                clipData = ClipData.newRawUri(fileName, uri)
-                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            }
-            val chooser = Intent.createChooser(sendIntent, fileName).apply {
-                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            }
-            context.startActivity(chooser)
-        }
-        return file.absolutePath
+    override fun shareBytes(fileName: String, mimeType: String, bytes: ByteArray, onResult: (ExportResult) -> Unit) {
+        val opened = runCatching { openChooser(writeExportFile(fileName, bytes), mimeType, bytes) }.isSuccess
+        onResult(if (opened) ExportResult.Opened else ExportResult.Failed)
     }
 
-    override fun saveBytes(fileName: String, mimeType: String, bytes: ByteArray, onResult: (String?) -> Unit) {
+    private fun writeExportFile(fileName: String, bytes: ByteArray): File {
+        val dir = File(context.cacheDir, "exports").apply { mkdirs() }
+        return File(dir, fileName).apply { writeBytes(bytes) }
+    }
+
+    private fun openChooser(file: File, mimeType: String, bytes: ByteArray) {
+        val fileName = file.name
+        val uri = FileProvider.getUriForFile(
+            context,
+            "${context.packageName}.fileprovider",
+            file,
+        )
+        val sendIntent = Intent(Intent.ACTION_SEND).apply {
+            type = mimeType
+            putExtra(Intent.EXTRA_TITLE, fileName)
+            putExtra(Intent.EXTRA_STREAM, uri)
+            if (mimeType.contains("xml") || mimeType.startsWith("text/")) {
+                putExtra(Intent.EXTRA_TEXT, bytes.decodeToString())
+            }
+            clipData = ClipData.newRawUri(fileName, uri)
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        val chooser = Intent.createChooser(sendIntent, fileName).apply {
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        context.startActivity(chooser)
+    }
+
+    override fun saveBytes(fileName: String, mimeType: String, bytes: ByteArray, onResult: (ExportResult) -> Unit) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             val saved = runCatching {
                 val values = ContentValues().apply {
@@ -69,10 +75,10 @@ class AndroidScoreExporter(
                     ?: return@runCatching null
                 try {
                     resolver.openOutputStream(uri)?.use { it.write(bytes) }
-                        ?: return@runCatching null
+                        ?: error(tr("Flux de destination indisponible", "Destination stream unavailable"))
                     values.clear()
                     values.put(MediaStore.Downloads.IS_PENDING, 0)
-                    resolver.update(uri, values, null, null)
+                    check(resolver.update(uri, values, null, null) == 1)
                     "Téléchargements/$fileName"
                 } catch (e: Exception) {
                     resolver.delete(uri, null, null)
@@ -80,7 +86,7 @@ class AndroidScoreExporter(
                 }
             }.getOrNull()
             if (saved != null) {
-                onResult(saved)
+                onResult(ExportResult.Done(saved))
                 return
             }
         }
@@ -94,28 +100,54 @@ actual fun rememberScoreExporter(): ScoreExporter {
     val registryOwner = LocalActivityResultRegistryOwner.current
     if (registryOwner == null) {
         return remember(context) {
-            AndroidScoreExporter(context) { _, _, onResult -> onResult(null) }
+            AndroidScoreExporter(context) { _, _, onResult -> onResult(ExportResult.Failed) }
         }
     }
-    var pendingSave by remember { mutableStateOf<Triple<String, ByteArray, (String?) -> Unit>?>(null) }
+    // Seul le nom du fichier temporaire traverse la rotation, jamais le PDF dans le Bundle.
+    var pendingName by rememberSaveable { mutableStateOf<String?>(null) }
+    var callback by remember { mutableStateOf<((ExportResult) -> Unit)?>(null) }
     val createDocLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.CreateDocument("application/pdf"),
     ) { uri ->
-        val task = pendingSave
-        pendingSave = null
-        if (uri == null || task == null) {
-            task?.third?.invoke(null)
-            return@rememberLauncherForActivityResult
+        val file = pendingName?.let { File(context.cacheDir, it) }
+        val finish = callback
+        pendingName = null
+        callback = null
+        val result = when {
+            uri == null -> ExportResult.Cancelled
+            file == null || !file.isFile -> ExportResult.Failed
+            else -> runCatching {
+                val output = checkNotNull(context.contentResolver.openOutputStream(uri))
+                output.use { stream -> file.inputStream().use { it.copyTo(stream) } }
+                ExportResult.Done()
+            }.getOrElse { ExportResult.Failed }
         }
-        val ok = runCatching {
-            context.contentResolver.openOutputStream(uri)?.use { it.write(task.second) } != null
-        }.getOrDefault(false)
-        task.third(if (ok) task.first else null)
+        file?.delete()
+        if (finish != null) {
+            finish(result)
+        } else {
+            val message = when (result) {
+                is ExportResult.Done -> "PDF enregistré"
+                ExportResult.Cancelled -> tr("Enregistrement du PDF annulé", "PDF saving cancelled")
+                else -> tr("Impossible d'enregistrer le PDF", "Unable to save the PDF")
+            }
+            Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
+        }
     }
     return remember(context, createDocLauncher) {
         AndroidScoreExporter(context) { fileName, bytes, onResult ->
-            pendingSave = Triple(fileName, bytes, onResult)
-            createDocLauncher.launch(fileName)
+            runCatching {
+                val file = File.createTempFile("partition-", ".pdf", context.cacheDir)
+                pendingName = file.name
+                callback = onResult
+                file.writeBytes(bytes)
+                createDocLauncher.launch(fileName)
+            }.onFailure {
+                pendingName?.let { File(context.cacheDir, it).delete() }
+                pendingName = null
+                callback = null
+                onResult(ExportResult.Failed)
+            }
         }
     }
 }

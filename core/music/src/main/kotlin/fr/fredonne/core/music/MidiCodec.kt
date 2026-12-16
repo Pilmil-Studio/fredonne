@@ -21,7 +21,15 @@ object MidiCodec {
         melody: Melody,
         bpm: Int = 96,
         instrument: Instrument? = null,
+        lowerVoice: Melody? = null,
     ): ByteArray {
+        val tracks = listOf(buildTrack(melody, bpm, instrument, channel = 0, withMeta = true)) +
+            listOfNotNull(lowerVoice?.let { buildTrack(it, bpm, instrument, channel = 1, withMeta = false) })
+        return assemble(tracks)
+    }
+
+    /** Piste d'une voix ; seule la première porte tempo, chiffrage et armure (SMF format 1). */
+    private fun buildTrack(melody: Melody, bpm: Int, instrument: Instrument?, channel: Int, withMeta: Boolean): List<Byte> {
         val track = mutableListOf<Byte>()
 
         fun writeVarLen(value: Int) {
@@ -39,48 +47,50 @@ object MidiCodec {
             }
         }
 
-        // 1. Méta-événement Tempo (FF 51 03 tt tt tt)
-        val microsPerQuarter = (60_000_000 / bpm.coerceIn(20, 300))
-        writeVarLen(0)
-        track += 0xFF.toByte()
-        track += 0x51.toByte()
-        track += 0x03.toByte()
-        track += ((microsPerQuarter ushr 16) and 0xFF).toByte()
-        track += ((microsPerQuarter ushr 8) and 0xFF).toByte()
-        track += (microsPerQuarter and 0xFF).toByte()
+        if (withMeta) {
+            // 1. Méta-événement Tempo (FF 51 03 tt tt tt)
+            val microsPerQuarter = (60_000_000 / bpm.coerceIn(20, 300))
+            writeVarLen(0)
+            track += 0xFF.toByte()
+            track += 0x51.toByte()
+            track += 0x03.toByte()
+            track += ((microsPerQuarter ushr 16) and 0xFF).toByte()
+            track += ((microsPerQuarter ushr 8) and 0xFF).toByte()
+            track += (microsPerQuarter and 0xFF).toByte()
 
-        // 2. Méta-événement Chiffrage de mesure (FF 58 04 nn dd cc bb)
-        val dd = when (melody.time.unit) {
-            1 -> 0
-            2 -> 1
-            4 -> 2
-            8 -> 3
-            16 -> 4
-            32 -> 5
-            64 -> 6
-            else -> 2
+            // 2. Méta-événement Chiffrage de mesure (FF 58 04 nn dd cc bb)
+            val dd = when (melody.time.unit) {
+                1 -> 0
+                2 -> 1
+                4 -> 2
+                8 -> 3
+                16 -> 4
+                32 -> 5
+                64 -> 6
+                else -> 2
+            }
+            writeVarLen(0)
+            track += 0xFF.toByte()
+            track += 0x58.toByte()
+            track += 0x04.toByte()
+            track += melody.time.beats.toByte()
+            track += dd.toByte()
+            track += 24.toByte()
+            track += 8.toByte()
+
+            // 3. Méta-événement Armure (FF 59 02 sf mi)
+            val practicalKey = MusicTheory.practicalEnharmonicKey(melody.key)
+            writeVarLen(0)
+            track += 0xFF.toByte()
+            track += 0x59.toByte()
+            track += 0x02.toByte()
+            track += practicalKey.fifths.coerceIn(-7, 7).toByte()
+            track += (if (practicalKey.mode == Mode.MINOR) 1 else 0).toByte()
         }
-        writeVarLen(0)
-        track += 0xFF.toByte()
-        track += 0x58.toByte()
-        track += 0x04.toByte()
-        track += melody.time.beats.toByte()
-        track += dd.toByte()
-        track += 24.toByte()
-        track += 8.toByte()
-
-        // 3. Méta-événement Armure (FF 59 02 sf mi)
-        val practicalKey = MusicTheory.practicalEnharmonicKey(melody.key)
-        writeVarLen(0)
-        track += 0xFF.toByte()
-        track += 0x59.toByte()
-        track += 0x02.toByte()
-        track += practicalKey.fifths.coerceIn(-7, 7).toByte()
-        track += (if (practicalKey.mode == Mode.MINOR) 1 else 0).toByte()
 
         // 4. Changement de programme General MIDI (C0 pp)
         writeVarLen(0)
-        track += 0xC0.toByte()
+        track += (0xC0 or channel).toByte()
         track += generalMidiProgram(instrument).toByte()
 
         // 5. Événements de notes et silences (1 ronde = 4 * TICKS_PER_QUARTER)
@@ -97,12 +107,12 @@ object MidiCodec {
                         val midi = event.pitch.midi.coerceIn(0, 127)
                         writeVarLen(pendingRestTicks)
                         pendingRestTicks = 0
-                        track += 0x90.toByte()
+                        track += (0x90 or channel).toByte()
                         track += midi.toByte()
                         track += 88.toByte() // Vélocité naturelle
 
                         writeVarLen(eventTicks)
-                        track += 0x80.toByte()
+                        track += (0x80 or channel).toByte()
                         track += midi.toByte()
                         track += 0.toByte()
                     }
@@ -119,8 +129,11 @@ object MidiCodec {
         track += 0x2F.toByte()
         track += 0x00.toByte()
 
-        // Construction du fichier complet : MThd (14 octets) + MTrk (8 + track.size octets)
-        val out = ByteArray(14 + 8 + track.size)
+        return track
+    }
+
+    private fun assemble(tracks: List<List<Byte>>): ByteArray {
+        val out = ByteArray(14 + tracks.sumOf { 8 + it.size })
         var pos = 0
 
         fun writeAscii(s: String) {
@@ -141,14 +154,16 @@ object MidiCodec {
 
         writeAscii("MThd")
         writeInt32BE(6)
-        writeInt16BE(0) // Format 0 (une piste)
-        writeInt16BE(1) // 1 piste
+        writeInt16BE(if (tracks.size > 1) 1 else 0) // Format 0 (une piste) ou 1 (une piste par voix)
+        writeInt16BE(tracks.size)
         writeInt16BE(TICKS_PER_QUARTER)
 
-        writeAscii("MTrk")
-        writeInt32BE(track.size)
-        for (b in track) {
-            out[pos++] = b
+        for (track in tracks) {
+            writeAscii("MTrk")
+            writeInt32BE(track.size)
+            for (b in track) {
+                out[pos++] = b
+            }
         }
 
         return out

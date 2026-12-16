@@ -10,6 +10,19 @@ import kotlin.test.assertTrue
 class AbcAndQrChunkerTest {
 
     @Test
+    fun `les tempos limites de la dictée survivent au partage ABC et compact`() {
+        val melody = Melody(
+            Key(Step.C, 0, Mode.MAJOR),
+            TimeSignature(4, 4),
+            listOf(Measure(listOf(Note(Pitch(Step.C, 4), Durations.WHOLE)))),
+        )
+        for (bpm in listOf(30, 240)) {
+            assertEquals(bpm, ShareCodec.decodeAny(AbcCodec.encode(melody, tempoBpm = bpm)).tempoBpm)
+            assertEquals(bpm, ShareCodec.decodeAny(ShareCodec.encode(melody, tempoBpm = bpm)).tempoBpm)
+        }
+    }
+
+    @Test
     fun `AbcCodec encode et decode round-trip avec alterations octaves tuplets et instrument`() {
         val melody = Melody(
             key = Key(Step.D, 0, Mode.MAJOR), // F# et C# à l'armure
@@ -187,6 +200,19 @@ class AbcAndQrChunkerTest {
         val hugeMelody = Melody(Key(Step.C, 0, Mode.MAJOR), TimeSignature(4, 4), List(150) { measure })
         val hugePdf = ScorePdfGenerator.generate(hugeMelody, title = "Tres longue").decodeToString()
         assertTrue(hugePdf.startsWith("%PDF-1.4"))
+        val pageCount = Regex("/Count ([0-9]+)").find(hugePdf)?.groupValues?.get(1)?.toInt()
+        assertTrue(pageCount != null && pageCount > 1)
+        assertEquals(pageCount, Regex("/Type /Page ").findAll(hugePdf).count())
+        assertTrue(hugePdf.substringAfterLast("\nstream\n").contains("(150) Tj"))
+        val xref = hugePdf.substringAfterLast("startxref\n").substringBefore("\n").toInt()
+        val bytes = hugePdf.encodeToByteArray()
+        val table = bytes.decodeToString(xref).lines()
+        assertTrue(table.first() == "xref")
+        val count = table[1].substringAfter("0 ").toInt()
+        for (id in 1 until count) {
+            val offset = table[id + 2].take(10).toInt()
+            assertTrue(bytes.decodeToString(offset, offset + 12).startsWith("$id 0 obj"))
+        }
         assertTrue(hugePdf.contains("Partition longue : exportez en ABC ou MusicXML"))
     }
 
@@ -209,12 +235,13 @@ class AbcAndQrChunkerTest {
         }
         val parsedAbc = ShareCodec.decodeAny(nastyAbc)
         assertTrue(parsedAbc.melody.measures.size <= 500)
-        assertEquals(200, parsedAbc.tempoBpm)
+        assertEquals(240, parsedAbc.tempoBpm)
 
         // 3. FR1 avec fractions invalides, altérations/octaves extrêmes et milliers de mesures
         val nastyFr1 = "FR1|C+99:M:999999/4:999:-|C########-9999_0,R999999_999999*0:0/" +
             List(1000) { "=0" }.joinToString("/")
         val parsedFr1 = ShareCodec.decodeAny(nastyFr1)
+        assertEquals(240, parsedFr1.tempoBpm)
         assertTrue(parsedFr1.melody.measures.size <= 500)
 
         // 4. Texte binaire / nul / vide -> IllegalArgumentException propre (attrapée par runCatching)

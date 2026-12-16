@@ -53,10 +53,10 @@ class IosSessionStore : SessionStore {
 @Composable
 actual fun rememberSessionStore(): SessionStore = remember { IosSessionStore() }
 
-class IosScoreLibraryStore : ScoreLibraryStore {
+class IosScoreLibraryStore(folder: String) : ScoreLibraryStore {
 
     private val manager = NSFileManager.defaultManager
-    private val dir: String = (NSSearchPathForDirectoriesInDomains(NSApplicationSupportDirectory, NSUserDomainMask, true).first() as String) + "/scores"
+    private val dir: String = (NSSearchPathForDirectoriesInDomains(NSApplicationSupportDirectory, NSUserDomainMask, true).first() as String) + "/$folder"
 
     private fun safeId(id: String): String = id.replace(Regex("[^A-Za-z0-9_-]"), "_")
     private fun pathFor(id: String): String = "$dir/${safeId(id)}.txt"
@@ -76,7 +76,11 @@ class IosScoreLibraryStore : ScoreLibraryStore {
 
     override fun read(id: String): String? {
         val path = pathFor(id)
-        return if (manager.fileExistsAtPath(path)) NSString.stringWithContentsOfFile(path, NSUTF8StringEncoding, null) else null
+        if (!manager.fileExistsAtPath(path)) return null
+        // Un fichier présent mais illisible ne doit pas passer pour absent : il serait écrasé.
+        return checkNotNull(NSString.stringWithContentsOfFile(path, NSUTF8StringEncoding, null)) {
+            "Lecture de la partition impossible"
+        }
     }
 
     @Suppress("CAST_NEVER_SUCCEEDS")
@@ -96,7 +100,9 @@ class IosScoreLibraryStore : ScoreLibraryStore {
 }
 
 @Composable
-actual fun rememberScoreLibraryStore(): ScoreLibraryStore = remember { IosScoreLibraryStore() }
+actual fun rememberScoreFolderStore(folder: String): ScoreLibraryStore = remember(folder) { IosScoreLibraryStore(folder) }
+
+actual fun epochMillis(): Long = (NSDate().timeIntervalSince1970 * 1000).toLong()
 
 @Composable
 actual fun OnAppBackground(onBackground: () -> Unit) {

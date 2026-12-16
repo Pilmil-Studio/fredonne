@@ -11,6 +11,35 @@ class EnsembleNotationTest {
     private val h = Durations.HALF
 
     @Test
+    fun `becarre et retour a l armure restent locaux a la mesure et a l octave`() {
+        val key = Key(Step.G, 0, Mode.MAJOR)
+        val marks = MeasureAccidentals(key)
+        val fa = Pitch(Step.F, 4)
+        assertEquals(null, marks.next(fa.copy(alter = 1)))
+        assertEquals(StaffSymbol.NATURAL, marks.next(fa))
+        assertEquals(null, marks.next(fa))
+        assertEquals(StaffSymbol.NATURAL, marks.next(fa.copy(octave = 5)))
+        assertEquals(StaffSymbol.SHARP, marks.next(fa.copy(alter = 1)))
+        assertEquals(StaffSymbol.NATURAL, MeasureAccidentals(key).next(fa))
+    }
+
+    @Test
+    fun `les armures suivent la cle et l ordre des alterations`() {
+        for (clef in Clef.entries) {
+            for (fifths in listOf(7, -7)) {
+                val symbols = StaffHeader(clef, fifths).symbols
+                assertEquals(clef.line - 1f, symbols.first().y)
+                val notes = symbols.drop(1).map {
+                    (clef.bottomLinePitch.diatonic + (2 * it.y).toInt()) % 7
+                }
+                val sharps = listOf(3, 0, 4, 1, 5, 2, 6)
+                assertEquals(if (fifths > 0) sharps else sharps.reversed(), notes)
+            }
+        }
+        assertEquals(1, StaffHeader(Clef.TREBLE, 0).symbols.size)
+    }
+
+    @Test
     fun `Clef ALTO et TENOR ont les hauteurs de ligne du bas attendues`() {
         assertEquals(Pitch(Step.F, 3), Clef.ALTO.bottomLinePitch)
         assertEquals("C", Clef.ALTO.sign)
@@ -129,7 +158,7 @@ class EnsembleNotationTest {
         val altoText = pdfAlto.decodeToString()
         assertTrue(altoText.startsWith("%PDF-1.4"))
         assertTrue(altoText.contains("%%EOF"))
-        assertTrue(altoText.contains("(C3) Tj"))
+        assertFalse(altoText.contains("(C3) Tj"))
         assertTrue(altoText.contains("(Fa) Tj"))
         assertTrue(altoText.contains("(') Tj"))
 
@@ -137,7 +166,7 @@ class EnsembleNotationTest {
         val tenorText = pdfTenor.decodeToString()
         assertTrue(tenorText.startsWith("%PDF-1.4"))
         assertTrue(tenorText.contains("%%EOF"))
-        assertTrue(tenorText.contains("(C4) Tj"))
+        assertFalse(tenorText.contains("(C4) Tj"))
         assertTrue(tenorText.contains("(ré) Tj") || tenorText.contains("(r\\351) Tj"))
         assertTrue(tenorText.contains("(') Tj"))
     }

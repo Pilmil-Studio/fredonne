@@ -14,7 +14,7 @@ expect fun rememberMicPermissionState(onResult: (Boolean) -> Unit = {}): MicPerm
 
 /** Session de capture audio PCM mono locale pour l'accordeur et la dictée mélodique. */
 interface LiveMicSession {
-    fun start(sampleRate: Int = 16_000, onSamples: (FloatArray) -> Unit)
+    fun start(sampleRate: Int = 16_000, onSamples: (FloatArray) -> Unit): Boolean
     fun stop()
 }
 

@@ -17,3 +17,10 @@ local.properties
 
 # Système
 .DS_Store
+
+# Prototype OMR (sorties locales, poids et caches Python)
+__pycache__/
+.omr-runs/
+omr_out/
+tools/omr/*.pt
+tools/omr/*.onnx

@@ -66,7 +66,7 @@ actual fun QrScannerCameraPreview(
     if (!hasCameraPermission) {
         Box(modifier = modifier, contentAlignment = Alignment.Center) {
             Text(
-                text = "Autorisez l'accès à la caméra pour scanner un QR code de partition.",
+                text = tr("Autorisez l'accès à la caméra pour scanner un QR code de partition.", "Allow camera access to scan a score QR code."),
                 fontSize = 13.sp,
                 color = Color(0xFF6B655B),
                 modifier = Modifier.padding(16.dp),

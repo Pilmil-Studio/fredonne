@@ -4,9 +4,11 @@ import fr.fredonne.core.music.Instrument
 import fr.fredonne.core.music.Melody
 import fr.fredonne.core.music.Note
 import kotlin.math.PI
+import kotlin.math.ceil
 import kotlin.math.exp
 import kotlin.math.ln
 import kotlin.math.pow
+import kotlin.math.roundToLong
 import kotlin.math.sin
 import kotlin.math.sqrt
 import kotlin.math.tanh
@@ -340,6 +342,7 @@ object ToneSynthesizer {
         bpm: Int,
         timbre: InstrumentTimbre = InstrumentTimbre.WARM_KEYS,
         referenceA4Hz: Double = 440.0,
+        click: ClickOptions = ClickOptions(),
     ): Pair<ShortArray, List<MelodyEventTiming>> {
         val wholeMs = (4.0 * 60_000.0) / bpm.coerceAtLeast(30)
         val timings = mutableListOf<MelodyEventTiming>()
@@ -392,7 +395,67 @@ object ToneSynthesizer {
             slice.copyInto(total, destinationOffset = offset)
             offset += slice.size
         }
-        return toPcm16(total) to timings
+        if (!click.isActive) return toPcm16(total) to timings
+        return mixClicks(total, timings, melody, bpm, click, (elapsedSamples * 1000L) / SAMPLE_RATE)
+    }
+
+    /**
+     * Mélange deux voix : la voix 2 est rendue seule puis ajoutée à la voix 1 (moyenne des échantillons, donc
+     * sans écrêtage). Les timings sont ceux de la voix 1 ; le décompte éventuel décale la voix 2 d'autant.
+     */
+    fun synthesizeTwoVoices(
+        upper: Melody,
+        lower: Melody,
+        bpm: Int,
+        timbre: InstrumentTimbre = InstrumentTimbre.WARM_KEYS,
+        referenceA4Hz: Double = 440.0,
+        click: ClickOptions = ClickOptions(),
+    ): Pair<ShortArray, List<MelodyEventTiming>> {
+        val (upperPcm, timings) = synthesizeMelody(upper, bpm, timbre, referenceA4Hz, click)
+        val (lowerPcm, _) = synthesizeMelody(lower, bpm, timbre, referenceA4Hz)
+        val countInMs = (click.countInBars.coerceAtLeast(0) * measureDurationMs(upper.time, bpm)).roundToLong()
+        val lowerOffset = ((countInMs * SAMPLE_RATE) / 1000L).toInt()
+        val mixed = ShortArray(maxOf(upperPcm.size, lowerPcm.size + lowerOffset))
+        for (i in mixed.indices) {
+            val a = if (i < upperPcm.size) upperPcm[i].toInt() else 0
+            val j = i - lowerOffset
+            val b = if (j >= 0 && j < lowerPcm.size) lowerPcm[j].toInt() else 0
+            mixed[i] = ((a + b) / 2).toShort()
+        }
+        return mixed to timings
+    }
+
+    /** Insère le décompte, décale les timings d'autant et superpose les clics sans réverbération. */
+    private fun mixClicks(
+        total: FloatArray,
+        timings: List<MelodyEventTiming>,
+        melody: Melody,
+        bpm: Int,
+        click: ClickOptions,
+        melodyMs: Long,
+    ): Pair<ShortArray, List<MelodyEventTiming>> {
+        val time = melody.time
+        val countInBars = click.countInBars.coerceAtLeast(0)
+        val barMs = measureDurationMs(time, bpm)
+        val countInMs = (countInBars * barMs).roundToLong()
+        val offset = ((countInMs * SAMPLE_RATE) / 1000L).toInt()
+        val melodyBars = if (click.metronome) ceil(melodyMs / barMs).toInt() else 0
+        val limitMs = countInMs + melodyMs
+
+        val mixed = FloatArray(offset + total.size)
+        total.copyInto(mixed, destinationOffset = offset)
+        val sounds = mapOf(true to ClickSound.render(true), false to ClickSound.render(false))
+        for ((ms, accent) in clickTimesMs(time, bpm, countInBars + melodyBars)) {
+            if (ms >= limitMs) break
+            val start = ((ms * SAMPLE_RATE) / 1000L).toInt()
+            val sound = sounds.getValue(accent)
+            for (i in sound.indices) {
+                if (start + i >= mixed.size) break
+                mixed[start + i] += sound[i]
+            }
+        }
+        val shifted = timings.map { it.copy(startMs = it.startMs + countInMs) }
+        return toPcm16(mixed) to shifted
     }
 
     fun pcm16ToWav(samples: ShortArray, sampleRate: Int = SAMPLE_RATE): ByteArray {

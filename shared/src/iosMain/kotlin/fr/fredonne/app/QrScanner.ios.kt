@@ -89,13 +89,13 @@ actual fun QrScannerCameraPreview(
     if (authStatus != AVAuthorizationStatusAuthorized) {
         val message = when (authStatus) {
             AVAuthorizationStatusNotDetermined ->
-                "Demande d'autorisation d'accès à la caméra en cours…"
+                tr("Demande d'autorisation d'accès à la caméra en cours…", "Requesting camera access…")
             AVAuthorizationStatusRestricted ->
-                "L'accès à la caméra est restreint sur cet appareil."
+                tr("L'accès à la caméra est restreint sur cet appareil.", "Camera access is restricted on this device.")
             AVAuthorizationStatusDenied ->
-                "Accès à la caméra refusé. Autorisez la caméra dans Réglages > Fredonne pour scanner un QR code."
+                tr("Accès à la caméra refusé. Autorisez la caméra dans Réglages > Fredonne pour scanner un QR code.", "Camera access denied. Allow the camera in Settings > Fredonne to scan a QR code.")
             else ->
-                "Autorisation d'accès à la caméra requise pour scanner un QR code."
+                tr("Autorisation d'accès à la caméra requise pour scanner un QR code.", "Camera permission is required to scan a QR code.")
         }
         Box(modifier = modifier, contentAlignment = Alignment.Center) {
             Column(
@@ -123,7 +123,7 @@ actual fun QrScannerCameraPreview(
                             }
                         },
                     ) {
-                        Text("Ouvrir les Réglages")
+                        Text(tr("Ouvrir les Réglages", "Open Settings"))
                     }
                 }
             }
@@ -135,7 +135,7 @@ actual fun QrScannerCameraPreview(
     if (device == null) {
         Box(modifier = modifier, contentAlignment = Alignment.Center) {
             Text(
-                text = "Caméra indisponible sur cet appareil.",
+                text = tr("Caméra indisponible sur cet appareil.", "Camera unavailable on this device."),
                 fontSize = 13.sp,
                 color = Color(0xFF6B655B),
                 modifier = Modifier.padding(16.dp),

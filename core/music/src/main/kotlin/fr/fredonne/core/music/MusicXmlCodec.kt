@@ -20,13 +20,8 @@ object MusicXmlCodec {
         melody: Melody,
         instrument: Instrument? = null,
         title: String = "Mélodie Fredonne",
+        lowerVoice: Melody? = null,
     ): String {
-        val writtenMelody = if (instrument != null && instrument.transposition != Interval.UNISON) {
-            melody.transposed(-instrument.transposition).respellPractical()
-        } else {
-            melody.respellPractical()
-        }
-
         val divisions = DEFAULT_DIVISIONS
         val partName = instrumentPartName(instrument)
         val sb = StringBuilder()
@@ -51,8 +46,30 @@ object MusicXmlCodec {
             sb.appendLine("""      </score-instrument>""")
         }
         sb.appendLine("""    </score-part>""")
+        if (lowerVoice != null) {
+            sb.appendLine("""    <score-part id="P2">""")
+            sb.appendLine("""      <part-name>${escapeXml("$partName (voix 2)")}</part-name>""")
+            if (instrument != null) {
+                sb.appendLine("""      <score-instrument id="P2-I1">""")
+                sb.appendLine("""        <instrument-name>${escapeXml(instrument.id)}</instrument-name>""")
+                sb.appendLine("""      </score-instrument>""")
+            }
+            sb.appendLine("""    </score-part>""")
+        }
         sb.appendLine("""  </part-list>""")
-        sb.appendLine("""  <part id="P1">""")
+        appendPart(sb, "P1", melody, instrument, divisions)
+        if (lowerVoice != null) appendPart(sb, "P2", lowerVoice, instrument, divisions)
+        sb.append("""</score-partwise>""")
+        return sb.toString()
+    }
+
+    private fun appendPart(sb: StringBuilder, partId: String, voice: Melody, instrument: Instrument?, divisions: Int) {
+        val writtenMelody = if (instrument != null && instrument.transposition != Interval.UNISON) {
+            voice.transposed(-instrument.transposition).respellPractical()
+        } else {
+            voice.respellPractical()
+        }
+        sb.appendLine("""  <part id="$partId">""")
 
         val measures = writtenMelody.measures.ifEmpty { listOf(Measure(emptyList())) }
         measures.forEachIndexed { index, measure ->
@@ -148,8 +165,6 @@ object MusicXmlCodec {
         }
 
         sb.appendLine("""  </part>""")
-        sb.append("""</score-partwise>""")
-        return sb.toString()
     }
 
     /**
@@ -157,6 +172,34 @@ object MusicXmlCodec {
      * ainsi que l'[Instrument] détecté (si précisé par `<instrument-name>` ou `<transpose>`).
      */
     fun import(xml: String): Pair<Melody, Instrument?> {
+        val score = importScore(xml)
+        return score.melody to score.instrument
+    }
+
+    /** Résultat d'un import : [lowerVoice] n'est renseignée que pour un fichier à deux parties de même structure. */
+    data class ImportedScore(val melody: Melody, val instrument: Instrument?, val lowerVoice: Melody?)
+
+    /**
+     * Comme [import], mais relit deux `<part>` de même tonalité, même chiffrage et même nombre de mesures
+     * comme voix 1 et voix 2. Toute autre structure suit le comportement d'[import] sur le document entier.
+     */
+    fun importScore(xml: String): ImportedScore {
+        val parts = Regex("""<part\s[^>]*>([\s\S]*?)</part>""").findAll(xml).map { it.groupValues[1] }.toList()
+        if (parts.size == 2) {
+            val (upper, instrument) = importPart(parts[0], xml)
+            val (lower, _) = importPart(parts[1], xml)
+            if (upper.key == lower.key && upper.time == lower.time &&
+                upper.measures.size == lower.measures.size && Regex("""<measure\b""").containsMatchIn(parts[0]) &&
+                Regex("""<measure\b""").containsMatchIn(parts[1])
+            ) {
+                return ImportedScore(upper, instrument, lower)
+            }
+        }
+        val (melody, instrument) = importPart(xml, xml)
+        return ImportedScore(melody, instrument, null)
+    }
+
+    private fun importPart(xml: String, instrumentSource: String): Pair<Melody, Instrument?> {
         var divisions = 1
         var fifths = 0
         var mode = Mode.MAJOR
@@ -167,7 +210,7 @@ object MusicXmlCodec {
         var transposeOctave = 0
         var hasTranspose = false
 
-        val instIdMatch = Regex("""<instrument-name>\s*([^<]+?)\s*</instrument-name>""").find(xml)
+        val instIdMatch = Regex("""<instrument-name>\s*([^<]+?)\s*</instrument-name>""").find(instrumentSource)
             ?.groupValues?.get(1)?.trim()
         val explicitInstrument = instIdMatch?.let { Instruments.byId(it) }
 

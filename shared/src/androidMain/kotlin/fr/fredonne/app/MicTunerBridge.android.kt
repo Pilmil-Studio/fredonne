@@ -78,7 +78,7 @@ private class AndroidLiveMicSession : LiveMicSession {
     private var worker: Thread? = null
 
     @SuppressLint("MissingPermission")
-    override fun start(sampleRate: Int, onSamples: (FloatArray) -> Unit) {
+    override fun start(sampleRate: Int, onSamples: (FloatArray) -> Unit): Boolean {
         stop()
         val minBuf = AudioRecord.getMinBufferSize(
             sampleRate,
@@ -93,16 +93,19 @@ private class AndroidLiveMicSession : LiveMicSession {
                 AudioFormat.ENCODING_PCM_16BIT,
                 minBuf * 2,
             )
-        }.getOrNull() ?: return
+        }.getOrNull() ?: return false
         if (record.state != AudioRecord.STATE_INITIALIZED) {
             record.release()
-            return
+            return false
         }
         running = true
-        runCatching { record.startRecording() }.onFailure {
+        runCatching {
+            record.startRecording()
+            check(record.recordingState == AudioRecord.RECORDSTATE_RECORDING)
+        }.onFailure {
             running = false
             record.release()
-            return
+            return false
         }
         val chunkSize = (sampleRate / 10).coerceAtLeast(1024)
         worker = thread(name = "fredonne-mic", isDaemon = true) {
@@ -120,6 +123,7 @@ private class AndroidLiveMicSession : LiveMicSession {
                 runCatching { record.release() }
             }
         }
+        return true
     }
 
     override fun stop() {
