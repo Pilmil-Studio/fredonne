@@ -91,7 +91,7 @@ def page(i, tpl):
 <p>Pour jouer au piano ou à la flûte une partie écrite pour {e(pour)}, faites l'inverse : écrivez chaque note {e(inter.split(" (")[0])} plus bas.</p>
 
 <aside class="callout">
-  <h2>Transposer d'un geste</h2>
+  <h2>Transposer dans l'appli</h2>
   <p>Fredonne transpose une mélodie pour {e(pour)}, la fait écouter et signale les notes hors tessiture. Gratuite, sans compte et sans réseau.</p>
   <div class="cta" style="margin-top:0">
     <a class="btn" href="testeur.html#installer">Installer Fredonne</a>
