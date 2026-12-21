@@ -30,8 +30,13 @@ class IosSessionStore : SessionStore {
     private val dir: String = (NSSearchPathForDirectoriesInDomains(NSApplicationSupportDirectory, NSUserDomainMask, true).first() as String) + "/session"
     private val path get() = "$dir/current-score.txt"
 
-    override fun read(): String? =
-        if (manager.fileExistsAtPath(path)) NSString.stringWithContentsOfFile(path, NSUTF8StringEncoding, null) else null
+    override fun read(): String? {
+        if (!manager.fileExistsAtPath(path)) return null
+        // Un fichier présent mais illisible ne doit pas passer pour absent : il serait écrasé.
+        return checkNotNull(NSString.stringWithContentsOfFile(path, NSUTF8StringEncoding, null)) {
+            "Lecture de la session impossible"
+        }
+    }
 
     @Suppress("CAST_NEVER_SUCCEEDS")
     override fun write(text: String) {
