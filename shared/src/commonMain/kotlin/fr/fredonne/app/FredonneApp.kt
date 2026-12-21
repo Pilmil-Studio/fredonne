@@ -148,6 +148,7 @@ import fr.fredonne.core.music.MxlArchive
 import fr.fredonne.core.music.StaffSymbol
 import fr.fredonne.core.music.hasPossiblePickup
 import fr.fredonne.core.music.measureCompletion
+import fr.fredonne.core.music.suggestRangeAdaptation
 import fr.fredonne.core.music.staffMark
 import fr.fredonne.core.music.StaffOutline
 import androidx.compose.ui.graphics.drawscope.translate
@@ -869,7 +870,10 @@ fun FredonneApp(
                             HorizontalDivider(color = palette.divider)
                             VerifierBar(
                                 state = state,
+                                player = player,
+                                onStopMainPlayback = { stopPlayback() },
                                 onComplete = { issue, extend -> state = state.completeMeasure(issue, extend) },
+                                onAdaptRange = { shift -> state = state.adaptRangeOctave(shift) },
                             )
                         }
                     }
@@ -2438,7 +2442,10 @@ private fun describeDuration(value: Fraction): String = when (value) {
 @Composable
 private fun VerifierBar(
     state: EditorState,
+    player: TonePlayer,
+    onStopMainPlayback: () -> Unit,
     onComplete: (MeasureTooShort, Boolean) -> Unit,
+    onAdaptRange: (Int) -> Unit,
 ) {
     val palette = LocalFredonnePalette.current
     val issues = state.issues
@@ -2448,7 +2455,15 @@ private fun VerifierBar(
         ?: issues.firstOrNull()
     val shortMeasure = first as? MeasureTooShort
     val completion = shortMeasure?.let { state.melody.measureCompletion(it.measure) }
+    val rangeIssue = first as? OutOfRange
+    val instrument = state.instrument
+    val rangeAdaptation = if (rangeIssue != null && instrument != null) {
+        state.melody.suggestRangeAdaptation(instrument)
+    } else {
+        null
+    }
     var showHelp by remember(shortMeasure, state.melody) { mutableStateOf(false) }
+    var showRangeHelp by remember(rangeIssue, state.melody, instrument) { mutableStateOf(false) }
     val message = when (first) {
         null -> tr("Mesures et tessiture conformes · ${state.tempoBpm} BPM", "Measures and range are fine · ${state.tempoBpm} BPM")
         is MeasureTooShort -> if (possiblePickup && first.measure == 0) {
@@ -2488,7 +2503,18 @@ private fun VerifierBar(
             modifier = Modifier.weight(1f),
         )
         if (completion != null) {
-            TextButton(onClick = { showHelp = true }) { Text(tr("Aide", "Help")) }
+            TextButton(
+                onClick = { showHelp = true },
+                modifier = Modifier.heightIn(min = 48.dp),
+            ) { Text(tr("Aide", "Help")) }
+        } else if (rangeAdaptation != null) {
+            TextButton(
+                onClick = {
+                    onStopMainPlayback()
+                    showRangeHelp = true
+                },
+                modifier = Modifier.heightIn(min = 48.dp),
+            ) { Text(tr("Aide", "Help")) }
         }
         if (issues.size > 1) {
             Text(
@@ -2537,6 +2563,137 @@ private fun VerifierBar(
                 }
             },
             confirmButton = { TextButton(onClick = close) { Text(tr("Fermer", "Close")) } },
+        )
+    }
+
+    if (showRangeHelp && rangeAdaptation != null && instrument != null) {
+        val scope = rememberCoroutineScope()
+        var previewPlaying by remember { mutableStateOf(false) }
+        var previewToken by remember { mutableIntStateOf(0) }
+
+        fun stopPreview() {
+            previewToken++
+            if (previewPlaying) {
+                previewPlaying = false
+                player.stop()
+            }
+        }
+
+        DisposableEffect(Unit) {
+            onDispose { stopPreview() }
+        }
+
+        val close = {
+            stopPreview()
+            showRangeHelp = false
+        }
+        val shift = rangeAdaptation.octaveShift
+        val shiftSign = if (shift > 0) "+" else "-"
+        val shiftCount = abs(shift)
+        val octaveUnit = if (shiftCount == 1) tr("octave", "octave") else tr("octaves", "octaves")
+        val shiftLabel = "$shiftSign$shiftCount $octaveUnit"
+        val outCountText = if (rangeAdaptation.outOfRangeCount == 1) {
+            tr("1 note dépasse la tessiture de l’instrument.", "1 note is outside the instrument’s range.")
+        } else {
+            "${rangeAdaptation.outOfRangeCount} " + tr("notes dépassent la tessiture de l’instrument.", "notes are outside the instrument’s range.")
+        }
+
+        AlertDialog(
+            onDismissRequest = close,
+            title = { Text(tr("Tessiture dépassée", "Out of instrument range")) },
+            text = {
+                Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        "${instrumentLabel(instrument)} · ${tr("Tessiture", "Range")} : " +
+                            "${formatHumPitchFrench(instrument.soundingLow)} – ${formatHumPitchFrench(instrument.soundingHigh)}",
+                    )
+                    Text(outCountText)
+                    if (shift != 0) {
+                        val outcomeText = when (rangeAdaptation.remainingOutOfRange) {
+                            0 -> tr("toutes les notes entrent dans la tessiture.", "all notes fit within the range.")
+                            1 -> tr("1 note restera hors tessiture.", "1 note will remain out of range.")
+                            else -> "${rangeAdaptation.remainingOutOfRange} " + tr("notes resteront hors tessiture.", "notes will remain out of range.")
+                        }
+                        Text("${tr("Proposition :", "Suggestion:")} $shiftLabel — $outcomeText")
+                        Text(
+                            text = tr("L’action reste annulable en une fois.", "This action can be undone in one step."),
+                            color = palette.muted,
+                            fontSize = 12.sp,
+                        )
+                        OutlinedButton(
+                            onClick = {
+                                if (previewPlaying) {
+                                    stopPreview()
+                                } else {
+                                    onStopMainPlayback()
+                                    val token = ++previewToken
+                                    previewPlaying = true
+                                    player.playMelody(
+                                        melody = rangeAdaptation.adaptedMelody,
+                                        bpm = state.effectivePlaybackBpm,
+                                        onEventPlaying = { _, _ -> },
+                                        onFinished = {
+                                            scope.launch(Dispatchers.Main.immediate) {
+                                                if (previewToken == token) {
+                                                    previewPlaying = false
+                                                }
+                                            }
+                                        },
+                                        timbre = ToneSynthesizer.timbreForInstrument(instrument),
+                                        referenceA4Hz = state.tunerReferenceA4Hz,
+                                    )
+                                }
+                            },
+                            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+                        ) {
+                            Icon(
+                                imageVector = if (previewPlaying) Icons.Default.Stop else Icons.Default.PlayArrow,
+                                contentDescription = null,
+                            )
+                            Spacer(Modifier.width(8.dp))
+                            Text(
+                                if (previewPlaying) {
+                                    tr("Arrêter la préécoute", "Stop the preview")
+                                } else {
+                                    tr("Préécouter le décalage", "Preview the octave shift")
+                                },
+                            )
+                        }
+                    } else {
+                        Text(tr("Aucun décalage d’octave ne réduit le nombre de notes hors tessiture.", "No octave shift reduces the number of out-of-range notes."))
+                    }
+                }
+            },
+            confirmButton = {
+                if (shift != 0) {
+                    Button(
+                        onClick = {
+                            stopPreview()
+                            onStopMainPlayback()
+                            onAdaptRange(shift)
+                            showRangeHelp = false
+                        },
+                        modifier = Modifier.heightIn(min = 48.dp),
+                    ) {
+                        Text("${tr("Décaler la mélodie", "Shift the melody")} ($shiftLabel)")
+                    }
+                } else {
+                    TextButton(
+                        onClick = close,
+                        modifier = Modifier.heightIn(min = 48.dp),
+                    ) { Text(tr("Fermer", "Close")) }
+                }
+            },
+            dismissButton = if (shift != 0) {
+                {
+                    TextButton(
+                        onClick = close,
+                        modifier = Modifier.heightIn(min = 48.dp),
+                    ) { Text(tr("Annuler", "Cancel")) }
+                }
+            } else {
+                null
+            },
         )
     }
 }
