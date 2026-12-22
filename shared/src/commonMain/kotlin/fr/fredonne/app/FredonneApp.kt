@@ -104,6 +104,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
@@ -746,7 +749,10 @@ fun FredonneApp(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     AssistChip(
-                        onClick = { showKeyDialog = true },
+                        onClick = {
+                            stopPlayback()
+                            showKeyDialog = true
+                        },
                         label = {
                             Text(tr("Sons réels · ${formatKeyLabel(state.melody.key)} (${state.melody.time.beats}/${state.melody.time.unit})", "Concert pitch · ${formatKeyLabel(state.melody.key)} (${state.melody.time.beats}/${state.melody.time.unit})"))
                         },
@@ -1077,9 +1083,12 @@ fun FredonneApp(
 
     if (showKeyDialog) {
         KeyAndTransposeDialog(
-            state = state,
+            original = state,
             onDismiss = { showKeyDialog = false },
-            onUpdateState = { state = it },
+            onApply = {
+                state = it
+                showKeyDialog = false
+            },
         )
     }
 
@@ -2802,13 +2811,32 @@ private fun PianoKey(
     }
 }
 
+internal class TranspositionTrial(
+    val original: EditorState,
+    val preview: EditorState = original,
+) {
+    fun update(change: EditorState.() -> EditorState): TranspositionTrial {
+        val next = preview.change()
+        if (next.melody == original.melody && next.lowerVoice == original.lowerVoice) {
+            return TranspositionTrial(original)
+        }
+        // Seule la première modification fournit le point de retour de tout l’essai.
+        return TranspositionTrial(original, if (preview === original) next else next.copy(undoStack = preview.undoStack))
+    }
+}
+
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
 private fun KeyAndTransposeDialog(
-    state: EditorState,
+    original: EditorState,
     onDismiss: () -> Unit,
-    onUpdateState: (EditorState) -> Unit,
+    onApply: (EditorState) -> Unit,
 ) {
     val palette = LocalFredonnePalette.current
+    var trial by remember(original) { mutableStateOf(TranspositionTrial(original)) }
+    val state = trial.preview
+    fun edit(change: EditorState.() -> EditorState) { trial = trial.update(change) }
+    val changed = state !== trial.original
     var selectedDirection by remember { mutableStateOf(Direction.NEAREST) }
     val keys = listOf(
         Triple(Step.C, 0, tr("Do majeur", "C major")),
@@ -2823,12 +2851,44 @@ private fun KeyAndTransposeDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text(tr("Tonalité, chiffrage & transposition", "Key, time signature & transposition")) },
+        containerColor = palette.card,
+        title = {
+            Text(
+                if (changed) tr("Essai · ${formatKeyLabel(state.soundingKey)}", "Preview · ${formatKeyLabel(state.soundingKey)}")
+                else tr("Tonalité et mesure", "Key and meter"),
+                fontSize = 20.sp,
+                color = palette.ink,
+            )
+        },
         text = {
             Column(
                 modifier = Modifier.verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
+                fun summary(editor: EditorState): String {
+                    val first = editor.melody.measures.asSequence().flatMap { it.events.asSequence() }
+                        .filterIsInstance<Note>().firstOrNull()
+                    val time = editor.melody.time
+                    return formatKeyLabel(editor.soundingKey) + " · ${time.beats}/${time.unit}" +
+                        (first?.let { " · ${formatHumPitchFrench(it.pitch)}" } ?: "")
+                }
+                Column(
+                    modifier = Modifier.fillMaxWidth().background(palette.paperTint, RoundedCornerShape(12.dp))
+                        .padding(12.dp).semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite },
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    Text(tr("Sons réels · tonalité, mesure, première note", "Concert pitch · key, meter, first note"), color = palette.muted, fontSize = 13.sp)
+                    if (changed) Text(tr("Avant · ", "Before · ") + summary(original), color = palette.muted)
+                    Text(summary(state), color = palette.ink, fontWeight = FontWeight.SemiBold)
+                    if (state.isTransposingInstrument) {
+                        Text(tr("Écrit · ", "Written · ") + formatKeyLabel(state.writtenKey), color = palette.sage)
+                    }
+                }
+                Text(
+                    tr("Seul le bouton « Appliquer » modifie la partition.", "Only Apply changes the score."),
+                    color = palette.ink,
+                    fontSize = 14.sp,
+                )
                 Text(
                     tr("Ajuster la hauteur à l'oreille (voix / confort) :", "Adjust the pitch by ear (voice / comfort):"),
                     fontWeight = FontWeight.Medium,
@@ -2839,28 +2899,28 @@ private fun KeyAndTransposeDialog(
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
                     OutlinedButton(
-                        onClick = { onUpdateState(state.transposeSemitones(-2)) },
+                        onClick = { edit { transposeSemitones(-2) } },
                         modifier = Modifier.weight(1f),
                         contentPadding = PaddingValues(horizontal = 4.dp, vertical = 6.dp),
                     ) {
                         Text(tr("-1 ton", "-1 tone"), fontSize = 12.sp)
                     }
                     OutlinedButton(
-                        onClick = { onUpdateState(state.transposeSemitones(-1)) },
+                        onClick = { edit { transposeSemitones(-1) } },
                         modifier = Modifier.weight(1f),
                         contentPadding = PaddingValues(horizontal = 4.dp, vertical = 6.dp),
                     ) {
                         Text(tr("-½ ton", "-½ tone"), fontSize = 12.sp)
                     }
                     OutlinedButton(
-                        onClick = { onUpdateState(state.transposeSemitones(1)) },
+                        onClick = { edit { transposeSemitones(1) } },
                         modifier = Modifier.weight(1f),
                         contentPadding = PaddingValues(horizontal = 4.dp, vertical = 6.dp),
                     ) {
                         Text(tr("+½ ton", "+½ tone"), fontSize = 12.sp)
                     }
                     OutlinedButton(
-                        onClick = { onUpdateState(state.transposeSemitones(2)) },
+                        onClick = { edit { transposeSemitones(2) } },
                         modifier = Modifier.weight(1f),
                         contentPadding = PaddingValues(horizontal = 4.dp, vertical = 6.dp),
                     ) {
@@ -2869,13 +2929,13 @@ private fun KeyAndTransposeDialog(
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedButton(
-                        onClick = { onUpdateState(state.transposeOctave(up = false)) },
+                        onClick = { edit { transposeOctave(up = false) } },
                         modifier = Modifier.weight(1f),
                     ) {
                         Text("-1 octave")
                     }
                     OutlinedButton(
-                        onClick = { onUpdateState(state.transposeOctave(up = true)) },
+                        onClick = { edit { transposeOctave(up = true) } },
                         modifier = Modifier.weight(1f),
                     ) {
                         Text("+1 octave")
@@ -2883,7 +2943,7 @@ private fun KeyAndTransposeDialog(
                 }
                 HorizontalDivider()
                 Text(tr("Transposer la mélodie vers une tonalité :", "Transpose the melody to a key:"), fontWeight = FontWeight.Medium, fontSize = 13.sp)
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     listOf(
                         Direction.NEAREST to tr("Plus proche", "Nearest"),
                         Direction.UP to tr("Monter ↑", "Up ↑"),
@@ -2899,15 +2959,21 @@ private fun KeyAndTransposeDialog(
                 keys.forEach { (step, alter, label) ->
                     val isCurrent = state.melody.key.tonicStep == step && state.melody.key.tonicAlter == alter
                     OutlinedButton(
-                        onClick = { onUpdateState(state.transposeToKey(step, alter, selectedDirection)) },
-                        modifier = Modifier.fillMaxWidth(),
-                        border = BorderStroke(1.dp, if (isCurrent) palette.sage else palette.borderStrong),
+                        onClick = { edit { transposeToKey(step, alter, selectedDirection) } },
+                        modifier = Modifier.fillMaxWidth().semantics { selected = isCurrent },
+                        border = BorderStroke(if (isCurrent) 2.dp else 1.dp, if (isCurrent) palette.sage else palette.borderStrong),
                     ) {
-                        Text(label, color = if (isCurrent) palette.sage else palette.ink)
+                        Text(
+                            if (state.melody.key.mode == Mode.MINOR) {
+                                formatKeyLabel(Key(step, alter, Mode.MINOR))
+                            } else label,
+                            color = if (isCurrent) palette.sage else palette.ink,
+                            fontWeight = if (isCurrent) FontWeight.Bold else FontWeight.Normal,
+                        )
                     }
                 }
                 OutlinedButton(
-                    onClick = { onUpdateState(state.applyDetectedKey()) },
+                    onClick = { edit { applyDetectedKey() } },
                     modifier = Modifier.fillMaxWidth(),
                     border = BorderStroke(1.dp, palette.sage.copy(alpha = 0.6f)),
                 ) {
@@ -2919,11 +2985,11 @@ private fun KeyAndTransposeDialog(
                 }
                 HorizontalDivider()
                 Text(tr("Chiffrage de mesure :", "Time signature:"), fontWeight = FontWeight.Medium, fontSize = 13.sp)
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     signatures.forEach { (b, u) ->
                         FilterChip(
                             selected = state.melody.time.beats == b && state.melody.time.unit == u,
-                            onClick = { onUpdateState(state.setTimeSignature(b, u)) },
+                            onClick = { edit { setTimeSignature(b, u) } },
                             label = { Text("$b/$u") },
                         )
                     }
@@ -2931,7 +2997,12 @@ private fun KeyAndTransposeDialog(
             }
         },
         confirmButton = {
-            TextButton(onClick = onDismiss) { Text(tr("Fermer", "Close")) }
+            Button(enabled = changed, onClick = { onApply(state) }) { Text(tr("Appliquer", "Apply")) }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text(if (changed) tr("Annuler", "Cancel") else tr("Fermer", "Close"))
+            }
         },
     )
 }
