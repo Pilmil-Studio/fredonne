@@ -592,6 +592,17 @@ data class EditorState(
         return base.mapVoices { it.transposed(interval) }
     }
 
+    /**
+     * Décale la mélodie principale (voix 1, contrôlée par [issues]) de [octaveShift] octaves
+     * en une seule opération annulable, sans modifier la voix 2 ni les réglages de saisie.
+     */
+    fun adaptRangeOctave(octaveShift: Int): EditorState {
+        val shift = octaveShift.coerceIn(-4, 4)
+        if (shift == 0) return this
+        val interval = Interval(7 * shift, 12 * shift)
+        return pushUndo().copy(melody = melody.transposed(interval))
+    }
+
     fun setInstrument(instrument: Instrument?): EditorState = copy(instrument = instrument)
 
     fun setTempo(bpm: Int): EditorState = copy(tempoBpm = bpm.coerceIn(30, 240))
