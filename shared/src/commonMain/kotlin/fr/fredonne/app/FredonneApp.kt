@@ -272,8 +272,12 @@ fun FredonneApp(
     // Le fichier de session fait foi pour le contenu comme pour l'identifiant.
     val restored = remember { if (initialEditorState == null) autosaver.restore() else null }
     var currentScoreId by remember { mutableStateOf(restored?.id) }
-    var showSaveError by remember { mutableStateOf(false) }
-    var lastWriteFailed by remember { mutableStateOf(false) }
+    var showSaveError by rememberSaveable { mutableStateOf(false) }
+    var lastWriteFailed by rememberSaveable { mutableStateOf(false) }
+    var showSavedBriefly by remember { mutableStateOf(false) }
+    var lastSavedSnapshot by remember {
+        mutableStateOf(restored?.state?.copy(undoStack = emptyList(), redoStack = emptyList()))
+    }
     var showLibraryScreen by rememberSaveable { mutableStateOf(false) }
     // Relue d'emblée si la bibliothèque était ouverte avant une rotation.
     var libraryEntries by remember {
@@ -296,14 +300,33 @@ fun FredonneApp(
     val persistenceEnabled = initialEditorState == null
 
     fun applyResult(result: AutosaveResult): Boolean {
+        val hadFailed = lastWriteFailed
         currentScoreId = result.score.id
         lastWriteFailed = !result.saved
-        if (lastWriteFailed) showSaveError = true
+        if (lastWriteFailed) {
+            showSavedBriefly = false
+            showSaveError = true
+        } else {
+            showSaveError = false
+            val snapshot = result.score.state.copy(undoStack = emptyList(), redoStack = emptyList())
+            val changed = lastSavedSnapshot != snapshot
+            lastSavedSnapshot = snapshot
+            if (persistenceEnabled && onboarded && (hadFailed || (changed && result.score.id != null))) {
+                showSavedBriefly = true
+            }
+        }
         return result.saved
     }
 
     fun persist(): Boolean = !persistenceEnabled || !onboarded ||
         applyResult(autosaver.save(CurrentScore(currentScoreId, state)))
+
+    LaunchedEffect(showSavedBriefly) {
+        if (showSavedBriefly) {
+            delay(2500L)
+            showSavedBriefly = false
+        }
+    }
 
     // Enregistrement automatique : regroupé sur un court délai, forcé à la mise en arrière-plan.
     val persistable = state.copy(undoStack = emptyList(), redoStack = emptyList())
@@ -552,27 +575,44 @@ fun FredonneApp(
                     titleContentColor = palette.ink,
                 ),
                 title = {
-                    Column {
+                    Column(
+                        modifier = if (lastWriteFailed) {
+                            Modifier
+                                .heightIn(min = 48.dp)
+                                .clickable(
+                                    role = Role.Button,
+                                    onClickLabel = tr("Enregistrer à nouveau", "Save again"),
+                                ) { persist() }
+                        } else {
+                            Modifier
+                        },
+                        verticalArrangement = Arrangement.Center,
+                    ) {
                         Text(
-                            text = if (lastWriteFailed) tr("Échec de l’enregistrement", "Save failed") else state.title.ifBlank { "Fredonne" },
-                            color = if (lastWriteFailed) palette.warnAmber else palette.ink,
+                            text = state.title.ifBlank { "Fredonne" },
+                            color = palette.ink,
                             fontWeight = FontWeight.SemiBold,
                             fontSize = 19.sp,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )
                         Text(
-                            text = (
-                                if (state.isTransposingInstrument) {
-                                    tr("Écrit : ${formatKeyLabel(state.writtenKey)}", "Written: ${formatKeyLabel(state.writtenKey)}") +
-                                        tr(" · Réel : ${formatKeyLabel(state.soundingKey)}", " · Concert: ${formatKeyLabel(state.soundingKey)}")
-                                } else {
-                                    formatKeyLabel(state.displayedMelody.key)
-                                }
-                                ) + " · ${state.melody.time.beats}/${state.melody.time.unit}" +
-                                (state.instrument?.let { " · ${instrumentLabel(it)}" } ?: tr(" · Sons réels (Ut)", " · Concert pitch (C)")),
+                            text = if (lastWriteFailed) {
+                                tr("Échec de l’enregistrement", "Save failed") + " · " + tr("Réessayer", "Retry")
+                            } else {
+                                (if (showSavedBriefly) tr("Enregistré", "Saved") + " · " else "") +
+                                    (
+                                        if (state.isTransposingInstrument) {
+                                            tr("Écrit : ${formatKeyLabel(state.writtenKey)}", "Written: ${formatKeyLabel(state.writtenKey)}") +
+                                                tr(" · Réel : ${formatKeyLabel(state.soundingKey)}", " · Concert: ${formatKeyLabel(state.soundingKey)}")
+                                        } else {
+                                            formatKeyLabel(state.displayedMelody.key)
+                                        }
+                                        ) + " · ${state.melody.time.beats}/${state.melody.time.unit}" +
+                                    (state.instrument?.let { " · ${instrumentLabel(it)}" } ?: tr(" · Sons réels (Ut)", " · Concert pitch (C)"))
+                            },
                             fontSize = 12.sp,
-                            color = palette.muted,
+                            color = if (lastWriteFailed) palette.warnAmber else if (showSavedBriefly) palette.sage else palette.muted,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )
@@ -1230,7 +1270,7 @@ fun FredonneApp(
                 val result = autosaver.delete(entry.id, CurrentScore(currentScoreId, state), blank)
                 if (!result.saved) {
                     libraryError = tr("La partition n’a pas été mise à la corbeille. Vérifiez l’espace disponible, puis réessayez.", "The score was not moved to the trash. Check the available storage, then try again.")
-                } else if (applyResult(result) && wasOpen) {
+                } else if (wasOpen && applyResult(result)) {
                     stopPlayback()
                     state = result.score.state
                 }

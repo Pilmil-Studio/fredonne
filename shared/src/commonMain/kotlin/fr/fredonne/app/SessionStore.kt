@@ -27,18 +27,23 @@ data class CurrentScore(val id: String?, val state: EditorState)
 /** Reprise et sauvegarde de la partition courante, indépendamment de la plateforme. */
 class SessionRepository(private val store: SessionStore) {
 
+    var lastReadFailed: Boolean = false
+        private set
+
     /** Dernière partition enregistrée, ou null (aucune, ou fichier illisible mis de côté). */
     fun load(): EditorState? = loadScore()?.state
 
     fun loadScore(): CurrentScore? {
+        lastReadFailed = false
         val text = try {
             store.read()
-        } catch (e: Exception) {
+        } catch (_: Exception) {
+            lastReadFailed = true
             return null
         } ?: return null
         return try {
             CurrentScore(EditorSessionCodec.decodeScoreId(text), EditorSessionCodec.decode(text))
-        } catch (e: Exception) {
+        } catch (_: Exception) {
             try {
                 store.setAsideCorrupt()
             } catch (_: Exception) {
@@ -72,9 +77,16 @@ class ScoreAutosaver(
     private val library: ScoreLibraryRepository,
 ) {
 
+    private var preserveUnreadableSession = false
+
     /** Reprise au démarrage. Une session sans identifiant reprend celui d'une entrée identique. */
     fun restore(): CurrentScore? {
-        val current = session.loadScore() ?: return null
+        val current = session.loadScore()
+        if (current == null) {
+            preserveUnreadableSession = session.lastReadFailed
+            return null
+        }
+        preserveUnreadableSession = false
         if (current.id != null || !current.state.isWorthKeeping()) return current
         val twin = try {
             library.list().firstOrNull { it.state.hasSameContentAs(current.state) }
@@ -86,22 +98,30 @@ class ScoreAutosaver(
 
     /** Un brouillon reçoit son entrée dès qu'il a un contenu à conserver. */
     fun save(current: CurrentScore): AutosaveResult {
+        if (preserveUnreadableSession && current.id == null && !current.state.isWorthKeeping()) {
+            return AutosaveResult(current, saved = false)
+        }
         val id = try {
             current.id ?: if (current.state.isWorthKeeping()) library.newId() else null
         } catch (_: Exception) {
             return AutosaveResult(current, saved = false)
         }
         val saved = session.save(current.state, id) && (id == null || library.write(id, current.state))
+        if (saved) preserveUnreadableSession = false
         return AutosaveResult(current.copy(id = id), saved)
     }
 
     /** Passe de [from] à [to] ; en cas d'échec d'écriture, on reste sur [from]. */
     fun switch(from: CurrentScore, to: CurrentScore): AutosaveResult {
-        val previous = save(from)
+        val skipBlankFrom = preserveUnreadableSession && from.id == null && !from.state.isWorthKeeping() &&
+            (to.id != null || to.state.isWorthKeeping())
+        val previous = if (skipBlankFrom) AutosaveResult(from, saved = true) else save(from)
         if (!previous.saved) return previous
         val next = save(to)
         if (next.saved) return next
-        session.save(previous.score.state, previous.score.id)
+        if (!skipBlankFrom) {
+            session.save(previous.score.state, previous.score.id)
+        }
         return AutosaveResult(previous.score, saved = false)
     }
 

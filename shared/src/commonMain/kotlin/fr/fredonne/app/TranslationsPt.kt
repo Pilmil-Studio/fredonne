@@ -76,6 +76,7 @@ internal val TRANSLATIONS_PT: Map<String, String> = mapOf(
     "Ex. Valse en La mineur" to "Ex. Valsa em Lá menor",
     "Mettre à jour" to "Atualizar",
     "Enregistrer" to "Guardar",
+    "Enregistré" to "Guardado",
     "Copie" to "Cópia",
     "Aucune partition enregistrée pour l'instant. Donnez un titre ci-dessus puis touchez « Enregistrer »." to "Ainda não há partituras guardadas. Escreva um título acima e toque em «Guardar».",
     "1 mesure" to "1 compasso",

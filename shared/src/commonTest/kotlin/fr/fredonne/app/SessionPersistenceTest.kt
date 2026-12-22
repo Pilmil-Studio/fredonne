@@ -23,8 +23,15 @@ private class FakeSessionStore(var content: String? = null) : SessionStore {
     var writes = 0
     var asideCalls = 0
     var asideContent: String? = null
+    var failReads = 0
 
-    override fun read(): String? = content
+    override fun read(): String? {
+        if (failReads > 0) {
+            failReads--
+            throw IllegalStateException("lecture impossible")
+        }
+        return content
+    }
     override fun write(text: String) {
         writes++
         content = text
@@ -306,5 +313,65 @@ class SessionPersistenceTest {
         val restored = EditorSessionCodec.decode(text)
         assertEquals(2, restored.lowerVoice!!.measures.size)
         assertEquals(listOf(Rest(Durations.WHOLE)), restored.lowerVoice!!.measures[1].events)
+    }
+
+    @Test
+    fun `une erreur de lecture au demarrage ne fait pas ecraser la session par un brouillon vide`() {
+        val original = EditorSessionCodec.encode(draft(tempo = 108))
+        val session = FakeSessionStore(original).apply { failReads = 1 }
+        val library = FakeLibraryStore()
+        val autosaver = autosaver(session, library)
+
+        assertNull(autosaver.restore())
+        assertEquals(0, session.asideCalls)
+
+        val blankSave = autosaver.save(CurrentScore(null, EditorState()))
+        assertFalse(blankSave.saved)
+        assertEquals(0, session.writes)
+        assertEquals(original, session.content)
+
+        val recovered = assertNotNull(autosaver.restore())
+        assertEquals(108, recovered.state.tempoBpm)
+    }
+
+    @Test
+    fun `apres un echec d ecriture puis reessai la partition garde son identifiant et sa derniere version`() {
+        val session = FakeSessionStore()
+        val library = FakeLibraryStore()
+        val autosaver = autosaver(session, library)
+
+        val first = autosaver.save(CurrentScore(null, draft(tempo = 96)))
+        assertTrue(first.saved)
+        val id = assertNotNull(first.score.id)
+
+        library.failWrites = true
+        val failed = autosaver.save(CurrentScore(id, draft(tempo = 128)))
+        assertFalse(failed.saved)
+        assertEquals(id, failed.score.id)
+
+        library.failWrites = false
+        val retried = autosaver.save(failed.score)
+        assertTrue(retried.saved)
+        assertEquals(id, retried.score.id)
+        assertEquals(1, library.files.size)
+        assertEquals(128, ScoreLibraryRepository(library).load(id)?.tempoBpm)
+        assertEquals(128, autosaver.restore()?.state?.tempoBpm)
+    }
+
+    @Test
+    fun `un echec de lecture au demarrage n empeche pas d ouvrir une partition de la bibliotheque`() {
+        val session = FakeSessionStore(EditorSessionCodec.encode(draft(tempo = 90))).apply { failReads = 1 }
+        val library = FakeLibraryStore()
+        library.write("existant", EditorSessionCodec.encode(draft(tempo = 112)))
+        val autosaver = autosaver(session, library)
+
+        assertNull(autosaver.restore())
+        val switched = autosaver.switch(
+            CurrentScore(null, EditorState()),
+            CurrentScore("existant", draft(tempo = 112)),
+        )
+        assertTrue(switched.saved)
+        assertEquals("existant", switched.score.id)
+        assertEquals(112, autosaver.restore()?.state?.tempoBpm)
     }
 }
