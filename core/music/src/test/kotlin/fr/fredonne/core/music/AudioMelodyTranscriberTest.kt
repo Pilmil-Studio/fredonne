@@ -11,12 +11,62 @@ import kotlin.test.assertTrue
 
 class AudioMelodyTranscriberTest {
 
-    private fun synthTone(freqHz: Double, durationSec: Double, sampleRate: Int = 16_000): FloatArray {
+    private fun synthTone(
+        freqHz: Double,
+        durationSec: Double,
+        sampleRate: Int = 16_000,
+        amplitude: Double = 1.0,
+    ): FloatArray {
         val count = (durationSec * sampleRate).toInt()
         return FloatArray(count) { i ->
             val t = i.toDouble() / sampleRate
             // Fondamentale + 2e harmonique pour simuler une voix / instrument à vent
-            (0.6 * sin(2.0 * PI * freqHz * t) + 0.25 * sin(2.0 * PI * 2.0 * freqHz * t)).toFloat()
+            (amplitude * (0.6 * sin(2.0 * PI * freqHz * t) + 0.25 * sin(2.0 * PI * 2.0 * freqHz * t))).toFloat()
+        }
+    }
+
+    private fun synthNoise(
+        durationSec: Double,
+        amplitude: Double,
+        sampleRate: Int = 16_000,
+        seedStart: Int = 1234567,
+    ): FloatArray {
+        val count = (durationSec * sampleRate).toInt()
+        var seed = seedStart
+        return FloatArray(count) {
+            seed = (seed * 1103515245 + 12345) and 0x7fffffff
+            (((seed / 2147483647.0) * 2.0 - 1.0) * amplitude).toFloat()
+        }
+    }
+
+    @Test
+    fun `une erreur octave de deux trames ne raccourcit pas une tenue près du seuil de quantification`() {
+        val low = PitchEstimate(440.0, 69.0, 69, 0, 0.99, 0.3)
+        val high = PitchEstimate(880.0, 81.0, 81, 0, 0.99, 0.3)
+        fun notes(frames: List<PitchEstimate>) = AudioMelodyTranscriber()
+            .transcribeEstimatesWithStatus(frames, bpm = 120)
+            .melody.measures.flatMap { it.events }.filterIsInstance<Note>()
+        for ((held, glitch) in listOf(low to high, high to low)) {
+            val reference = notes(List(20) { held })
+            assertEquals(Durations.QUARTER, reference.single().written)
+            assertEquals(reference, notes(List(20) { if (it in 9..10) glitch else held }))
+            val leap = notes(List(30) { if (it in 10..19) glitch else held })
+            assertEquals(listOf(held.nearestMidi, glitch.nearestMidi, held.nearestMidi), leap.map { it.pitch.midi })
+        }
+    }
+
+    @Test
+    fun `les estimations PCM sont reutilisables avec une autre grille`() {
+        val transcriber = AudioMelodyTranscriber()
+        val pcm = synthTone(440.0, 0.4)
+        val estimates = transcriber.estimatePcm(pcm)
+
+        for (denominator in listOf(4, 8, 16)) {
+            val grid = Fraction.of(1, denominator)
+            val direct = transcriber.transcribePcmWithStatus(pcm, bpm = 120, grid = grid)
+            val reused = transcriber.transcribeEstimatesWithStatus(estimates, bpm = 120, grid = grid)
+            assertEquals(MelodyTranscriptionStatus.RELIABLE, reused.status)
+            assertEquals(direct, reused)
         }
     }
 
@@ -132,5 +182,88 @@ class AudioMelodyTranscriberTest {
         assertEquals(Fraction.of(1, 1), melody.measures[0].events.fold(Fraction.ZERO) { a, e -> a + e.length })
         assertEquals(Fraction.of(1, 1), melody.measures[1].events.fold(Fraction.ZERO) { a, e -> a + e.length })
         assertTrue(melody.measures[1].events.last() is Rest)
+    }
+
+    @Test
+    fun `transcribePcmWithStatus rejette le bruit pur aperiodique`() {
+        val noise = synthNoise(durationSec = 1.0, amplitude = 0.35)
+        val result = AudioMelodyTranscriber().transcribePcmWithStatus(noise)
+
+        assertEquals(MelodyTranscriptionStatus.UNRELIABLE, result.status)
+        assertFalse(result.isReliable)
+        assertTrue(result.melody.measures.isEmpty())
+        assertTrue(result.activeFrameCount > 0)
+    }
+
+    @Test
+    fun `transcribePcmWithStatus accepte une voix douce sans ecarter les faibles amplitudes`() {
+        val softVoice = synthTone(261.63, 0.5, amplitude = 0.03) +
+            synthTone(329.63, 0.5, amplitude = 0.03)
+        val result = AudioMelodyTranscriber().transcribePcmWithStatus(
+            pcm = softVoice,
+            bpm = 120,
+            grid = Fraction.of(1, 4),
+        )
+
+        assertEquals(MelodyTranscriptionStatus.RELIABLE, result.status)
+        assertTrue(result.isReliable)
+        val midis = result.melody.measures.flatMap { it.events }.filterIsInstance<Note>().map { it.pitch.midi }
+        assertEquals(listOf(60, 64), midis)
+    }
+
+    @Test
+    fun `transcribePcmWithStatus accepte une phrase avec silences longs`() {
+        val longPause = FloatArray(20_000) { 0.002f }
+        val pcm = FloatArray(16_000) +
+            synthTone(261.63, 0.4, amplitude = 0.15) +
+            longPause +
+            synthTone(293.66, 0.4, amplitude = 0.15) +
+            FloatArray(16_000)
+
+        val result = AudioMelodyTranscriber().transcribePcmWithStatus(
+            pcm = pcm,
+            bpm = 120,
+            grid = Fraction.of(1, 4),
+        )
+
+        assertEquals(MelodyTranscriptionStatus.RELIABLE, result.status)
+        val events = result.melody.measures.flatMap { it.events }
+        assertEquals(listOf(60, 62), events.filterIsInstance<Note>().map { it.pitch.midi })
+        assertTrue(events.any { it is Rest })
+    }
+
+    @Test
+    fun `transcribePcmWithStatus rejette un signal mele de bruit fort`() {
+        val tone = synthTone(261.63, 1.0, amplitude = 0.30)
+        val noise = synthNoise(durationSec = 1.0, amplitude = 0.15)
+        val simultaneousMix = FloatArray(tone.size) { i -> tone[i] + noise[i] }
+
+        val simultaneousResult = AudioMelodyTranscriber().transcribePcmWithStatus(simultaneousMix)
+        assertEquals(MelodyTranscriptionStatus.UNRELIABLE, simultaneousResult.status)
+        assertTrue(simultaneousResult.melody.measures.isEmpty())
+
+        val alternatingMix = synthNoise(durationSec = 1.0, amplitude = 0.25) +
+            synthTone(329.63, 0.3, amplitude = 0.25) +
+            synthNoise(durationSec = 1.0, amplitude = 0.25)
+        val alternatingResult = AudioMelodyTranscriber().transcribePcmWithStatus(alternatingMix)
+        assertEquals(MelodyTranscriptionStatus.UNRELIABLE, alternatingResult.status)
+        assertTrue(alternatingResult.melody.measures.isEmpty())
+    }
+
+    @Test
+    fun `transcribeEstimatesWithStatus rejette faible confiance et instabilite de hauteur`() {
+        val transcriber = AudioMelodyTranscriber()
+
+        val lowConfidence = List(15) { PitchEstimate(261.63, 60.0, 60, 0, 0.65, 0.15) }
+        val lowConfResult = transcriber.transcribeEstimatesWithStatus(lowConfidence)
+        assertEquals(MelodyTranscriptionStatus.UNRELIABLE, lowConfResult.status)
+        assertTrue(lowConfResult.melody.measures.isEmpty())
+
+        val erratic = listOf(60, 72, 55, 67, 50).flatMap { midi ->
+            List(3) { PitchEstimate(261.63, midi.toDouble(), midi, 0, 0.95, 0.15) }
+        }
+        val erraticResult = transcriber.transcribeEstimatesWithStatus(erratic)
+        assertEquals(MelodyTranscriptionStatus.UNRELIABLE, erraticResult.status)
+        assertTrue(erraticResult.melody.measures.isEmpty())
     }
 }

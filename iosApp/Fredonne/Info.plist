@@ -25,7 +25,7 @@
 	<key>LSRequiresIPhoneOS</key>
 	<true/>
 	<key>NSCameraUsageDescription</key>
-	<string>Fredonne utilise la caméra uniquement pour scanner les QR codes de partitions hors-ligne.</string>
+	<string>Fredonne utilise la caméra uniquement pour scanner les QR codes de partitions et photographier une partition, hors ligne.</string>
 	<key>NSMicrophoneUsageDescription</key>
 	<string>Fredonne utilise le microphone uniquement pour l'accordeur chromatique et la transcription mélodique hors-ligne.</string>
 	<key>UILaunchScreen</key>

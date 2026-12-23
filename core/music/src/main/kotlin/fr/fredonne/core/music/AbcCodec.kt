@@ -25,7 +25,7 @@ object AbcCodec {
         sb.appendLine("T:$safeTitle")
         sb.appendLine("M:${melody.time.beats}/${melody.time.unit}")
         sb.appendLine("L:1/8")
-        sb.appendLine("Q:1/4=${tempoBpm.coerceIn(40, 200)}")
+        sb.appendLine("Q:1/4=${tempoBpm.coerceIn(30, 240)}")
         if (instrument != null) {
             sb.appendLine("$INSTRUMENT_DIRECTIVE${instrument.id}")
         }
@@ -208,7 +208,7 @@ object AbcCodec {
         val eqIdx = raw.indexOf('=')
         val numPart = if (eqIdx >= 0) raw.substring(eqIdx + 1) else raw
         val bpm = numPart.trim().takeWhile { it.isDigit() }.toIntOrNull() ?: 96
-        return bpm.coerceIn(40, 200)
+        return bpm.coerceIn(30, 240)
     }
 
     private fun parseKey(raw: String): Key {

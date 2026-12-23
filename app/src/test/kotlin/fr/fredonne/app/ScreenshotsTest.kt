@@ -3,6 +3,7 @@ package fr.fredonne.app
 import app.cash.paparazzi.DeviceConfig
 import app.cash.paparazzi.Paparazzi
 import fr.fredonne.core.music.Instruments
+import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import java.util.Locale
@@ -17,6 +18,12 @@ class ScreenshotsTest {
 
     init {
         Locale.setDefault(Locale.FRENCH)
+    }
+
+    @Before
+    fun langueFrancaise() {
+        Locale.setDefault(Locale.FRENCH)
+        Strings.language = AppLanguage.FR
     }
 
     @Test

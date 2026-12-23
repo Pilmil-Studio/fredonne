@@ -5,6 +5,10 @@ on:
   pull_request:
   workflow_dispatch:
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   tests:
     runs-on: ubuntu-latest
@@ -24,3 +28,13 @@ jobs:
           gradle-version: "8.11.1"
       - name: Tests du moteur musical, de l'application et lint
         run: ./gradlew :core:music:jvmTest :shared:testDebugUnitTest :app:testDebugUnitTest :app:lintDebug --console=plain
+      - name: Résumer les mesures de la dictée
+        if: always() && !cancelled()
+        run: python3 scripts/mesures-dictee.py
+      - name: Conserver les mesures de la dictée
+        if: always() && !cancelled()
+        uses: actions/upload-artifact@v4
+        with:
+          name: mesures-dictee
+          path: core/music/build/mesures-dictee.json
+          if-no-files-found: warn

@@ -72,18 +72,32 @@ actual class TonePlayer {
         onFinished: () -> Unit,
         timbre: InstrumentTimbre,
         referenceA4Hz: Double,
+        click: ClickOptions,
+        lowerVoice: Melody?,
     ) {
         stop()
         val gen = ++melodyGeneration
         playingFlag = true
         val bgQueue = dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT.toLong(), 0u)
         dispatch_async(bgQueue) {
-            val (pcm, timings) = ToneSynthesizer.synthesizeMelody(
-                melody = melody,
-                bpm = bpm,
-                timbre = timbre,
-                referenceA4Hz = referenceA4Hz,
-            )
+            val (pcm, timings) = if (lowerVoice == null) {
+                ToneSynthesizer.synthesizeMelody(
+                    melody = melody,
+                    bpm = bpm,
+                    timbre = timbre,
+                    referenceA4Hz = referenceA4Hz,
+                    click = click,
+                )
+            } else {
+                ToneSynthesizer.synthesizeTwoVoices(
+                    upper = melody,
+                    lower = lowerVoice,
+                    bpm = bpm,
+                    timbre = timbre,
+                    referenceA4Hz = referenceA4Hz,
+                    click = click,
+                )
+            }
             val wav = if (pcm.isNotEmpty() && timings.isNotEmpty()) {
                 ToneSynthesizer.pcm16ToWav(pcm)
             } else {
@@ -122,14 +136,17 @@ actual class TonePlayer {
                         return@scheduledTimerWithTimeInterval
                     }
                     val currentMs = (player.currentTime * 1000.0).toLong()
-                    var activeIdx = 0
-                    for (i in timings.indices) {
-                        if (timings[i].startMs <= currentMs) activeIdx = i else break
-                    }
-                    if (activeIdx != lastReportedIdx) {
-                        lastReportedIdx = activeIdx
-                        val timing = timings[activeIdx]
-                        onEventPlaying(timing.measureIndex, timing.eventIndex)
+                    // Pendant le décompte, rien n'est surligné
+                    if (currentMs >= timings[0].startMs) {
+                        var activeIdx = 0
+                        for (i in timings.indices) {
+                            if (timings[i].startMs <= currentMs) activeIdx = i else break
+                        }
+                        if (activeIdx != lastReportedIdx) {
+                            lastReportedIdx = activeIdx
+                            val timing = timings[activeIdx]
+                            onEventPlaying(timing.measureIndex, timing.eventIndex)
+                        }
                     }
                     if (!player.isPlaying()) {
                         timer?.invalidate()

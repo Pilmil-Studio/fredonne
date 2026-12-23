@@ -4,6 +4,10 @@ import Shared
 
 @main
 struct FredonneApp: App {
+    init() {
+        IosOmrOnnxRegistry.shared.engine = OnnxOmrEngine()
+    }
+
     var body: some Scene {
         WindowGroup {
             ContentView()

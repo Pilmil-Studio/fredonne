@@ -9,6 +9,15 @@ import kotlin.test.assertTrue
 class FormatsCodecEdgeTest {
 
     @Test
+    fun titrePdfAvecAccentsEtLongueurLimitee() {
+        val melody = Melody(Key(Step.C, 0, Mode.MAJOR), TimeSignature(4, 4), emptyList())
+        val pdf = ScorePdfGenerator.generate(melody, title = "À l’Œuvre « été »").decodeToString()
+        assertTrue(pdf.contains("(\\300 l\\222\\214uvre \\253 \\351t\\351 \\273) Tj"))
+        val long = ScorePdfGenerator.generate(melody, title = "W".repeat(200)).decodeToString()
+        assertTrue(long.contains("W\\205) Tj"))
+    }
+
+    @Test
     fun `MusicXmlCodec ignore chord et grace resout transpose sans instrument-name et gere clef-octave-change`() {
         val externalXml = """
             <?xml version="1.0" encoding="UTF-8"?>

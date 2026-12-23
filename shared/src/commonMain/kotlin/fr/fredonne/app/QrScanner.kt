@@ -39,14 +39,14 @@ fun QrScannerDialog(
 ) {
     val assembler = remember { QrChunker.Assembler() }
     var statusText by remember {
-        mutableStateOf("Visez le QR code sur une partition PDF ou un autre écran (format ABC ou FR1).")
+        mutableStateOf(tr("Visez le QR code sur une partition PDF ou un autre écran (format ABC ou FR1).", "Aim at the QR code on a PDF score or another screen (ABC or FR1 format)."))
     }
     var progress by remember { mutableStateOf<Pair<Int, Int>?>(null) }
     var lastRaw by remember { mutableStateOf<String?>(null) }
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Scanner un QR code") },
+        title = { Text(tr("Scanner un QR code", "Scan a QR code")) },
         text = {
             Column(
                 modifier = Modifier.fillMaxWidth(),
@@ -70,7 +70,7 @@ fun QrScannerDialog(
                                 }
                                 is QrChunker.AssemblyResult.Partial -> {
                                     progress = res.collected to res.total
-                                    statusText = "Fragment ${res.collected}/${res.total} capturé — passez au QR code suivant."
+                                    statusText = tr("Fragment ${res.collected}/${res.total} capturé — passez au QR code suivant.", "Fragment ${res.collected}/${res.total} captured — move on to the next QR code.")
                                 }
                                 is QrChunker.AssemblyResult.Invalid -> {
                                     statusText = res.reason
@@ -98,7 +98,7 @@ fun QrScannerDialog(
         },
         confirmButton = {
             TextButton(onClick = onDismiss) {
-                Text("Fermer")
+                Text(tr("Fermer", "Close"))
             }
         },
     )

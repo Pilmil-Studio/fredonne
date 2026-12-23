@@ -12,6 +12,7 @@ import fr.fredonne.core.music.Note
 import fr.fredonne.core.music.Pitch
 import fr.fredonne.core.music.Step
 import fr.fredonne.core.music.TimeSignature
+import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import java.util.Locale
@@ -58,6 +59,12 @@ class MarketingScreensFrTest {
         paparazzi.snapshot {
             FredonneApp(initialOnboarded = true, initialEditorState = state)
         }
+    }
+
+    @Before
+    fun langueFrancaise() {
+        Locale.setDefault(Locale.FRENCH)
+        Strings.language = AppLanguage.FR
     }
 
     @Test

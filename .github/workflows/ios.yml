@@ -3,7 +3,19 @@ name: iOS
 on:
   push:
     branches: ["**"]
+    paths:
+      - "core/music/**"
+      - "shared/**"
+      - "iosApp/**"
+      - "gradle/**"
+      - "*.gradle.kts"
+      - "gradle.properties"
+      - ".github/workflows/ios.yml"
   workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
 
 permissions:
   contents: read
@@ -21,7 +33,10 @@ jobs:
 
       - name: Choisir Xcode 16
         run: |
-          sudo xcode-select -s /Applications/Xcode_16.4.app
+          XCODE_APP=$(ls -d /Applications/Xcode_16*.app 2>/dev/null | sort -V | tail -n 1 || true)
+          if [ -n "$XCODE_APP" ]; then
+            sudo xcode-select -s "$XCODE_APP"
+          fi
           xcodebuild -version
 
       - uses: actions/setup-java@v4

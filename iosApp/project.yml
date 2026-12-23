@@ -7,6 +7,10 @@ settings:
   base:
     MARKETING_VERSION: "0.1.0"
     CURRENT_PROJECT_VERSION: "1"
+# Pont ONNX Runtime pour la lecture de partition (OMR) : voir Fredonne/OnnxOmrEngine.swift.
+# Les modèles fredonne_staff_detector.int8.onnx et fredonne_omr_crnn.int8.onnx sont dans
+# iosApp/Fredonne/omr/. Pour activer l'inférence OMR sur iOS, ajouter onnxruntime.xcframework
+# (ou le paquet SPM quand le dépôt Microsoft est accessible) à la cible Fredonne.
 targets:
   Fredonne:
     type: application

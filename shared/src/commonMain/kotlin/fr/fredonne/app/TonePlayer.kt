@@ -22,5 +22,7 @@ expect class TonePlayer() {
         onFinished: () -> Unit,
         timbre: InstrumentTimbre = InstrumentTimbre.WARM_KEYS,
         referenceA4Hz: Double = 440.0,
+        click: ClickOptions = ClickOptions(),
+        lowerVoice: Melody? = null,
     )
 }
