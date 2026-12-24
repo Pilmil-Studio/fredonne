@@ -36,5 +36,6 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: mesures-dictee
+          retention-days: 7
           path: core/music/build/mesures-dictee.json
           if-no-files-found: warn
