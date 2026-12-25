@@ -3,6 +3,7 @@ package fr.fredonne.app
 import fr.fredonne.core.music.AudioMelodyTranscriber
 import fr.fredonne.core.music.AudioPitchDetector
 import fr.fredonne.core.music.Fraction
+import fr.fredonne.core.music.HumSensitivity
 import fr.fredonne.core.music.Instrument
 import fr.fredonne.core.music.Interval
 import fr.fredonne.core.music.Key
@@ -24,6 +25,7 @@ import kotlin.math.log10
 import kotlin.math.sqrt
 
 internal const val HUM_SAMPLE_RATE = 16_000
+internal const val HUM_MAX_SECONDS = 60
 internal const val MIN_HUM_SAMPLES = 4_000
 internal const val MIN_HUM_PEAK = 0.008f
 private const val LIVE_WINDOW = 2048
@@ -33,12 +35,16 @@ private const val LIVE_STEP = HUM_SAMPLE_RATE * 80 / 1000
 /** [midi] est null quand la fenêtre n'est pas voisée ; [level] va de 0 à 1 (échelle en dB). */
 internal data class HumLiveReading(val midi: Int?, val level: Float)
 
-private val LIVE_NOTE_NAMES =
+private val LIVE_NOTE_NAMES_FR =
     arrayOf("Do", "Do♯", "Ré", "Ré♯", "Mi", "Fa", "Fa♯", "Sol", "Sol♯", "La", "La♯", "Si")
-
+private val LIVE_NOTE_NAMES_ES =
+    arrayOf("Do", "Do♯", "Re", "Re♯", "Mi", "Fa", "Fa♯", "Sol", "Sol♯", "La", "La♯", "Si")
+private val LIVE_NOTE_NAMES_IT =
+    arrayOf("Do", "Do♯", "Re", "Re♯", "Mi", "Fa", "Fa♯", "Sol", "Sol♯", "La", "La♯", "Si")
+private val LIVE_NOTE_NAMES_PT =
+    arrayOf("Dó", "Dó♯", "Ré", "Ré♯", "Mi", "Fá", "Fá♯", "Sol", "Sol♯", "Lá", "Lá♯", "Si")
 private val LIVE_NOTE_NAMES_EN =
     arrayOf("C", "C♯", "D", "D♯", "E", "F", "F♯", "G", "G♯", "A", "A♯", "B")
-
 private val LIVE_NOTE_NAMES_DE =
     arrayOf("C", "C♯", "D", "D♯", "E", "F", "F♯", "G", "G♯", "A", "A♯", "H")
 
@@ -46,7 +52,10 @@ internal fun humLiveNoteLabel(midi: Int): String {
     val names = when (Strings.language) {
         AppLanguage.EN -> LIVE_NOTE_NAMES_EN
         AppLanguage.DE -> LIVE_NOTE_NAMES_DE
-        else -> LIVE_NOTE_NAMES
+        AppLanguage.ES -> LIVE_NOTE_NAMES_ES
+        AppLanguage.IT -> LIVE_NOTE_NAMES_IT
+        AppLanguage.PT -> LIVE_NOTE_NAMES_PT
+        AppLanguage.FR -> LIVE_NOTE_NAMES_FR
     }
     return "${names[midi.mod(12)]} ${midi.floorDiv(12) - 1}"
 }
@@ -59,11 +68,19 @@ internal sealed interface HumTranscriptionOutcome {
     data object Silent : HumTranscriptionOutcome
     data object Empty : HumTranscriptionOutcome
     /** [candidate] : transcription douteuse, montrée seulement si le musicien le demande. */
-    data class Unreliable(val candidate: Melody? = null) : HumTranscriptionOutcome
+    data class Unreliable(
+        val candidate: Melody? = null,
+        val uncertainNoteIndices: Set<Int> = emptySet(),
+        val detectedKey: Key? = null,
+        val estimatedBpm: Int? = null,
+    ) : HumTranscriptionOutcome
     data class Success(
         val melody: Melody,
         val noteCount: Int,
         val measureCount: Int,
+        val uncertainNoteIndices: Set<Int> = emptySet(),
+        val detectedKey: Key? = null,
+        val estimatedBpm: Int? = null,
     ) : HumTranscriptionOutcome
 }
 
@@ -77,7 +94,7 @@ internal fun humOutcomeMessage(outcome: HumTranscriptionOutcome): String = when 
     is HumTranscriptionOutcome.Unreliable ->
         tr("Prise trop bruitée ou peu fiable. Rapprochez-vous du micro dans un endroit calme et réessayez.", "Recording too noisy or unreliable. Move closer to the microphone in a quiet place and try again.")
     is HumTranscriptionOutcome.Success ->
-        tr("Écoutez la transcription avant de remplacer la portée.", "Listen to the transcription before replacing the staff.")
+        tr("Écoutez la transcription avant de valider la portée.", "Listen to the transcription before updating the staff.")
 }
 
 internal fun Melody.hasTranscribedNotes(): Boolean =
@@ -110,11 +127,29 @@ internal enum class HumGrid(private val labelFr: String, private val labelEn: St
     val label: String get() = tr(labelFr, labelEn)
 }
 
+internal enum class HumMinNote(
+    private val labelFr: String,
+    private val labelEn: String,
+    val frames: Int,
+) {
+    SHORT("Courtes", "Short", 2),
+    NORMAL("Normales", "Normal", 3),
+    LONG("Longues", "Long", 5),
+    ;
+
+    val label: String get() = tr(labelFr, labelEn)
+}
+
 internal class HumAnalysis(
     private val initialBpm: Int,
-    private val quantize: (HumGrid, Int) -> HumTranscriptionOutcome,
+    private val quantize: (HumGrid, Int, HumSensitivity, Int) -> HumTranscriptionOutcome,
 ) {
-    fun transcribe(grid: HumGrid, bpm: Int = initialBpm): HumTranscriptionOutcome = quantize(grid, bpm)
+    fun transcribe(
+        grid: HumGrid,
+        bpm: Int = initialBpm,
+        sensitivity: HumSensitivity = HumSensitivity.NORMAL,
+        minSegmentFrames: Int = 3,
+    ): HumTranscriptionOutcome = quantize(grid, bpm, sensitivity, minSegmentFrames)
 }
 
 internal fun transcribeHumSamples(
@@ -133,16 +168,27 @@ internal fun analyzeHumSamples(
     key: Key,
     sampleRate: Int = HUM_SAMPLE_RATE,
 ): HumAnalysis {
-    if (samples.size < MIN_HUM_SAMPLES) return HumAnalysis(bpm) { _, _ -> HumTranscriptionOutcome.TooShort }
-    if (isHumAudioSilent(samples)) return HumAnalysis(bpm) { _, _ -> HumTranscriptionOutcome.Silent }
+    if (samples.size < MIN_HUM_SAMPLES) return HumAnalysis(bpm) { _, _, _, _ -> HumTranscriptionOutcome.TooShort }
+    if (isHumAudioSilent(samples)) return HumAnalysis(bpm) { _, _, _, _ -> HumTranscriptionOutcome.Silent }
 
     val transcriber = AudioMelodyTranscriber(AudioPitchDetector(sampleRate = sampleRate))
     val estimates = transcriber.estimatePcm(samples)
-    return HumAnalysis(bpm) { grid, selectedBpm ->
-        val result = transcriber.transcribeEstimatesWithStatus(estimates, selectedBpm, time, key, grid.duration)
+    return HumAnalysis(bpm) { grid, selectedBpm, sensitivity, minFrames ->
+        val result = transcriber.transcribeEstimatesWithStatus(
+            estimates = estimates,
+            bpm = selectedBpm,
+            time = time,
+            key = key,
+            grid = grid.duration,
+            sensitivity = sensitivity,
+            minSegmentFrames = minFrames,
+        )
         when (result.status) {
             MelodyTranscriptionStatus.UNRELIABLE -> HumTranscriptionOutcome.Unreliable(
-                result.candidate.takeIf { it.hasTranscribedNotes() },
+                candidate = result.candidate.takeIf { it.hasTranscribedNotes() },
+                uncertainNoteIndices = result.uncertainNoteIndices,
+                detectedKey = result.detectedKey,
+                estimatedBpm = result.estimatedBpm,
             )
             MelodyTranscriptionStatus.EMPTY -> HumTranscriptionOutcome.Empty
             MelodyTranscriptionStatus.RELIABLE -> {
@@ -154,6 +200,9 @@ internal fun analyzeHumSamples(
                         melody = result.melody,
                         noteCount = noteCount,
                         measureCount = result.melody.measures.size,
+                        uncertainNoteIndices = result.uncertainNoteIndices,
+                        detectedKey = result.detectedKey,
+                        estimatedBpm = result.estimatedBpm,
                     )
                 }
             }
@@ -161,11 +210,23 @@ internal fun analyzeHumSamples(
     }
 }
 
+/** Convertit la prise brute mono 16 kHz en WAV 44,1 kHz lisible hors ligne pour comparaison vocale. */
+internal fun rawHumSamplesToWav(samples: FloatArray, sourceRate: Int = HUM_SAMPLE_RATE): ByteArray {
+    if (samples.isEmpty()) return ByteArray(0)
+    val peak = samples.maxOfOrNull { if (it.isFinite()) abs(it) else 0f }?.coerceAtLeast(0.001f) ?: 1f
+    val norm = (0.78f / peak).coerceAtMost(8f)
+    val pcm = ShortArray(samples.size) { i ->
+        val v = (if (samples[i].isFinite()) samples[i] else 0f) * norm
+        (v.coerceIn(-1f, 1f) * Short.MAX_VALUE).toInt().toShort()
+    }
+    return ToneSynthesizer.pcm16ToWav(pcm, sampleRate = sourceRate)
+}
+
 /**
- * Collecte les échantillons du micro sans tampon partagé : le fil audio dépose une copie de chaque
- * bloc dans un canal, et un seul coroutine (hors fil principal) est propriétaire du tampon.
+ * Collecte les échantillons du micro jusqu'à 60 s sans tampon partagé : le fil audio dépose une copie
+ * dans un canal, et une seule coroutine (hors fil principal) est propriétaire du tampon.
  */
-internal class HumCapture(scope: CoroutineScope, maxSamples: Int = HUM_SAMPLE_RATE * 20) {
+internal class HumCapture(scope: CoroutineScope, maxSamples: Int = HUM_SAMPLE_RATE * HUM_MAX_SECONDS) {
     private val limit = maxSamples.coerceAtLeast(0)
     private val chunks = Channel<FloatArray>(Channel.UNLIMITED)
 
@@ -174,7 +235,6 @@ internal class HumCapture(scope: CoroutineScope, maxSamples: Int = HUM_SAMPLE_RA
 
     private val liveState = MutableStateFlow<HumLiveReading?>(null)
 
-    /** Dernière lecture, calculée dans la coroutine de collecte : `offer` n'attend jamais l'analyse. */
     val live: StateFlow<HumLiveReading?> get() = liveState
 
     private val result = scope.async(Dispatchers.Default) {
@@ -214,7 +274,6 @@ internal class HumCapture(scope: CoroutineScope, maxSamples: Int = HUM_SAMPLE_RA
         buffer.copyOf(size)
     }
 
-    /** Appelable depuis n'importe quel fil. La copie évite que le fil audio réutilise le bloc. */
     fun offer(chunk: FloatArray) {
         if (closed || chunk.isEmpty()) return
         chunks.trySend(chunk.copyOf())
