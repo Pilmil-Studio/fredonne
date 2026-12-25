@@ -58,5 +58,14 @@ fun tr(fr: String, en: String): String = when (val language = Strings.language) 
     else -> Translations.lookup(language, fr) ?: en
 }
 
+/** Texte paramétré `{0}`, `{1}`… permettant la traduction des chaînes dynamiques. */
+fun trf(frTemplate: String, enTemplate: String, vararg args: Any?): String {
+    var result = tr(frTemplate, enTemplate)
+    for (i in args.indices) {
+        result = result.replace("{$i}", args[i]?.toString().orEmpty())
+    }
+    return result
+}
+
 /** Code de langue du système (« fr », « en »…). */
 expect fun systemLanguageCode(): String

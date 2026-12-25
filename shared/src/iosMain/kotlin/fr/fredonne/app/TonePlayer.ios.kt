@@ -65,6 +65,49 @@ actual class TonePlayer {
         }
     }
 
+    actual fun playPcm16(
+        samples: ShortArray,
+        sampleRate: Int,
+        onFinished: () -> Unit,
+    ) {
+        if (samples.isEmpty()) {
+            onFinished()
+            return
+        }
+        stop()
+        val gen = ++melodyGeneration
+        playingFlag = true
+        val bgQueue = dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT.toLong(), 0u)
+        dispatch_async(bgQueue) {
+            val wav = ToneSynthesizer.pcm16ToWav(samples, sampleRate = sampleRate)
+            val durationSec = (samples.size.toDouble() / sampleRate.coerceAtLeast(1)).coerceAtLeast(0.05)
+            dispatch_async(dispatch_get_main_queue()) {
+                if (gen != melodyGeneration || !playingFlag) return@dispatch_async
+                ensureAudioSession()
+                val data = wav.toNSData() ?: run {
+                    playingFlag = false
+                    onFinished()
+                    return@dispatch_async
+                }
+                val player = AVAudioPlayer(data = data, error = null) ?: run {
+                    playingFlag = false
+                    onFinished()
+                    return@dispatch_async
+                }
+                melodyPlayer = player
+                player.prepareToPlay()
+                player.play()
+                progressTimer = NSTimer.scheduledTimerWithTimeInterval(durationSec + 0.05, repeats = false) {
+                    if (gen == melodyGeneration) {
+                        playingFlag = false
+                        progressTimer = null
+                        onFinished()
+                    }
+                }
+            }
+        }
+    }
+
     actual fun playMelody(
         melody: Melody,
         bpm: Int,
@@ -74,6 +117,9 @@ actual class TonePlayer {
         referenceA4Hz: Double,
         click: ClickOptions,
         lowerVoice: Melody?,
+        reverbMix: Float,
+        humanize: Boolean,
+        withAccompaniment: Boolean,
     ) {
         stop()
         val gen = ++melodyGeneration
@@ -87,6 +133,9 @@ actual class TonePlayer {
                     timbre = timbre,
                     referenceA4Hz = referenceA4Hz,
                     click = click,
+                    reverbMix = reverbMix,
+                    humanize = humanize,
+                    withAccompaniment = withAccompaniment,
                 )
             } else {
                 ToneSynthesizer.synthesizeTwoVoices(
@@ -96,6 +145,9 @@ actual class TonePlayer {
                     timbre = timbre,
                     referenceA4Hz = referenceA4Hz,
                     click = click,
+                    reverbMix = reverbMix,
+                    humanize = humanize,
+                    withAccompaniment = withAccompaniment,
                 )
             }
             val wav = if (pcm.isNotEmpty() && timings.isNotEmpty()) {
