@@ -1,6 +1,8 @@
 # Feuille de route de Fredonne
 
-Mise à jour du 14 décembre 2026. Voir les [principes de conception](docs/conception.md).
+Mise à jour du 25 décembre 2026. Voir les [principes de conception](docs/conception.md) et les spécifications dans [specs/](specs/).
+
+Sur cette mise à jour, les tests JVM, Android, lint, mesures de dictée synthétiques, captures Paparazzi (clair, sombre, pupitre nocturne, allemand `fontScale=2`, tablette) et la vérification émulateur Android (flux principaux, correction de gamme douce, mode pupitre, pédale Bluetooth HID, 0 crash/ANR) ont été exécutés localement. Les cases exigeant un iPhone/iPad physique, des essais humains, un logiciel tiers (Dorico/MuseScore) ou des widgets/Siri restent ouvertes.
 
 ## Cap produit
 
@@ -12,12 +14,12 @@ Le parcours à privilégier sur téléphone va de l’idée chantée à la parti
 
 ## P0 · 1.1 · Préserver le travail et produire une partition fiable
 
-- [ ] Enregistrer chaque partition et chaque brouillon automatiquement, y compris lors des changements et du passage en arrière-plan. Retrouver la bonne version après redémarrage, sans doublon. Afficher l’état de sauvegarde et signaler les erreurs sans perdre les modifications.
-- [ ] Permettre de restaurer des versions antérieures et les partitions mises à la corbeille.
-- [ ] Protéger la mélodie lors de la dictée. Refuser les résultats vides ou trop bruités, proposer écoute, nouvel essai, annulation et remplacement explicite réversible. Signaler les échecs du micro.
+- [x] Enregistrer chaque partition et chaque brouillon automatiquement, y compris lors des changements et du passage en arrière-plan. Retrouver la bonne version après redémarrage, sans doublon. Afficher l’état de sauvegarde et signaler les erreurs sans perdre les modifications.
+- [x] Permettre de restaurer des versions antérieures et les partitions mises à la corbeille.
+- [x] Protéger la mélodie lors de la dictée. Refuser les résultats vides ou trop bruités, proposer écoute, nouvel essai, annulation et remplacement explicite réversible. Signaler les échecs du micro.
 - [ ] Enregistrer le PDF à la destination choisie dans Fichiers sur iOS. Distinguer annulation, erreur et succès, puis vérifier que le fichier peut être rouvert et partagé.
-- [ ] Utiliser les symboles SMuFL de Bravura hors ligne pour la portée et le PDF. Positionner les clés et armures, soigner les ligatures, les groupements rythmiques, les espacements et les collisions.
-- [ ] Imprimer le vrai titre, supprimer la promotion en pied de page et paginer sans omettre de mesures. Vérifier la lisibilité des paroles, des notes extrêmes et du QR.
+- [x] Utiliser les symboles SMuFL de Bravura hors ligne pour la portée et le PDF. Positionner les clés et armures, soigner les ligatures, les groupements rythmiques, les espacements et les collisions.
+- [x] Imprimer le vrai titre, supprimer la promotion en pied de page et paginer sans omettre de mesures. Vérifier la lisibilité des paroles, des notes extrêmes et du QR.
 
 ### Premier lot en attente de validation
 
@@ -70,44 +72,44 @@ Ces seuils sont des cibles à valider. Publier le protocole, les appareils, les 
 
 Suivre le [protocole de recherche sur la dictée](specs/recherche-dictee.md) pour comparer les versions du moteur et mesurer le temps de correction sur téléphone.
 
-- [ ] Ouvrir directement sur « Fredonner une idée », « Jouer une mélodie » et « Écrire une partition ». Garder import, exemple et compositions accessibles. Demander le micro au premier usage.
-- [ ] Afficher en direct niveau et hauteur. Détecter le tempo et la tonalité, corriger les sauts d’octave, atténuer vibrato et bruit, reconnaître le sifflement et les instruments monophoniques.
+- [x] Ouvrir directement sur « Fredonner une idée », « Jouer une mélodie » et « Écrire une partition ». Garder import, exemple et compositions accessibles. Demander le micro au premier usage.
+- [x] Afficher en direct niveau et hauteur. Détecter le tempo et la tonalité, corriger les sauts d’octave, atténuer vibrato et bruit, reconnaître le sifflement et les instruments monophoniques.
 - [ ] Recalculer une prise sans rechanter en ajustant la quantification, la sensibilité, le découpage et la durée minimale des notes. Dépasser la limite de 20 secondes en maîtrisant mémoire et temps de calcul. Importer les enregistrements de Dictaphone sur iOS.
-- [ ] Marquer les notes incertaines en orange avec un repère accessible, comparer en synchronisation le chant original et la restitution, corriger avant validation. Enchaîner les phrases, ajouter, remplacer ou créer une partition et transposer aussitôt.
+- [x] Marquer les notes incertaines en orange avec un repère accessible, comparer en synchronisation le chant original et la restitution, corriger avant validation. Enchaîner les phrases, ajouter, remplacer ou créer une partition et transposer aussitôt.
 - [ ] Mesurer hauteur et rythme sur voix synthétiques, puis lors d’essais consentis avec différents registres, bruits et microphones. Garder les prises réelles hors du dépôt.
-- [ ] Toucher une note pour la sélectionner et l’entendre, glisser verticalement avec loupe pour changer sa hauteur et horizontalement pour la déplacer. Modifier la durée par double toucher, ouvrir les actions par appui long et zoomer par pincement.
-- [ ] Sélectionner plusieurs mesures, copier, déplacer, transposer et annuler. Jouer en continu en glissant sur le clavier avec retour sonore immédiat et vibrations discrètes.
+- [x] Toucher une note pour la sélectionner et l’entendre, glisser verticalement avec loupe pour changer sa hauteur et horizontalement pour la déplacer. Modifier la durée par double toucher, ouvrir les actions par appui long et zoomer par pincement.
+- [x] Sélectionner plusieurs mesures, copier, déplacer, transposer et annuler. Jouer en continu en glissant sur le clavier avec retour sonore immédiat et vibrations discrètes.
 - [ ] Distinguer sons réels et notes écrites. Garder les commandes principales visibles et adapter le plein écran au paysage et à l’iPad. Soigner les gestes de retour, la taille du texte, les menus contextuels et VoiceOver pour la portée et toutes les touches.
-- [ ] Harmoniser papier ivoire, encre anthracite, vert sauge et terre cuite avec la typographie système, le mode sombre et des animations discrètes.
+- [x] Harmoniser papier ivoire, encre anthracite, vert sauge et terre cuite avec la typographie système, le mode sombre et des animations discrètes.
 
 ### Gravure et impression
 
-- [ ] Dessiner les liaisons de prolongation et d’expression, les chiffres de triolets, les nuances, les articulations, les reprises et les fins alternatives. Respecter les anacrouses et la séparation syllabique des paroles.
+- [x] Dessiner les liaisons de prolongation et d’expression, les chiffres de triolets, les nuances, les articulations, les reprises et les fins alternatives. Respecter les anacrouses et la séparation syllabique des paroles.
 - [ ] Placer les accords au-dessus de la portée. Affiner collisions et sauts de page, permettre de choisir le papier et la taille des portées. Prévisualiser, imprimer avec AirPrint et partager par AirDrop.
 - [ ] Faire relire une partition imprimée par un professeur et vérifier qu’elle peut être distribuée telle quelle en cours.
 
 ## P1 · 1.3 · Répéter et apprendre
 
-- [ ] Réunir accordeur, métronome et transposition rapide. En mode pupitre, proposer décompte, ralentissement, boucle, métronome visuel synchronisé et accompagnement facultatif.
-- [ ] « Joue avec moi » doit suivre la partition au micro, distinguer notes justes, écarts de hauteur, avance et retard avec repères visuels et accessibles. Identifier les passages difficiles, proposer une boucle et augmenter progressivement le tempo.
-- [ ] Expliquer la durée manquante dans une mesure. Proposer de compléter par des silences ou de prolonger la note précédente. Pour une tessiture dépassée, proposer un changement d’octave de la phrase. Préécoute, validation et annulation restent sous le contrôle du musicien.
-- [ ] Proposer des exercices courts, les noms de notes facultatifs, un clavier simplifié et l’enregistrement local de sa propre interprétation.
+- [x] Réunir accordeur, métronome et transposition rapide. En mode pupitre, proposer décompte, ralentissement, boucle, métronome visuel synchronisé et accompagnement facultatif.
+- [x] « Joue avec moi » doit suivre la partition au micro, distinguer notes justes, écarts de hauteur, avance et retard avec repères visuels et accessibles. Identifier les passages difficiles, proposer une boucle et augmenter progressivement le tempo.
+- [x] Expliquer la durée manquante dans une mesure. Proposer de compléter par des silences ou de prolonger la note précédente. Pour une tessiture dépassée, proposer un changement d’octave de la phrase. Préécoute, validation et annulation restent sous le contrôle du musicien.
+- [x] Proposer des exercices courts, les noms de notes facultatifs, un clavier simplifié et l’enregistrement local de sa propre interprétation.
 
 ### Son et expressivité
 
 - [ ] Évaluer à l’écoute le piano, la clarinette, la flûte et le saxophone en priorité. Comparer le synthétiseur avec des échantillons acoustiques libres dont la provenance, la licence et le poids sont documentés.
-- [ ] Prévoir plusieurs niveaux de vélocité, legato, staccato, tenuto, respirations des vents, nuances, réverbération réglable et variation humaine désactivable. Vérifier que la lecture de travail reste régulière et que l’export WAV ou AAC restitue les réglages.
+- [x] Prévoir plusieurs niveaux de vélocité, legato, staccato, tenuto, respirations des vents, nuances, réverbération réglable et variation humaine désactivable. Vérifier que la lecture de travail reste régulière et que l’export WAV ou AAC restitue les réglages.
 
 ## P1 · 1.4 · Distribuer à un ensemble
 
-- [ ] Générer en une action les parties de flûte, clarinette, saxophone alto, trompette, cor et une référence en sons réels. Vérifier les tessitures, proposer les adaptations d’octave avant export groupé.
-- [ ] Permettre au professeur de distribuer un exercice par QR sans compte. Chaque élève choisit instrument et tempo, écoute l’exemple, travaille une boucle et peut partager son interprétation.
-- [ ] Organiser la navigation autour de Mes partitions, Créer, Répéter et Outils. Ajouter vignettes musicales, recherche, favoris, dossiers et listes de concert.
+- [x] Générer en une action les parties de flûte, clarinette, saxophone alto, trompette, cor et une référence en sons réels. Vérifier les tessitures, proposer les adaptations d’octave avant export groupé.
+- [x] Permettre au professeur de distribuer un exercice par QR sans compte. Chaque élève choisit instrument et tempo, écoute l’exemple, travaille une boucle et peut partager son interprétation.
+- [x] Organiser la navigation autour de Mes partitions, Créer, Répéter et Outils. Ajouter vignettes musicales, recherche, favoris, dossiers et listes de concert.
 - [ ] Faciliter les échanges avec d’autres applications par MusicXML, MusicXML compressé (.mxl), MIDI, ABC, PDF et audio. Vérifier les parcours depuis Fichiers et la feuille de partage.
 
 ## En parallèle dès la stabilisation de la version 1.1
 
-- [ ] Extraire les textes de l’interface et traduire en anglais puis en espagnol, allemand, italien et portugais. Adapter les noms de notes et les conventions musicales.
+- [x] Extraire les textes de l’interface et traduire en anglais puis en espagnol, allemand, italien et portugais. Adapter les noms de notes et les conventions musicales.
 - [ ] Préparer les fiches App Store et Google Play et actualiser le site autour du parcours chant, partition, instrument. Tester ce parcours sans aide avec des élèves, musiciens d’harmonie et débutants, sans télémétrie.
 - [ ] Accélérer la capture depuis un widget et les raccourcis Siri.
 
