@@ -1,6 +1,8 @@
 package fr.fredonne.app
 
+import fr.fredonne.core.music.Articulation
 import fr.fredonne.core.music.Durations
+import fr.fredonne.core.music.DynamicMark
 import fr.fredonne.core.music.Instruments
 import fr.fredonne.core.music.Key
 import fr.fredonne.core.music.Measure
@@ -373,5 +375,74 @@ class SessionPersistenceTest {
         assertTrue(switched.saved)
         assertEquals("existant", switched.score.id)
         assertEquals(112, autosaver.restore()?.state?.tempoBpm)
+    }
+
+    @Test
+    fun `les nouveaux champs de note mesure et editeur font l aller-retour`() {
+        val melody = Melody(
+            key = Key(Step.G, 0, Mode.MAJOR),
+            time = TimeSignature(4, 4),
+            measures = listOf(
+                Measure(
+                    events = listOf(
+                        Note(
+                            pitch = Pitch(Step.F, 4, 0),
+                            written = Durations.QUARTER,
+                            keepAccidental = true,
+                            tieStart = true,
+                            slurStart = true,
+                            articulation = Articulation.STACCATO,
+                            dynamic = DynamicMark.MF,
+                            chordSymbol = "G7",
+                        ),
+                        Note(
+                            pitch = Pitch(Step.F, 4, 0),
+                            written = Durations.QUARTER,
+                            slurEnd = true,
+                            articulation = Articulation.ACCENT,
+                        ),
+                        Rest(Durations.HALF),
+                    ),
+                    repeatStart = true,
+                    repeatEnd = true,
+                    voltaEnding = 1,
+                    rehearsalMark = "B",
+                ),
+            ),
+        )
+        val original = EditorState(
+            title = "Test Persistance",
+            melody = melody,
+            ignoredOutOfScalePitchClasses = setOf(5, 10),
+            scaleCheckEnabled = false,
+            capoFret = 3,
+            reverbLevel = 0.2f,
+            humanizePlayback = true,
+        )
+
+        val encoded = EditorSessionCodec.encode(original)
+        val decoded = EditorSessionCodec.decode(encoded)
+
+        assertEquals(original, decoded)
+        val m = decoded.melody.measures.single()
+        assertTrue(m.repeatStart)
+        assertTrue(m.repeatEnd)
+        assertEquals(1, m.voltaEnding)
+        assertEquals("B", m.rehearsalMark)
+        val n0 = m.events[0] as Note
+        assertTrue(n0.keepAccidental)
+        assertTrue(n0.tieStart)
+        assertTrue(n0.slurStart)
+        assertEquals(Articulation.STACCATO, n0.articulation)
+        assertEquals(DynamicMark.MF, n0.dynamic)
+        assertEquals("G7", n0.chordSymbol)
+        val n1 = m.events[1] as Note
+        assertTrue(n1.slurEnd)
+        assertEquals(Articulation.ACCENT, n1.articulation)
+        assertEquals(setOf(5, 10), decoded.ignoredOutOfScalePitchClasses)
+        assertFalse(decoded.scaleCheckEnabled)
+        assertEquals(3, decoded.capoFret)
+        assertEquals(0.2f, decoded.reverbLevel)
+        assertTrue(decoded.humanizePlayback)
     }
 }

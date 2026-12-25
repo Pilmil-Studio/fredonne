@@ -1,0 +1,41 @@
+appId: fr.fredonne.app
+---
+- launchApp
+- tapOn: "Plus d’options"
+- tapOn: "Mode pupitre"
+- assertVisible: "Page −"
+- assertVisible: "Page +"
+- assertVisible: "Lire"
+- tapOn: "Page +"
+- tapOn: "Page −"
+- tapOn: "Masquer les commandes"
+- assertVisible: "Afficher les commandes"
+- tapOn: "Afficher les commandes"
+- assertVisible: "Page +"
+- runFlow:
+    when:
+      notVisible: "Nocturne"
+    commands:
+      - swipe:
+          start: "90%,78%"
+          end: "10%,78%"
+- runFlow:
+    when:
+      visible: "Nocturne"
+    commands:
+      - tapOn: "Nocturne"
+      - assertVisible: "Jour"
+      - tapOn: "Jour"
+      - assertVisible: "Nocturne"
+- runFlow:
+    when:
+      notVisible: "Accompagnement"
+    commands:
+      - swipe:
+          start: "90%,86%"
+          end: "10%,86%"
+- tapOn:
+    text: "Accompagnement"
+    optional: true
+- tapOn: "Fermer"
+- assertVisible: ".*4/4.*"
