@@ -22,6 +22,25 @@ object MxlArchive {
             bytes[0] == 0x50.toByte() && bytes[1] == 0x4B.toByte() &&
             bytes[2] == 0x03.toByte() && bytes[3] == 0x04.toByte()
 
+    /** Empaquette un texte MusicXML dans une archive `.mxl` conforme (`META-INF/container.xml` + `score.xml`). */
+    fun packMusicXml(xml: String, entryName: String = "score.xml"): ByteArray {
+        val safeName = entryName.trim().ifEmpty { "score.xml" }
+        val container = """
+            <?xml version="1.0" encoding="UTF-8"?>
+            <container>
+              <rootfiles>
+                <rootfile full-path="$safeName"/>
+              </rootfiles>
+            </container>
+        """.trimIndent()
+        return ZipWriter.build(
+            listOf(
+                ZipWriter.Entry("META-INF/container.xml", container.encodeToByteArray()),
+                ZipWriter.Entry(safeName, xml.encodeToByteArray()),
+            ),
+        )
+    }
+
     /** Renvoie le texte XML de la partition principale de l'archive. */
     fun extractScoreXml(bytes: ByteArray): String {
         val entries = readEntries(bytes)

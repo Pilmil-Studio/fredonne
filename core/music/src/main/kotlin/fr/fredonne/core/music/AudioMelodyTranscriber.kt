@@ -10,6 +10,20 @@ enum class MelodyTranscriptionStatus {
     UNRELIABLE,
 }
 
+/** Sensibilité de filtrage d'une dictée fredonnée (recalculable sans rechanter). */
+enum class HumSensitivity(
+    val minAverageConfidence: Double,
+    val minVoicedRatio: Double,
+    val minKeptActiveRatio: Double,
+    val minKeptVoicedRatio: Double,
+    val maxSmoothedJumpRatio: Double,
+    val maxRawJumpRatio: Double,
+) {
+    STRICT(0.90, 0.65, 0.60, 0.72, 0.18, 0.35),
+    NORMAL(0.86, 0.55, 0.50, 0.65, 0.25, 0.45),
+    TOLERANT(0.76, 0.40, 0.35, 0.50, 0.38, 0.60),
+}
+
 /** Résultat détaillé d'une transcription mélodique réutilisant les [PitchEstimate] calculées. */
 data class MelodyTranscriptionResult(
     val melody: Melody,
@@ -19,6 +33,12 @@ data class MelodyTranscriptionResult(
     val averageConfidence: Double = 0.0,
     /** Meilleure transcription possible, même peu fiable : à ne montrer qu'avec un avertissement. */
     val candidate: Melody = melody,
+    /** Indices des notes (ordre linéaire dans [candidate]) dont la confiance acoustique reste fragile. */
+    val uncertainNoteIndices: Set<Int> = emptySet(),
+    /** Tonalité estimée automatiquement depuis les notes transcrites (null si vide). */
+    val detectedKey: Key? = null,
+    /** Tempo estimé à partir des attaques vocales (null si trop peu de notes). */
+    val estimatedBpm: Int? = null,
 ) {
     val isReliable: Boolean get() = status == MelodyTranscriptionStatus.RELIABLE
 }
@@ -37,6 +57,7 @@ class AudioMelodyTranscriber(
     private data class RawSegment(
         val midi: Int?, // null = silence
         val frameCount: Int,
+        val avgConfidence: Double = 1.0,
     )
 
     private data class QualityReport(
@@ -99,10 +120,13 @@ class AudioMelodyTranscriber(
         time: TimeSignature = TimeSignature(4, 4),
         key: Key = Key(Step.C, 0, Mode.MAJOR),
         grid: Fraction = Fraction.of(1, 8),
+        sensitivity: HumSensitivity = HumSensitivity.NORMAL,
+        minSegmentFrames: Int = MIN_SEGMENT_FRAMES,
     ): MelodyTranscriptionResult {
         if (estimates.isEmpty()) {
             return MelodyTranscriptionResult(Melody(key, time, emptyList()), MelodyTranscriptionStatus.EMPTY)
         }
+        val minFrames = minSegmentFrames.coerceIn(1, 12)
 
         // 1. Lissage médian sur 3 trames pour supprimer les sauts d'octave isolés
         val smoothedMidi = IntArray(estimates.size) { i ->
@@ -120,6 +144,7 @@ class AudioMelodyTranscriber(
         val segments = mutableListOf<RawSegment>()
         var currentMidi: Int? = if (smoothedMidi[0] >= 0) smoothedMidi[0] else null
         var currentCount = 1
+        var confSum = if (currentMidi != null) estimates[0].confidence else 0.0
 
         for (i in 1 until smoothedMidi.size) {
             val m = if (smoothedMidi[i] >= 0) smoothedMidi[i] else null
@@ -133,26 +158,36 @@ class AudioMelodyTranscriber(
             }
             if (sameState) {
                 currentCount++
+                if (m != null) confSum += estimates[i].confidence
             } else {
-                segments += RawSegment(currentMidi, currentCount)
+                segments += RawSegment(currentMidi, currentCount, if (currentMidi != null) confSum / currentCount else 1.0)
                 currentMidi = m
                 currentCount = 1
+                confSum = if (m != null) estimates[i].confidence else 0.0
             }
         }
-        segments += RawSegment(currentMidi, currentCount)
+        segments += RawSegment(currentMidi, currentCount, if (currentMidi != null) confSum / currentCount else 1.0)
 
-        // Supprimer les micro-artefacts (< 3 trames = 60 ms) et les silences de bord
+        // Supprimer les micro-artefacts (< minFrames trames) et les silences de bord
         val cleaned = segments
-            .filter { it.frameCount >= MIN_SEGMENT_FRAMES }
+            .filter { it.frameCount >= minFrames }
             .dropWhile { it.midi == null }
             .dropLastWhile { it.midi == null }
 
-        val quality = assessQuality(estimates, smoothedMidi, cleaned)
+        val quality = assessQuality(estimates, smoothedMidi, cleaned, sensitivity)
         val empty = Melody(key, time, emptyList())
-        // Les trames rejetées ne doivent pas augmenter le score de confiance.
-        val built = if (cleaned.any { it.midi != null }) {
-            buildMelody(restoreOctaveGlitches(segments), bpm, time, key, grid)
-        } else empty
+        val restored = if (cleaned.any { it.midi != null }) restoreOctaveGlitches(segments, minFrames) else emptyList()
+        val (built, uncertain) = if (restored.isNotEmpty()) {
+            buildMelodyWithConfidence(restored, bpm, time, key, grid)
+        } else {
+            empty to emptySet()
+        }
+        val detectedKey = if (built.measures.any { m -> m.events.any { it is Note } }) {
+            MusicTheory.detectKey(built)
+        } else {
+            null
+        }
+        val estimatedBpm = estimateTempoFromSegments(restored)
         val reliable = quality.status == MelodyTranscriptionStatus.RELIABLE
         return MelodyTranscriptionResult(
             melody = if (reliable) built else empty,
@@ -161,50 +196,73 @@ class AudioMelodyTranscriber(
             activeFrameCount = quality.activeFrameCount,
             averageConfidence = quality.averageConfidence,
             candidate = built,
+            uncertainNoteIndices = uncertain,
+            detectedKey = detectedKey,
+            estimatedBpm = estimatedBpm,
         )
     }
 
-    private fun restoreOctaveGlitches(segments: List<RawSegment>): List<RawSegment> =
+    private fun estimateTempoFromSegments(segments: List<RawSegment>): Int? {
+        val noteDurations = segments.filter { it.midi != null && it.frameCount >= MIN_SEGMENT_FRAMES }
+            .map { it.frameCount * (hopSizeSamples.toDouble() / detector.sampleRate) }
+            .filter { it in 0.18..1.8 }
+        if (noteDurations.size < 3) return null
+        val sorted = noteDurations.sorted()
+        val medianSec = sorted[sorted.size / 2]
+        var candidateBpm = 60.0 / medianSec
+        while (candidateBpm < 65.0) candidateBpm *= 2.0
+        while (candidateBpm > 160.0) candidateBpm /= 2.0
+        return candidateBpm.roundToInt().coerceIn(40, 220)
+    }
+
+    private fun restoreOctaveGlitches(segments: List<RawSegment>, minFrames: Int = MIN_SEGMENT_FRAMES): List<RawSegment> =
         segments.mapIndexedNotNull { index, segment ->
-            if (segment.frameCount >= MIN_SEGMENT_FRAMES) return@mapIndexedNotNull segment
+            if (segment.frameCount >= minFrames) return@mapIndexedNotNull segment
             val midi = segment.midi ?: return@mapIndexedNotNull null
             val before = segments.getOrNull(index - 1) ?: return@mapIndexedNotNull null
             val after = segments.getOrNull(index + 1) ?: return@mapIndexedNotNull null
             val held = before.midi ?: return@mapIndexedNotNull null
-            if (held == after.midi && before.frameCount >= MIN_SEGMENT_FRAMES && after.frameCount >= MIN_SEGMENT_FRAMES && abs(midi - held) == 12) {
+            if (held == after.midi && before.frameCount >= minFrames && after.frameCount >= minFrames && abs(midi - held) == 12) {
                 segment.copy(midi = held)
             } else null
         }.dropWhile { it.midi == null }.dropLastWhile { it.midi == null }
 
-    private fun buildMelody(
+    private fun buildMelodyWithConfidence(
         cleaned: List<RawSegment>,
         bpm: Int,
         time: TimeSignature,
         key: Key,
         grid: Fraction,
-    ): Melody {
+    ): Pair<Melody, Set<Int>> {
         // Fusionner les segments consécutifs identiques après nettoyage
         val merged = mutableListOf<RawSegment>()
         for (seg in cleaned) {
             val prev = merged.lastOrNull()
             if (prev != null && prev.midi == seg.midi) {
-                merged[merged.lastIndex] = prev.copy(frameCount = prev.frameCount + seg.frameCount)
+                val total = prev.frameCount + seg.frameCount
+                val weightedConf = (prev.avgConfidence * prev.frameCount + seg.avgConfidence * seg.frameCount) / total
+                merged[merged.lastIndex] = prev.copy(frameCount = total, avgConfidence = weightedConf)
             } else {
                 merged += seg
             }
         }
 
-        // 3. Conversion durées -> fractions musicales quantifiées sur la grille
         val secondsPerFrame = hopSizeSamples.toDouble() / detector.sampleRate
         val secondsPerWholeNote = (60.0 / bpm.coerceIn(30, 240)) * 4.0
         val gridValue = grid.numerator.toDouble() / grid.denominator.toDouble()
 
         val events = mutableListOf<Event>()
+        val uncertain = mutableSetOf<Int>()
+        var noteIndex = 0
         for (seg in merged) {
             val wholeFraction = (seg.frameCount * secondsPerFrame) / secondsPerWholeNote
             val steps = (wholeFraction / gridValue).roundToInt().coerceAtLeast(1)
             val quantized = quantizeDuration(steps, grid)
             val event: Event = if (seg.midi != null) {
+                if (seg.avgConfidence < UNCERTAIN_NOTE_CONFIDENCE) {
+                    uncertain += noteIndex
+                }
+                noteIndex++
                 Note(spellMidi(seg.midi, key), quantized)
             } else {
                 Rest(quantized)
@@ -212,14 +270,14 @@ class AudioMelodyTranscriber(
             events += event
         }
 
-        // 4. Découpage propre en mesures selon time.measureLength
-        return packIntoMeasures(events, time, key)
+        return packIntoMeasures(events, time, key) to uncertain
     }
 
     private fun assessQuality(
         estimates: List<PitchEstimate>,
         smoothedMidi: IntArray,
         cleaned: List<RawSegment>,
+        sensitivity: HumSensitivity = HumSensitivity.NORMAL,
     ): QualityReport {
         val voicedEstimates = estimates.filter { it.isVoiced }
         val voicedCount = voicedEstimates.size
@@ -261,12 +319,12 @@ class AudioMelodyTranscriber(
             smoothedMidi[i].takeIf { it >= 0 }
         }
 
-        val isReliable = averageConfidence >= MIN_AVERAGE_CONFIDENCE &&
-            voicedRatio >= MIN_VOICED_TO_ACTIVE_RATIO &&
-            keptActiveRatio >= MIN_KEPT_TO_ACTIVE_RATIO &&
-            keptVoicedRatio >= MIN_KEPT_TO_VOICED_RATIO &&
-            smoothedJumpRatio <= MAX_SMOOTHED_JUMP_RATIO &&
-            rawJumpRatio <= MAX_RAW_JUMP_RATIO
+        val isReliable = averageConfidence >= sensitivity.minAverageConfidence &&
+            voicedRatio >= sensitivity.minVoicedRatio &&
+            keptActiveRatio >= sensitivity.minKeptActiveRatio &&
+            keptVoicedRatio >= sensitivity.minKeptVoicedRatio &&
+            smoothedJumpRatio <= sensitivity.maxSmoothedJumpRatio &&
+            rawJumpRatio <= sensitivity.maxRawJumpRatio
 
         return QualityReport(
             status = if (isReliable) MelodyTranscriptionStatus.RELIABLE else MelodyTranscriptionStatus.UNRELIABLE,
@@ -347,6 +405,7 @@ class AudioMelodyTranscriber(
 
     companion object {
         private const val MIN_SEGMENT_FRAMES = 3
+        private const val UNCERTAIN_NOTE_CONFIDENCE = 0.90
         private const val MIN_AVERAGE_CONFIDENCE = 0.86
         private const val MIN_VOICED_TO_ACTIVE_RATIO = 0.55
         private const val MIN_KEPT_TO_ACTIVE_RATIO = 0.50
