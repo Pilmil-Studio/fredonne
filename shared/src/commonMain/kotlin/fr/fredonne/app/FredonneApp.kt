@@ -267,14 +267,14 @@ fun FredonneApp(
         if (!persistenceEnabled || !onboarded || isRestoring) return
         val snapshot = CurrentScore(currentScoreId, state)
         ioScope.launch {
-            val result = withContext(Dispatchers.IO) { autosaver.save(snapshot) }
+            val result = withContext(ioDispatcher) { autosaver.save(snapshot) }
             applySaveResult(result)
         }
     }
 
     fun refreshLibraryAsync() {
         ioScope.launch {
-            val (entries, deleted) = withContext(Dispatchers.IO) {
+            val (entries, deleted) = withContext(ioDispatcher) {
                 libraryRepository.list() to libraryRepository.deleted()
             }
             libraryEntries = entries
@@ -288,7 +288,7 @@ fun FredonneApp(
             isRestoring = false
             return@LaunchedEffect
         }
-        val restored = withContext(Dispatchers.IO) { autosaver.restore() }
+        val restored = withContext(ioDispatcher) { autosaver.restore() }
         if (restored != null) {
             currentScoreId = restored.id
             state = restored.state
@@ -420,7 +420,7 @@ fun FredonneApp(
         val current = CurrentScore(currentScoreId, state)
         ioScope.launch {
             val result = if (persistenceEnabled) {
-                withContext(Dispatchers.IO) { autosaver.switch(current, next) }
+                withContext(ioDispatcher) { autosaver.switch(current, next) }
             } else {
                 AutosaveResult(next, saved = true)
             }
@@ -446,7 +446,7 @@ fun FredonneApp(
     fun openSetlistItem(setlist: ConcertSetlist, index: Int) {
         val targetId = setlist.scoreIds.getOrNull(index) ?: return
         ioScope.launch {
-            val entry = withContext(Dispatchers.IO) {
+            val entry = withContext(ioDispatcher) {
                 libraryRepository.list().firstOrNull { it.id == targetId }
             } ?: return@launch
             switchToAsync(CurrentScore(entry.id, entry.state)) {
@@ -626,7 +626,7 @@ fun FredonneApp(
                             val wasOpen = entry.id == currentScoreId
                             val blank = EditorState(instrument = prefs.preferredInstrumentId?.let(Instruments::byId))
                             ioScope.launch {
-                                val result = withContext(Dispatchers.IO) {
+                                val result = withContext(ioDispatcher) {
                                     autosaver.delete(entry.id, CurrentScore(currentScoreId, state), blank)
                                 }
                                 if (!result.saved) {
@@ -640,14 +640,14 @@ fun FredonneApp(
                         },
                         onRestoreDeleted = { entry ->
                             ioScope.launch {
-                                val ok = withContext(Dispatchers.IO) { libraryRepository.restoreDeleted(entry.id) }
+                                val ok = withContext(ioDispatcher) { libraryRepository.restoreDeleted(entry.id) }
                                 if (!ok) libraryError = tr("Restauration impossible.", "Could not restore.")
                                 refreshLibraryAsync()
                             }
                         },
                         onDeleteForever = { entry ->
                             ioScope.launch {
-                                val ok = withContext(Dispatchers.IO) { libraryRepository.deleteForever(entry.id) }
+                                val ok = withContext(ioDispatcher) { libraryRepository.deleteForever(entry.id) }
                                 if (!ok) libraryError = tr("Suppression définitive impossible.", "Could not delete forever.")
                                 refreshLibraryAsync()
                             }
@@ -655,7 +655,7 @@ fun FredonneApp(
                         loadVersions = { id -> libraryRepository.versions(id) },
                         onRestoreVersion = { version ->
                             ioScope.launch {
-                                val result = withContext(Dispatchers.IO) {
+                                val result = withContext(ioDispatcher) {
                                     autosaver.openVersion(CurrentScore(currentScoreId, state), version)
                                 }
                                 if (applySaveResult(result)) {
