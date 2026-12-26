@@ -86,7 +86,7 @@ import fr.fredonne.core.music.playbackDurationMs
 import kotlinx.coroutines.delay
 import kotlin.time.TimeSource
 
-private const val ZOOM_MIN = 100
+private const val ZOOM_MIN = 75
 private const val ZOOM_MAX = 200
 private const val ZOOM_STEP = 25
 private val TargetHeight = 52.dp
@@ -138,7 +138,8 @@ internal fun PupitreScreen(
     KeepScreenOn()
     SystemBarsAppearance(darkBackground = nightMode || basePalette.dark)
 
-    var zoomPercent by rememberSaveable { mutableIntStateOf(125) }
+    val defaultZoom = if (isLargeScreen()) 125 else 100
+    var zoomPercent by rememberSaveable { mutableIntStateOf(defaultZoom) }
     var controlsExpanded by rememberSaveable { mutableStateOf(true) }
     val lastMeasure = (state.melody.measures.size - 1).coerceAtLeast(0)
     val fontScale = LocalDensity.current.fontScale
