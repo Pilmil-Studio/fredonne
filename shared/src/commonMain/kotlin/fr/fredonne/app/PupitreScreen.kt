@@ -667,13 +667,17 @@ private fun PupitreBeatIndicator(
         }
         val baseBeat = cursor?.beatIndex ?: 0
         val pulseMs = (measureDurationMs(time, bpm) / pulses).coerceAtLeast(120.0)
+        // Un événement tombe parfois au milieu d'un temps : le prochain temps arrive après le reste de la pulsation.
+        val offsetMs = (cursor?.beatOffsetMs ?: 0L).toDouble().coerceIn(0.0, pulseMs - 1.0)
         val start = TimeSource.Monotonic.markNow()
-        var step = 0L
+        activeBeat = baseBeat % pulses
+        var step = 1L
         while (true) {
+            val boundaryMs = (pulseMs - offsetMs) + (step - 1) * pulseMs
+            val waitMs = (boundaryMs - start.elapsedNow().inWholeMilliseconds).toLong().coerceAtLeast(12L)
+            delay(waitMs)
             activeBeat = ((baseBeat + step) % pulses).toInt()
             step++
-            val waitMs = (step * pulseMs - start.elapsedNow().inWholeMilliseconds).toLong().coerceAtLeast(12L)
-            delay(waitMs)
         }
     }
 

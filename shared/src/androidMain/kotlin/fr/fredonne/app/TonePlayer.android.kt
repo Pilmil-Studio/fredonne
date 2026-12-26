@@ -79,6 +79,7 @@ actual class TonePlayer {
         val myGen = melodyGeneration.incrementAndGet()
         playing.set(true)
         melodyExecutor.execute {
+            if (melodyGeneration.get() != myGen || !playing.get()) return@execute
             var track: AudioTrack? = null
             try {
                 val minBuf = AudioTrack.getMinBufferSize(
@@ -105,6 +106,7 @@ actual class TonePlayer {
                     .build()
                 activeMelodyTrack = track
                 track.write(samples, 0, samples.size)
+                if (melodyGeneration.get() != myGen || !playing.get()) return@execute
                 track.play()
                 val totalMs = ((samples.size * 1000L) / sampleRate).coerceAtLeast(50L)
                 var waited = 0L
@@ -117,7 +119,7 @@ actual class TonePlayer {
             } catch (_: Throwable) {
                 // Audio indisponible
             } finally {
-                activeMelodyTrack = null
+                if (activeMelodyTrack === track) activeMelodyTrack = null
                 runCatching { track?.release() }
                 if (melodyGeneration.get() == myGen) {
                     playing.set(false)
@@ -331,7 +333,7 @@ actual class TonePlayer {
             } catch (_: Throwable) {
                 // Ignorer proprement sur périphérique audio indisponible ou interruption
             } finally {
-                activeMelodyTrack = null
+                if (activeMelodyTrack === track) activeMelodyTrack = null
                 runCatching { track?.release() }
                 if (melodyGeneration.get() == myGen) {
                     playing.set(false)

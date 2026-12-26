@@ -6,9 +6,13 @@ package fr.fredonne.core.music
  */
 private val CHORD_REGEX = Regex("""^([A-Ga-g])([#b♯♭]{0,2})([^/]*)(?:/([A-Ga-g])([#b♯♭]{0,2}))?$""")
 
+private val QUALITY_REGEX = Regex("""^(?:maj|Maj|MAJ|min|Min|dim|aug|sus|add|alt|no|[mM°ø+Δ-]|\d+|[#b♯♭]\d+|\([^)]*\))*$""")
+
+private fun matchChord(symbol: String): MatchResult? =
+    CHORD_REGEX.matchEntire(symbol.trim())?.takeIf { QUALITY_REGEX.matches(it.groupValues[3]) }
+
 fun transposeChordSymbol(symbol: String, interval: Interval): String {
-    val trimmed = symbol.trim()
-    val match = CHORD_REGEX.matchEntire(trimmed) ?: return symbol
+    val match = matchChord(symbol) ?: return symbol
     val root = transposeChordRoot(match.groupValues[1], match.groupValues[2], interval) ?: return symbol
     val quality = match.groupValues[3]
     val bassLetter = match.groupValues[4]
@@ -49,15 +53,19 @@ private fun parseChordAlter(acc: String): Int {
  * Calcule la triade de base (hauteurs MIDI dans l'octave 3..4) d'un chiffrage d'accord pour l'accompagnement.
  */
 fun chordSymbolToMidiTriad(symbol: String, rootOctave: Int = 3): List<Int>? {
-    val match = CHORD_REGEX.matchEntire(symbol.trim()) ?: return null
+    val match = matchChord(symbol) ?: return null
     val step = runCatching { Step.valueOf(match.groupValues[1].uppercase()) }.getOrNull() ?: return null
     val alter = parseChordAlter(match.groupValues[2])
-    val quality = match.groupValues[3].lowercase()
+    val rawQuality = match.groupValues[3]
+    val quality = rawQuality.lowercase()
     val rootMidi = Pitch(step, rootOctave, alter).midi
     val third = when {
         quality.startsWith("sus2") -> 2
         quality.startsWith("sus4") || quality.startsWith("sus") -> 5
-        quality.startsWith("m") && !quality.startsWith("maj") -> 3
+        quality.startsWith("min") -> 3
+        rawQuality.startsWith("M") -> 4
+        rawQuality.startsWith("m") && !quality.startsWith("maj") -> 3
+        quality.startsWith("-") -> 3
         quality.startsWith("dim") || quality.startsWith("°") -> 3
         else -> 4
     }

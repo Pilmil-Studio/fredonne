@@ -14,6 +14,8 @@ data class PlaybackCursorState(
     val eventDurationMs: Long,
     val totalDurationMs: Long,
     val currentEvent: Event,
+    /** Temps déjà écoulé dans la pulsation courante au début de l'événement (0 si l'événement tombe sur le temps). */
+    val beatOffsetMs: Long = 0L,
 ) {
     /** Numéro de mesure (base 1) pour l'affichage. */
     val measureNumber: Int get() = measureIndex + 1
@@ -111,7 +113,14 @@ fun Melody.playbackCursorAt(
         .toInt()
         .coerceIn(0, pulses - 1)
 
+    val pulseNum = offsetInMeasure.numerator.toLong() * pulseLen.denominator
+    val pulseDen = offsetInMeasure.denominator.toLong() * pulseLen.numerator
+    val intoPulseNum = if (pulseDen > 0L) pulseNum % pulseDen else 0L
+    val pulseMs = eventDurationMs(Rest(pulseLen), bpm)
+    val beatOffsetMs = if (pulseDen > 0L) pulseMs * intoPulseNum / pulseDen else 0L
+
     return PlaybackCursorState(
+        beatOffsetMs = beatOffsetMs,
         measureIndex = measureIndex,
         eventIndex = eventIndex,
         totalMeasures = measures.size,

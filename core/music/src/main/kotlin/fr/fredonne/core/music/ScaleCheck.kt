@@ -68,7 +68,7 @@ internal fun scaleSuggestionsFor(pitch: Pitch, key: Key): List<Pitch> {
     val candidates = mutableListOf<Pitch>()
     for (delta in intArrayOf(1, -1)) {
         val targetMidi = pitch.midi + delta
-        if (targetMidi.mod(12) in diatonicPcs) {
+        if (targetMidi in 0..127 && targetMidi.mod(12) in diatonicPcs) {
             candidates += MusicTheory.spellPitch(targetMidi, key)
         }
     }

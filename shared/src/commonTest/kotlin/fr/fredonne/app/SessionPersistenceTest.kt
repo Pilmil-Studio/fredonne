@@ -445,4 +445,72 @@ class SessionPersistenceTest {
         assertEquals(0.2f, decoded.reverbLevel)
         assertTrue(decoded.humanizePlayback)
     }
+
+    @Test
+    fun `les metadonnees de mesure de la voix 2 font l aller-retour`() {
+        val upper = Melody(
+            key = Key(Step.C, 0, Mode.MAJOR),
+            time = TimeSignature(4, 4),
+            measures = listOf(Measure(listOf(Note(Pitch(Step.C, 4), Durations.WHOLE)))),
+        )
+        val lower = Melody(
+            key = Key(Step.C, 0, Mode.MAJOR),
+            time = TimeSignature(4, 4),
+            measures = listOf(
+                Measure(
+                    events = listOf(Note(Pitch(Step.E, 3), Durations.WHOLE)),
+                    repeatStart = true,
+                    repeatEnd = true,
+                    voltaEnding = 2,
+                    rehearsalMark = "V2",
+                ),
+            ),
+        )
+        val original = EditorState(melody = upper, lowerVoice = lower, activeVoice = 1)
+        val decoded = EditorSessionCodec.decode(EditorSessionCodec.encode(original))
+        val m2 = assertNotNull(decoded.lowerVoice).measures.single()
+        assertTrue(m2.repeatStart)
+        assertTrue(m2.repeatEnd)
+        assertEquals(2, m2.voltaEnding)
+        assertEquals("V2", m2.rehearsalMark)
+    }
+
+    @Test
+    fun `ignorer une classe de hauteur est annule et retabli`() {
+        val initial = EditorState(
+            melody = Melody(
+                key = Key(Step.C, 0, Mode.MAJOR),
+                time = TimeSignature(4, 4),
+                measures = listOf(Measure(listOf(Note(Pitch(Step.F, 4, 1), Durations.WHOLE)))),
+            ),
+        )
+        val ignored = initial.ignoreOutOfScalePitchClass(Pitch(Step.F, 4, 1).midi.mod(12))
+        assertEquals(setOf(6), ignored.ignoredOutOfScalePitchClasses)
+        val undone = ignored.undo()
+        assertTrue(undone.ignoredOutOfScalePitchClasses.isEmpty())
+        val redone = undone.redo()
+        assertEquals(setOf(6), redone.ignoredOutOfScalePitchClasses)
+    }
+
+    @Test
+    fun `la barre de verification cible la voix active et ses corrections`() {
+        val upper = Melody(
+            key = Key(Step.C, 0, Mode.MAJOR),
+            time = TimeSignature(4, 4),
+            measures = listOf(Measure(listOf(Note(Pitch(Step.C, 4), Durations.WHOLE)))),
+        )
+        val lower = Melody(
+            key = Key(Step.C, 0, Mode.MAJOR),
+            time = TimeSignature(4, 4),
+            measures = listOf(Measure(listOf(Note(Pitch(Step.F, 4, 1), Durations.WHOLE)))),
+        )
+        val onV2 = EditorState(melody = upper, lowerVoice = lower, activeVoice = 1, instrument = Instruments.FLUTE)
+        assertTrue(onV2.activeVoiceIssues.any { it is fr.fredonne.core.music.OutOfScaleNote })
+        val ignoredV2 = onV2.ignoreOutOfScaleNote(0, 0)
+        assertFalse((ignoredV2.melody.measures[0].events[0] as Note).keepAccidental)
+        assertTrue((ignoredV2.lowerVoice!!.measures[0].events[0] as Note).keepAccidental)
+        val shiftedV2 = onV2.adaptActiveVoiceRangeOctave(-1)
+        assertEquals(Pitch(Step.C, 4), (shiftedV2.melody.measures[0].events[0] as Note).pitch)
+        assertEquals(Pitch(Step.F, 3, 1), (shiftedV2.lowerVoice!!.measures[0].events[0] as Note).pitch)
+    }
 }

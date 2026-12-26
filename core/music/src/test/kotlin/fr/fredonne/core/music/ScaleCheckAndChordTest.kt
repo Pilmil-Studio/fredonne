@@ -126,7 +126,58 @@ class ScaleCheckAndChordTest {
         assertEquals(Pitch(Step.F, 4, 1), Pitch(Step.G, 4, -1).enharmonicSwap())
         assertEquals("D7/F#", transposeChordSymbol("C7/E", Interval.MAJOR_SECOND))
         assertEquals("Am7", transposeChordSymbol("Gm7", Interval.MAJOR_SECOND))
+        assertEquals("Fine", transposeChordSymbol("Fine", Interval.MAJOR_SECOND))
+        assertEquals(null, chordSymbolToMidiTriad("Fine"))
         assertEquals(listOf(48, 52, 55), chordSymbolToMidiTriad("C", rootOctave = 3))
+        assertEquals(listOf(48, 52, 55), chordSymbolToMidiTriad("CM7", rootOctave = 3))
+        assertEquals(listOf(48, 51, 55), chordSymbolToMidiTriad("Cm7", rootOctave = 3))
+        assertEquals(listOf(48, 51, 55), chordSymbolToMidiTriad("CMin7", rootOctave = 3))
+    }
+
+    @Test
+    fun scaleSuggestionsStayWithinMidiBounds() {
+        val bMajor = Key(Step.B, 0, Mode.MAJOR)
+        val melody = Melody(
+            key = bMajor,
+            time = TimeSignature(4, 4),
+            measures = listOf(
+                Measure(
+                    listOf(
+                        Note(Pitch(Step.C, -1), Durations.HALF), // MIDI 0 hors Si majeur
+                        Note(Pitch(Step.G, 9), Durations.HALF),  // MIDI 127 hors Si majeur
+                    ),
+                ),
+            ),
+        )
+        val alerts = Verifier.check(melody, checkScale = true).filterIsInstance<OutOfScaleNote>()
+        assertTrue(alerts.isNotEmpty())
+        for (alert in alerts) {
+            assertTrue(alert.suggestions.all { it.midi in 0..127 }, "Suggestion hors bornes MIDI : ${alert.suggestions}")
+        }
+    }
+
+    @Test
+    fun musicXmlExportOrdersBarStyleBeforeEndingAndRepeat() {
+        val melody = Melody(
+            key = cMajor,
+            time = TimeSignature(4, 4),
+            measures = listOf(
+                Measure(
+                    events = listOf(Note(Pitch(Step.C, 4), Durations.WHOLE)),
+                    repeatEnd = true,
+                    voltaEnding = 1,
+                ),
+            ),
+        )
+        val xml = MusicXmlCodec.export(melody, title = "Ordre Barline")
+        val leftBarline = xml.substringAfter("""<barline location="left">""").substringBefore("</barline>")
+        assertTrue(leftBarline.contains("""<ending number="1" type="start"/>"""), leftBarline)
+
+        val rightBarline = xml.substringAfter("""<barline location="right">""").substringBefore("</barline>")
+        val styleIdx = rightBarline.indexOf("<bar-style>light-heavy</bar-style>")
+        val endingIdx = rightBarline.indexOf("""<ending number="1" type="stop"/>""")
+        val repeatIdx = rightBarline.indexOf("""<repeat direction="backward"/>""")
+        assertTrue(styleIdx in 0 until endingIdx && endingIdx < repeatIdx, rightBarline)
     }
 
     @Test

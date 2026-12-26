@@ -75,10 +75,11 @@ object MusicXmlCodec {
         var tiePending = false
         measures.forEachIndexed { index, measure ->
             sb.appendLine("""    <measure number="${index + 1}">""")
-            if (measure.repeatStart) {
+            if (measure.repeatStart || measure.voltaEnding != null) {
                 sb.appendLine("""      <barline location="left">""")
-                sb.appendLine("""        <bar-style>heavy-light</bar-style>""")
-                sb.appendLine("""        <repeat direction="forward"/>""")
+                if (measure.repeatStart) sb.appendLine("""        <bar-style>heavy-light</bar-style>""")
+                measure.voltaEnding?.let { sb.appendLine("""        <ending number="$it" type="start"/>""") }
+                if (measure.repeatStart) sb.appendLine("""        <repeat direction="forward"/>""")
                 sb.appendLine("""      </barline>""")
             }
             if (index == 0) {
@@ -207,16 +208,13 @@ object MusicXmlCodec {
             val volta = measure.voltaEnding
             if (measure.repeatEnd || volta != null || index == measures.lastIndex) {
                 sb.appendLine("""      <barline location="right">""")
+                if (measure.repeatEnd || index == measures.lastIndex) {
+                    sb.appendLine("""        <bar-style>light-heavy</bar-style>""")
+                }
                 if (volta != null) {
                     sb.appendLine("""        <ending number="$volta" type="${if (measure.repeatEnd) "stop" else "discontinue"}"/>""")
                 }
-                when {
-                    measure.repeatEnd -> {
-                        sb.appendLine("""        <bar-style>light-heavy</bar-style>""")
-                        sb.appendLine("""        <repeat direction="backward"/>""")
-                    }
-                    index == measures.lastIndex -> sb.appendLine("""        <bar-style>light-heavy</bar-style>""")
-                }
+                if (measure.repeatEnd) sb.appendLine("""        <repeat direction="backward"/>""")
                 sb.appendLine("""      </barline>""")
             }
             sb.appendLine("""    </measure>""")

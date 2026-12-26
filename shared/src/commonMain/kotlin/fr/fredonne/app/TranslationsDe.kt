@@ -520,6 +520,7 @@ internal val TRANSLATIONS_DE: Map<String, String> = mapOf(
     "Page +" to "Seite +",
     "Page précédente" to "Vorherige Seite",
     "Page suivante" to "Nächste Seite",
+    "Aucun autre morceau disponible dans cette liste." to "Kein weiteres Stück in dieser Liste verfügbar.",
     "Page −" to "Seite −",
     "Paroles" to "Liedtext",
     "Partage ouvert : {0}" to "Teilen geöffnet: {0}",

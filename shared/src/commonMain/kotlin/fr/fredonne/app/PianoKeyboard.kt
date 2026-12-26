@@ -40,6 +40,7 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInParent
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -85,9 +86,9 @@ internal fun PianoKeyboard(
         val defaultOctaves = if (availWidth >= 600.dp) 2 else 1
         val octaves = (octavesPreference ?: defaultOctaves).coerceIn(1, 2)
         val totalWhiteCount = 7 * octaves
-        val minKeyWidth = 48.dp
+        val minKeyWidth = 52.dp
         val neededWidth = minKeyWidth * totalWhiteCount
-        val useScroll = !scaleOnly && octaves == 2 && availWidth < neededWidth
+        val useScroll = !scaleOnly && availWidth < neededWidth
         val whiteKeyWidth = if (useScroll) minKeyWidth else (availWidth / totalWhiteCount)
 
         Column(modifier = Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -199,76 +200,95 @@ private fun ScaleOnlyKeyboardRow(
     }
     var pressedIndex by remember { mutableStateOf<Int?>(null) }
 
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .height(keyHeight.coerceAtLeast(64.dp))
-            .padding(horizontal = 8.dp)
-            .semantics { isTraversalGroup = true },
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
-    ) {
-        scalePitches.forEachIndexed { idx, pitch ->
-            val pressed = pressedIndex == idx
-            val isTonic = idx == 0 || idx == scalePitches.lastIndex
-            val label = pitchDisplayName(pitch)
-            val bg = when {
-                pressed -> palette.sage
-                isTonic -> palette.sageContainer
-                else -> palette.card
-            }
-            val fg = when {
-                pressed -> palette.onSage
-                isTonic -> palette.onSageContainer
-                else -> palette.ink
-            }
-            Box(
-                modifier = Modifier
-                    .weight(1f)
-                    .fillMaxHeight()
-                    .clip(RoundedCornerShape(10.dp))
-                    .background(bg)
-                    .border(1.dp, if (isTonic) palette.sage else palette.borderStrong, RoundedCornerShape(10.dp))
-                    .pointerInput(pitch) {
-                        awaitEachGesture {
-                            awaitFirstDown(requireUnconsumed = false)
-                            pressedIndex = idx
-                            onPress(pitch)
-                            try {
-                                do {
-                                    val event = awaitPointerEvent()
-                                } while (event.changes.any { it.pressed })
-                            } finally {
-                                if (pressedIndex == idx) pressedIndex = null
+    BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+        val minKeyWidth = 48.dp
+        val spacing = 6.dp
+        val neededWidth = minKeyWidth * scalePitches.size + spacing * (scalePitches.size - 1) + 16.dp
+        val useScroll = maxWidth < neededWidth
+        val rowScroll = rememberScrollState()
+        val rowModifier = if (useScroll) {
+            Modifier
+                .fillMaxWidth()
+                .height(keyHeight.coerceAtLeast(64.dp))
+                .horizontalFadeEdge(rowScroll, palette.paper)
+                .horizontalScroll(rowScroll)
+                .padding(horizontal = 8.dp)
+                .semantics { isTraversalGroup = true }
+        } else {
+            Modifier
+                .fillMaxWidth()
+                .height(keyHeight.coerceAtLeast(64.dp))
+                .padding(horizontal = 8.dp)
+                .semantics { isTraversalGroup = true }
+        }
+
+        Row(
+            modifier = rowModifier,
+            horizontalArrangement = Arrangement.spacedBy(spacing),
+        ) {
+            scalePitches.forEachIndexed { idx, pitch ->
+                val pressed = pressedIndex == idx
+                val isTonic = idx == 0 || idx == scalePitches.lastIndex
+                val label = pitchDisplayName(pitch)
+                val bg = when {
+                    pressed -> palette.sage
+                    isTonic -> palette.sageContainer
+                    else -> palette.card
+                }
+                val fg = when {
+                    pressed -> palette.onSage
+                    isTonic -> palette.onSageContainer
+                    else -> palette.ink
+                }
+                val keySizeModifier = if (useScroll) Modifier.width(minKeyWidth) else Modifier.weight(1f)
+                Box(
+                    modifier = keySizeModifier
+                        .fillMaxHeight()
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(bg)
+                        .border(1.dp, if (isTonic) palette.sage else palette.borderStrong, RoundedCornerShape(10.dp))
+                        .pointerInput(pitch) {
+                            awaitEachGesture {
+                                awaitFirstDown(requireUnconsumed = false)
+                                pressedIndex = idx
+                                onPress(pitch)
+                                try {
+                                    do {
+                                        val event = awaitPointerEvent()
+                                    } while (event.changes.any { it.pressed })
+                                } finally {
+                                    if (pressedIndex == idx) pressedIndex = null
+                                }
                             }
                         }
-                    }
-                    .semantics {
-                        contentDescription = label
-                        traversalIndex = pitch.midi.toFloat()
-                        onClick(label = label) {
-                            onPress(pitch)
-                            true
-                        }
-                    },
-                contentAlignment = Alignment.BottomCenter,
-            ) {
-                Column(
-                    modifier = Modifier.padding(bottom = 10.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
+                        .semantics {
+                            contentDescription = label
+                            traversalIndex = pitch.midi.toFloat()
+                            onClick(label = label) {
+                                onPress(pitch)
+                                true
+                            }
+                        },
+                    contentAlignment = Alignment.BottomCenter,
                 ) {
-                    Text(
-                        text = pitchShortStepLabel(pitch),
-                        fontSize = 14.sp,
-                        fontWeight = if (isTonic) FontWeight.Bold else FontWeight.SemiBold,
-                        color = fg,
-                        maxLines = 1,
-                    )
-                    Text(
-                        text = "${idx + 1}",
-                        fontSize = 11.sp,
-                        color = fg.copy(alpha = 0.72f),
-                        maxLines = 1,
-                    )
+                    Column(
+                        modifier = Modifier.padding(bottom = 10.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                    ) {
+                        Text(
+                            text = pitchShortStepLabel(pitch),
+                            fontSize = 14.sp,
+                            fontWeight = if (isTonic) FontWeight.Bold else FontWeight.SemiBold,
+                            color = fg,
+                            maxLines = 1,
+                        )
+                        Text(
+                            text = "${idx + 1}",
+                            fontSize = 11.sp,
+                            color = fg.copy(alpha = 0.72f),
+                            maxLines = 1,
+                        )
+                    }
                 }
             }
         }
@@ -314,9 +334,12 @@ private fun ChromaticPianoBoard(
         (whiteSteps + blackSpecs.map { it.second }).associateBy { it.midi }
     }
 
+    val blackHitHalfWidthPx = with(LocalDensity.current) { 24.dp.toPx() }
     fun hitTestMidi(x: Float, y: Float): Int? {
         for ((midi, rect) in blackBounds) {
-            if (rect.contains(androidx.compose.ui.geometry.Offset(x, y))) return midi
+            val centerX = (rect.left + rect.right) / 2f
+            val halfW = maxOf(rect.width / 2f, blackHitHalfWidthPx)
+            if (y in rect.top..rect.bottom && x in (centerX - halfW)..(centerX + halfW)) return midi
         }
         for ((midi, rect) in whiteBounds) {
             if (rect.contains(androidx.compose.ui.geometry.Offset(x, y))) return midi
@@ -324,7 +347,7 @@ private fun ChromaticPianoBoard(
         return null
     }
 
-    val blackWidth = whiteKeyWidth * 0.62f
+    val blackWidth = whiteKeyWidth * 0.68f
     val blackHeight = keyHeight * 0.60f
 
     Box(

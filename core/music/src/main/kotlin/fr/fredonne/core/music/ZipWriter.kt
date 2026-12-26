@@ -26,11 +26,13 @@ object ZipWriter {
     }
 
     fun build(entries: List<Entry>): ByteArray {
+        require(entries.size <= 0xFFFF) { "Archive ZIP classique limitée à 65 535 entrées" }
         val buffer = ByteBufferBuilder()
         val centralRecords = mutableListOf<CentralRecord>()
 
         for (entry in entries) {
             val nameBytes = entry.name.encodeToByteArray()
+            require(nameBytes.size <= 0xFFFF) { "Nom d'entrée ZIP trop long" }
             val crc = crc32(entry.data)
             val size = entry.data.size
             val localOffset = buffer.size

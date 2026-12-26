@@ -205,7 +205,7 @@ internal fun VerifierBar(
                     contentPadding = PaddingValues(horizontal = 8.dp),
                 ) { Text(tr("Aide", "Help"), color = fgColor, fontWeight = FontWeight.SemiBold) }
             }
-            if (first is OutOfRange && state.instrument != null && state.melody.suggestRangeAdaptation(state.instrument) != null) {
+            if (first is OutOfRange && state.instrument != null && state.activeMelody.suggestRangeAdaptation(state.instrument) != null) {
                 TextButton(
                     onClick = { helpRangeOpen = true },
                     modifier = Modifier.heightIn(min = 48.dp),
@@ -286,8 +286,8 @@ internal fun VerifierBar(
     }
 
     helpMeasureIssue?.let { issue ->
-        val completion = state.melody.measureCompletion(issue.measure)
-        val pickup = state.melody.hasPossiblePickup() && issue.measure == 0
+        val completion = state.activeMelody.measureCompletion(issue.measure)
+        val pickup = state.activeMelody.hasPossiblePickup() && issue.measure == 0
         AlertDialog(
             onDismissRequest = { helpMeasureIssue = null },
             title = { Text(trf("Mesure {0} incomplète", "Incomplete measure {0}", issue.measure + 1)) },
@@ -340,7 +340,7 @@ internal fun VerifierBar(
     }
 
     if (helpRangeOpen && state.instrument != null) {
-        val suggestion = state.melody.suggestRangeAdaptation(state.instrument)
+        val suggestion = state.activeMelody.suggestRangeAdaptation(state.instrument)
         AlertDialog(
             onDismissRequest = {
                 onStopPreview()

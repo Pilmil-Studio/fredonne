@@ -89,9 +89,9 @@ object EditorSessionCodec {
         fun measures(voice: Melody, measureTag: String, noteTag: String, restTag: String) {
             for (measure in voice.measures) {
                 sb.append(measureTag).append('\n')
-                if (measureTag == "measure" && (measure.repeatStart || measure.repeatEnd || measure.voltaEnding != null || !measure.rehearsalMark.isNullOrEmpty())) {
+                if ((measure.repeatStart || measure.repeatEnd || measure.voltaEnding != null || !measure.rehearsalMark.isNullOrEmpty())) {
                     line(
-                        "mmeta",
+                        if (measureTag == "measure") "mmeta" else "mmeta2",
                         if (measure.repeatStart) 1 else 0,
                         if (measure.repeatEnd) 1 else 0,
                         measure.voltaEnding ?: 0,
@@ -158,6 +158,7 @@ object EditorSessionCodec {
         val measures = mutableListOf<MutableList<Event>>()
         val measureMeta = mutableListOf<Measure>()
         val lowerMeasures = mutableListOf<MutableList<Event>>()
+        val lowerMeta = mutableListOf<Measure>()
         var lowerActive = false
 
         fun note(f: List<String>) = Note(
@@ -241,7 +242,19 @@ object EditorSessionCodec {
                     val target = requireNotNull(measures.lastOrNull()) { "Silence hors mesure" }
                     target += Rest(fraction(f[1], f[2]), tuplet(f[3], f[4]))
                 }
-                "measure2" -> lowerMeasures.add(mutableListOf())
+                "measure2" -> {
+                    lowerMeasures.add(mutableListOf())
+                    lowerMeta.add(Measure(emptyList()))
+                }
+                "mmeta2" -> if (lowerMeta.isNotEmpty()) {
+                    lowerMeta[lowerMeta.lastIndex] = Measure(
+                        events = emptyList(),
+                        repeatStart = f.getOrNull(1) == "1",
+                        repeatEnd = f.getOrNull(2) == "1",
+                        voltaEnding = f.getOrNull(3)?.toIntOrNull()?.takeIf { it > 0 },
+                        rehearsalMark = f.getOrNull(4)?.let { unescape(it).ifEmpty { null } },
+                    )
+                }
                 "N2" -> {
                     val target = requireNotNull(lowerMeasures.lastOrNull()) { "Note de la voix 2 hors mesure" }
                     target += note(f)
@@ -274,7 +287,16 @@ object EditorSessionCodec {
                 finalKey,
                 finalTime,
                 List(finalMeasures.size) { i ->
-                    lowerMeasures.getOrNull(i)?.let { Measure(it.toList()) } ?: silentMeasure(finalTime)
+                    lowerMeasures.getOrNull(i)?.let {
+                        val meta = lowerMeta.getOrNull(i)
+                        Measure(
+                            events = it.toList(),
+                            repeatStart = meta?.repeatStart ?: false,
+                            repeatEnd = meta?.repeatEnd ?: false,
+                            voltaEnding = meta?.voltaEnding,
+                            rehearsalMark = meta?.rehearsalMark,
+                        )
+                    } ?: silentMeasure(finalTime)
                 },
             )
         }

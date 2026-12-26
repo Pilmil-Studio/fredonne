@@ -22,8 +22,9 @@ appId: fr.fredonne.app
       notVisible: "Importer"
     commands:
       - swipe:
-          start: "88%,18%"
-          end: "12%,18%"
+          from:
+            text: "QR Code"
+          direction: LEFT
 - tapOn: "Importer"
 - assertVisible: "Coller un code ABC ou FR1"
 - tapOn: "Fermer"

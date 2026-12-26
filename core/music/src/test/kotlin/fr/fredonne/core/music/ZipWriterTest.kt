@@ -2,6 +2,7 @@ package fr.fredonne.core.music
 
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertTrue
 
 class ZipWriterTest {
@@ -29,5 +30,13 @@ class ZipWriterTest {
         )
         assertTrue(MxlArchive.isZip(zip))
         assertTrue(zip.size > 100)
+    }
+
+    @Test
+    fun rejectsEntryNameExceedingClassicZipLimit() {
+        val longName = "a".repeat(65_536)
+        assertFailsWith<IllegalArgumentException> {
+            ZipWriter.build(listOf(ZipWriter.Entry(longName, byteArrayOf(1))))
+        }
     }
 }

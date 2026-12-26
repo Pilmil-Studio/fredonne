@@ -114,4 +114,26 @@ class PlaybackCursorTest {
         val veryShort = note(Step.C, duration = Durations.THIRTY_SECOND)
         assertTrue(eventDurationMs(veryShort, bpm = 300) >= 60L)
     }
+
+    @Test
+    fun contretemps_calculeBeatOffsetMsDansLaPulsation() {
+        val melody = Melody(
+            key = cMajor,
+            time = TimeSignature(4, 4),
+            measures = listOf(
+                Measure(
+                    listOf(
+                        note(Step.C, duration = Durations.EIGHTH),
+                        note(Step.D, duration = Durations.QUARTER),
+                        note(Step.E, duration = Durations.EIGHTH),
+                        note(Step.F, duration = Durations.HALF),
+                    ),
+                ),
+            ),
+        )
+        // À 120 BPM : noire = 500 ms ; après une croche (250 ms), on est toujours sur le temps 0 avec beatOffsetMs = 250 ms.
+        val cursor = melody.playbackCursorAt(measureIndex = 0, eventIndex = 1, bpm = 120)!!
+        assertEquals(0, cursor.beatIndex)
+        assertEquals(250L, cursor.beatOffsetMs)
+    }
 }

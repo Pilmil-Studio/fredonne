@@ -42,6 +42,7 @@ data class EditorSnapshot(
     val cursorEventIndex: Int,
     val tempoBpm: Int? = null,
     val lowerVoice: Melody? = null,
+    val ignoredOutOfScale: Set<Int> = emptySet(),
 )
 
 /** Silences de valeurs valides dont la somme vaut [length] (le reste inférieur à une triple croche est ignoré). */
@@ -106,6 +107,17 @@ data class EditorState(
 ) {
     /** Édition dirigée vers la voix 2 : les fonctions d'édition s'exécutent alors sur une copie où les voix sont échangées. */
     private val onLowerVoice: Boolean get() = activeVoice == 1 && lowerVoice != null
+
+    /** Voix visée par l'édition et par la barre de vérification. */
+    val activeMelody: Melody get() = if (onLowerVoice) lowerVoice!! else melody
+
+    /** Problèmes de la voix active : les indices correspondent à celle que modifient « Corriger » et « Ignorer ». */
+    val activeVoiceIssues: List<Issue>
+        get() {
+            val lower = lowerVoice
+            if (activeVoice != 1 || lower == null) return issues
+            return lowerVoiceIssues + Verifier.checkVerticalOnly(melody, lower)
+        }
 
     private fun swapped(snapshot: EditorSnapshot): EditorSnapshot {
         val other = snapshot.lowerVoice ?: return snapshot
@@ -289,7 +301,7 @@ data class EditorState(
     val canRedo: Boolean get() = redoStack.isNotEmpty()
 
     private fun pushUndo(includeTempo: Boolean = false): EditorState {
-        val snapshot = EditorSnapshot(melody, cursorMeasure, cursorEventIndex, tempoBpm.takeIf { includeTempo }, lowerVoice)
+        val snapshot = EditorSnapshot(melody, cursorMeasure, cursorEventIndex, tempoBpm.takeIf { includeTempo }, lowerVoice, ignoredOutOfScalePitchClasses)
         return copy(
             undoStack = (undoStack + snapshot).takeLast(50),
             redoStack = emptyList(),
@@ -842,6 +854,10 @@ data class EditorState(
         return pushUndo().copy(melody = melody.transposed(interval))
     }
 
+    /** Variante de [adaptRangeOctave] qui agit sur la voix active (utilisée par la barre de vérification). */
+    fun adaptActiveVoiceRangeOctave(octaveShift: Int): EditorState =
+        if (onLowerVoice) viaLowerVoice { adaptRangeOctave(octaveShift) } else adaptRangeOctave(octaveShift)
+
     fun setInstrument(instrument: Instrument?): EditorState = copy(instrument = instrument)
 
     fun setTempo(bpm: Int): EditorState = copy(tempoBpm = bpm.coerceIn(30, 240))
@@ -949,10 +965,11 @@ data class EditorState(
     fun undo(): EditorState {
         if (undoStack.isEmpty()) return this
         val previous = undoStack.last()
-        val currentSnapshot = EditorSnapshot(melody, cursorMeasure, cursorEventIndex, previous.tempoBpm?.let { tempoBpm }, lowerVoice)
+        val currentSnapshot = EditorSnapshot(melody, cursorMeasure, cursorEventIndex, previous.tempoBpm?.let { tempoBpm }, lowerVoice, ignoredOutOfScalePitchClasses)
         return copy(
             melody = previous.melody,
             lowerVoice = previous.lowerVoice,
+            ignoredOutOfScalePitchClasses = previous.ignoredOutOfScale,
             activeVoice = if (previous.lowerVoice == null) 0 else activeVoice,
             tempoBpm = previous.tempoBpm ?: tempoBpm,
             cursorMeasure = previous.cursorMeasure,
@@ -965,10 +982,11 @@ data class EditorState(
     fun redo(): EditorState {
         if (redoStack.isEmpty()) return this
         val next = redoStack.last()
-        val currentSnapshot = EditorSnapshot(melody, cursorMeasure, cursorEventIndex, next.tempoBpm?.let { tempoBpm }, lowerVoice)
+        val currentSnapshot = EditorSnapshot(melody, cursorMeasure, cursorEventIndex, next.tempoBpm?.let { tempoBpm }, lowerVoice, ignoredOutOfScalePitchClasses)
         return copy(
             melody = next.melody,
             lowerVoice = next.lowerVoice,
+            ignoredOutOfScalePitchClasses = next.ignoredOutOfScale,
             activeVoice = if (next.lowerVoice == null) 0 else activeVoice,
             tempoBpm = next.tempoBpm ?: tempoBpm,
             cursorMeasure = next.cursorMeasure,

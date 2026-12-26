@@ -76,26 +76,88 @@ PROFILES = (
 )
 
 
-def run(cmd: list[str], check: bool = True, timeout: int = 180) -> subprocess.CompletedProcess[str]:
-    return subprocess.run(cmd, check=check, text=True, capture_output=True, timeout=timeout)
+def run(
+    cmd: list[str],
+    check: bool = True,
+    timeout: int = 180,
+    env: dict[str, str] | None = None,
+) -> subprocess.CompletedProcess[str]:
+    return subprocess.run(cmd, check=check, text=True, capture_output=True, timeout=timeout, env=env)
 
 
-def adb(*args: str, check: bool = True, timeout: int = 60) -> subprocess.CompletedProcess[str]:
-    return run(["adb", *args], check=check, timeout=timeout)
+def clean_adb_env() -> dict[str, str]:
+    env = dict(os.environ)
+    env.pop("ANDROID_SERIAL", None)
+    return env
 
 
-def ensure_emulator() -> None:
-    status = run(["emu", "status"], check=False).stdout
-    if "offline" in status.lower() or "stopped" in status.lower() or "device" not in adb("devices", check=False).stdout:
+def list_online_devices() -> list[str]:
+    out = run(["adb", "devices"], check=True, timeout=30, env=clean_adb_env()).stdout
+    devices: list[str] = []
+    for line in out.splitlines()[1:]:
+        parts = line.split()
+        if len(parts) >= 2 and parts[1] == "device":
+            devices.append(parts[0])
+    return devices
+
+
+def verify_is_emulator(serial: str) -> None:
+    if not serial.startswith("emulator-"):
+        raise RuntimeError(f"Cible refusée (non-émulateur) : {serial!r}")
+    qemu = run(
+        ["adb", "-s", serial, "shell", "getprop", "ro.kernel.qemu"],
+        check=True,
+        timeout=30,
+        env=clean_adb_env(),
+    ).stdout.strip()
+    if qemu != "1":
+        raise RuntimeError(f"Cible refusée (ro.kernel.qemu={qemu!r} != '1') : {serial!r}")
+
+
+def resolve_emulator_serial(requested: str | None) -> str:
+    devices = list_online_devices()
+    if requested:
+        if requested not in devices:
+            raise RuntimeError(f"Émulateur demandé introuvable ou hors ligne : {requested!r} (vus : {devices})")
+        verify_is_emulator(requested)
+        return requested
+    emulators = [d for d in devices if d.startswith("emulator-")]
+    if not emulators:
+        raise RuntimeError(f"Aucun émulateur en ligne (appareils vus : {devices})")
+    if len(emulators) > 1:
+        raise RuntimeError(f"Plusieurs émulateurs actifs {emulators} : précisez --serial.")
+    verify_is_emulator(emulators[0])
+    return emulators[0]
+
+
+ACTIVE_SERIAL: str | None = None
+
+
+def adb(*args: str, check: bool = True, timeout: int = 60, serial: str | None = None) -> subprocess.CompletedProcess[str]:
+    target = serial or ACTIVE_SERIAL
+    if not target:
+        raise RuntimeError("Aucun serial d'émulateur lié pour adb.")
+    return run(["adb", "-s", target, *args], check=check, timeout=timeout, env=clean_adb_env())
+
+
+def ensure_emulator(requested_serial: str | None) -> str:
+    try:
+        serial = resolve_emulator_serial(requested_serial)
+    except RuntimeError:
+        if requested_serial:
+            raise
+        if list_online_devices():
+            raise
         print("Démarrage de l'émulateur...")
-        run(["emu", "start"], timeout=240)
-    adb("wait-for-device", timeout=120)
+        run(["emu", "start"], timeout=240, env=clean_adb_env())
+        serial = resolve_emulator_serial(None)
+    adb("wait-for-device", timeout=120, serial=serial)
     for _ in range(60):
-        boot = adb("shell", "getprop", "sys.boot_completed", check=False).stdout.strip()
+        boot = adb("shell", "getprop", "sys.boot_completed", check=False, serial=serial).stdout.strip()
         if boot == "1":
-            return
+            return serial
         time.sleep(2)
-    raise RuntimeError("L'émulateur n'a pas fini de démarrer.")
+    raise RuntimeError(f"L'émulateur {serial} n'a pas fini de démarrer.")
 
 
 def read_display_defaults() -> dict[str, str]:
@@ -185,7 +247,16 @@ def audit_xml(root: ET.Element, density_dpi: int, screen_width_px: int = 0) -> t
 def capture_png(name: str) -> Path:
     SHOTS_DIR.mkdir(parents=True, exist_ok=True)
     out = SHOTS_DIR / name
-    proc = subprocess.run(["adb", "exec-out", "screencap", "-p"], check=True, capture_output=True, timeout=30)
+    target = ACTIVE_SERIAL
+    if not target:
+        raise RuntimeError("Aucun serial d'émulateur lié pour screencap.")
+    proc = subprocess.run(
+        ["adb", "-s", target, "exec-out", "screencap", "-p"],
+        check=True,
+        capture_output=True,
+        timeout=30,
+        env=clean_adb_env(),
+    )
     out.write_bytes(proc.stdout)
     return out
 
@@ -308,32 +379,40 @@ def check_logcat() -> list[str]:
     return bad
 
 
-def run_maestro_flow(flow_name: str) -> tuple[bool, str]:
+def run_maestro_flow(flow_name: str, serial: str) -> tuple[bool, str]:
     path = FLOWS_DIR / flow_name
-    proc = run([MAESTRO, "test", "--no-ansi", str(path)], check=False, timeout=180)
+    env = clean_adb_env()
+    env["ANDROID_SERIAL"] = serial
+    proc = run([MAESTRO, "--device", serial, "test", "--no-ansi", str(path)], check=False, timeout=180, env=env)
     tail = "\n".join((proc.stdout + "\n" + proc.stderr).splitlines()[-20:])
     return proc.returncode == 0, tail
 
 
 def main() -> int:
+    global ACTIVE_SERIAL
     parser = argparse.ArgumentParser()
     parser.add_argument("--skip-install", action="store_true")
     parser.add_argument("--apk", default=str(ROOT / "app/build/outputs/apk/debug/app-debug.apk"))
+    parser.add_argument("--serial", default=None, help="Serial explicite de l'émulateur (ex. emulator-5554)")
     parser.add_argument("--profile", choices=[p.name for p in PROFILES], default=None)
     args = parser.parse_args()
 
-    ensure_emulator()
+    serial = ensure_emulator(args.serial)
+    ACTIVE_SERIAL = serial
+    print(f"Cible émulateur vérifiée : {serial}")
     if not args.skip_install:
         apk_path = Path(args.apk)
         if apk_path.is_file():
             print(f"Installation de l'APK debug ({apk_path.name})...")
-            proc = adb("install", "-r", str(apk_path), check=False, timeout=120)
+            proc = adb("install", "-r", str(apk_path), check=False, timeout=120, serial=serial)
             if proc.returncode != 0:
                 print(proc.stdout[-2000:], proc.stderr[-2000:], file=sys.stderr)
                 return proc.returncode
         else:
             print("APK absent, compilation via Gradle (:app:installDebug)...")
-            proc = run([str(ROOT / "gradlew"), ":app:installDebug", "--console=plain"], check=False, timeout=360)
+            env = clean_adb_env()
+            env["ANDROID_SERIAL"] = serial
+            proc = run([str(ROOT / "gradlew"), ":app:installDebug", "--console=plain"], check=False, timeout=360, env=env)
             if proc.returncode != 0:
                 print(proc.stdout[-2000:], proc.stderr[-2000:], file=sys.stderr)
                 return proc.returncode
@@ -350,7 +429,7 @@ def main() -> int:
             for flow in profile.flows:
                 if flow == "01_onboarding_and_editor.yaml":
                     reset_app_state_fr()
-                ok, tail = run_maestro_flow(flow)
+                ok, tail = run_maestro_flow(flow, serial)
                 status = "OK" if ok else "FAIL"
                 print(f"  [{status}] {flow}")
                 if not ok:

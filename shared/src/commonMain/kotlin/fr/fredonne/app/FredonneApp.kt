@@ -73,6 +73,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -102,6 +103,9 @@ import fr.fredonne.core.music.suggestRangeAdaptation
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlin.math.roundToInt
@@ -127,6 +131,8 @@ fun FredonneApp(
     val palette = LocalFredonnePalette.current
     val prefs = rememberFredonnePrefs()
     val ioScope = rememberCoroutineScope()
+    // Toutes les écritures de session passent par ce verrou : une sauvegarde tardive ne peut pas se rattacher à une autre partition.
+    val storeMutex = remember { Mutex() }
     val snackbarHostState = remember { SnackbarHostState() }
 
     var languagePref by remember {
@@ -265,10 +271,13 @@ fun FredonneApp(
 
     fun persistAsync() {
         if (!persistenceEnabled || !onboarded || isRestoring) return
-        val snapshot = CurrentScore(currentScoreId, state)
         ioScope.launch {
-            val result = withContext(ioDispatcher) { autosaver.save(snapshot) }
-            applySaveResult(result)
+            storeMutex.withLock {
+                if (!persistenceEnabled || !onboarded || isRestoring) return@withLock
+                val snapshot = CurrentScore(currentScoreId, state)
+                val result = withContext(ioDispatcher) { autosaver.save(snapshot) }
+                applySaveResult(result)
+            }
         }
     }
 
@@ -288,31 +297,16 @@ fun FredonneApp(
             isRestoring = false
             return@LaunchedEffect
         }
-        val restored = withContext(ioDispatcher) { autosaver.restore() }
-        if (restored != null) {
-            currentScoreId = restored.id
-            state = restored.state
-            lastSavedSnapshot = restored.state.withoutTransientState()
+        storeMutex.withLock {
+            val restored = withContext(ioDispatcher) { autosaver.restore() }
+            if (restored != null) {
+                currentScoreId = restored.id
+                state = restored.state
+                lastSavedSnapshot = restored.state.withoutTransientState()
+            }
+            isRestoring = false
         }
-        isRestoring = false
         if (showLibraryScreen) refreshLibraryAsync()
-    }
-
-    // Ouverture d'un fichier reçu depuis une autre application (ACTION_VIEW / ACTION_SEND)
-    LaunchedEffect(initialIncomingImport) {
-        val incoming = initialIncomingImport ?: return@LaunchedEffect
-        val parsed = withContext(Dispatchers.Default) {
-            runCatching { parseImportedScore(state, incoming) }
-        }
-        parsed.onSuccess { (updated, msg) ->
-            state = updated.copy(title = incoming.fileName.substringBeforeLast('.'))
-            currentScoreId = null
-            prefs.onboarded = true
-            onboarded = true
-            notify(msg)
-        }.onFailure { e ->
-            notify(e.message ?: tr("Impossible d'ouvrir ce fichier.", "Unable to open this file."))
-        }
     }
 
     LaunchedEffect(showSavedBriefly) {
@@ -417,18 +411,38 @@ fun FredonneApp(
     DisposableEffect(Unit) { onDispose { player.stop() } }
 
     fun switchToAsync(next: CurrentScore, after: () -> Unit = {}) {
-        val current = CurrentScore(currentScoreId, state)
         ioScope.launch {
-            val result = if (persistenceEnabled) {
-                withContext(ioDispatcher) { autosaver.switch(current, next) }
-            } else {
-                AutosaveResult(next, saved = true)
+            storeMutex.withLock {
+                val current = CurrentScore(currentScoreId, state)
+                val result = if (persistenceEnabled) {
+                    withContext(ioDispatcher) { autosaver.switch(current, next) }
+                } else {
+                    AutosaveResult(next, saved = true)
+                }
+                if (applySaveResult(result)) {
+                    stopPlayback()
+                    state = result.score.state
+                    after()
+                }
             }
-            if (applySaveResult(result)) {
-                stopPlayback()
-                state = result.score.state
-                after()
-            }
+        }
+    }
+
+    // Ouverture d'un fichier reçu depuis une autre application (ACTION_VIEW / ACTION_SEND)
+    LaunchedEffect(initialIncomingImport) {
+        val incoming = initialIncomingImport ?: return@LaunchedEffect
+        snapshotFlow { isRestoring }.first { !it }
+        val parsed = withContext(Dispatchers.Default) {
+            runCatching { parseImportedScore(state, incoming) }
+        }
+        parsed.onSuccess { (updated, msg) ->
+            prefs.onboarded = true
+            onboarded = true
+            switchToAsync(
+                CurrentScore(null, updated.copy(title = incoming.fileName.substringBeforeLast('.'), undoStack = emptyList(), redoStack = emptyList())),
+            ) { notify(msg) }
+        }.onFailure { e ->
+            notify(e.message ?: tr("Impossible d'ouvrir ce fichier.", "Unable to open this file."))
         }
     }
 
@@ -443,15 +457,28 @@ fun FredonneApp(
         showLibraryScreen = true
     }
 
-    fun openSetlistItem(setlist: ConcertSetlist, index: Int) {
-        val targetId = setlist.scoreIds.getOrNull(index) ?: return
+    fun openSetlistItem(setlist: ConcertSetlist, index: Int, direction: Int = 1) {
         ioScope.launch {
-            val entry = withContext(ioDispatcher) {
-                libraryRepository.list().firstOrNull { it.id == targetId }
-            } ?: return@launch
+            val byId = withContext(ioDispatcher) { libraryRepository.list() }.associateBy { it.id }
+            // Résoudre uniquement les morceaux encore présents pour garder un index et des bornes exacts.
+            val availableIds = setlist.scoreIds.filter { it in byId }
+            if (availableIds.isEmpty()) {
+                notify(tr("Aucun autre morceau disponible dans cette liste.", "No other piece available in this setlist."))
+                return@launch
+            }
+            var i = index
+            while (i in setlist.scoreIds.indices && setlist.scoreIds[i] !in byId) i += direction
+            val targetId = setlist.scoreIds.getOrNull(i)
+            val entry = targetId?.let { byId[it] }
+            if (entry == null) {
+                notify(tr("Aucun autre morceau disponible dans cette liste.", "No other piece available in this setlist."))
+                return@launch
+            }
+            val effectiveIndex = availableIds.indexOf(targetId).coerceAtLeast(0)
+            val resolvedSetlist = setlist.copy(scoreIds = availableIds)
             switchToAsync(CurrentScore(entry.id, entry.state)) {
-                activeSetlist = setlist
-                activeSetlistIndex = index
+                activeSetlist = resolvedSetlist
+                activeSetlistIndex = effectiveIndex
                 showLibraryScreen = false
                 readingMode = true
             }
@@ -482,6 +509,9 @@ fun FredonneApp(
     }
     val mainIssues = remember(state.melody, state.lowerVoice, state.instrument, state.scaleCheckEnabled, state.ignoredOutOfScalePitchClasses) {
         state.issues
+    }
+    val activeIssues = remember(state.melody, state.lowerVoice, state.activeVoice, state.instrument, state.scaleCheckEnabled, state.ignoredOutOfScalePitchClasses) {
+        state.activeVoiceIssues
     }
     val lowerIssues = remember(state.lowerVoice, state.instrument, state.scaleCheckEnabled, state.ignoredOutOfScalePitchClasses) {
         state.lowerVoiceIssues
@@ -570,10 +600,20 @@ fun FredonneApp(
                             if (asNew) {
                                 switchToAsync(CurrentScore(libraryRepository.newId(), updated)) { refreshLibraryAsync() }
                             } else {
-                                currentScoreId = currentScoreId ?: libraryRepository.newId()
-                                state = updated
-                                persistAsync()
-                                refreshLibraryAsync()
+                                ioScope.launch {
+                                    storeMutex.withLock {
+                                        val targetId = currentScoreId ?: libraryRepository.newId()
+                                        currentScoreId = targetId
+                                        state = updated
+                                        if (persistenceEnabled && onboarded && !isRestoring) {
+                                            val result = withContext(ioDispatcher) {
+                                                autosaver.save(CurrentScore(targetId, updated))
+                                            }
+                                            applySaveResult(result)
+                                        }
+                                    }
+                                    refreshLibraryAsync()
+                                }
                             }
                         },
                         onOpenEntry = { entry ->
@@ -626,14 +666,16 @@ fun FredonneApp(
                             val wasOpen = entry.id == currentScoreId
                             val blank = EditorState(instrument = prefs.preferredInstrumentId?.let(Instruments::byId))
                             ioScope.launch {
-                                val result = withContext(ioDispatcher) {
-                                    autosaver.delete(entry.id, CurrentScore(currentScoreId, state), blank)
-                                }
-                                if (!result.saved) {
-                                    libraryError = tr("La partition n’a pas été mise à la corbeille.", "Could not move score to trash.")
-                                } else if (wasOpen && applySaveResult(result)) {
-                                    stopPlayback()
-                                    state = result.score.state
+                                storeMutex.withLock {
+                                    val result = withContext(ioDispatcher) {
+                                        autosaver.delete(entry.id, CurrentScore(currentScoreId, state), blank)
+                                    }
+                                    if (!result.saved) {
+                                        libraryError = tr("La partition n’a pas été mise à la corbeille.", "Could not move score to trash.")
+                                    } else if (wasOpen && applySaveResult(result)) {
+                                        stopPlayback()
+                                        state = result.score.state
+                                    }
                                 }
                                 refreshLibraryAsync()
                             }
@@ -655,13 +697,15 @@ fun FredonneApp(
                         loadVersions = { id -> libraryRepository.versions(id) },
                         onRestoreVersion = { version ->
                             ioScope.launch {
-                                val result = withContext(ioDispatcher) {
-                                    autosaver.openVersion(CurrentScore(currentScoreId, state), version)
-                                }
-                                if (applySaveResult(result)) {
-                                    stopPlayback()
-                                    state = result.score.state
-                                    showLibraryScreen = false
+                                storeMutex.withLock {
+                                    val result = withContext(ioDispatcher) {
+                                        autosaver.openVersion(CurrentScore(currentScoreId, state), version)
+                                    }
+                                    if (applySaveResult(result)) {
+                                        stopPlayback()
+                                        state = result.score.state
+                                        showLibraryScreen = false
+                                    }
                                 }
                                 refreshLibraryAsync()
                             }
@@ -677,7 +721,7 @@ fun FredonneApp(
                             setlistName = it.name,
                             positionIndex = activeSetlistIndex,
                             totalCount = it.scoreIds.size,
-                            onPrevious = { openSetlistItem(it, activeSetlistIndex - 1) },
+                            onPrevious = { openSetlistItem(it, activeSetlistIndex - 1, -1) },
                             onNext = { openSetlistItem(it, activeSetlistIndex + 1) },
                         )
                     }
@@ -1099,7 +1143,7 @@ fun FredonneApp(
                                         if (!compactLyrics) {
                                             HorizontalDivider(color = palette.divider)
                                             VerifierBar(
-                                                issues = mainIssues,
+                                                issues = activeIssues,
                                                 state = state,
                                                 onJumpToIssue = { m, e ->
                                                     state = state.setCursor(m, e?.plus(1) ?: 0)
@@ -1107,10 +1151,10 @@ fun FredonneApp(
                                                 onCompleteMeasure = { issue, extend ->
                                                     state = state.completeMeasure(issue, extend)
                                                 },
-                                                onAdaptRange = { shift -> state = state.adaptRangeOctave(shift) },
+                                                onAdaptRange = { shift -> state = state.adaptActiveVoiceRangeOctave(shift) },
                                                 onPreviewAdaptation = { shift ->
                                                     stopPlayback()
-                                                    val adapted = state.melody.suggestRangeAdaptation(state.instrument ?: return@VerifierBar)?.adaptedMelody ?: return@VerifierBar
+                                                    val adapted = state.activeMelody.suggestRangeAdaptation(state.instrument ?: return@VerifierBar)?.adaptedMelody ?: return@VerifierBar
                                                     player.playMelody(
                                                         melody = adapted,
                                                         bpm = state.effectivePlaybackBpm,
