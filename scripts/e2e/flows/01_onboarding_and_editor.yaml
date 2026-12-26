@@ -1,0 +1,17 @@
+appId: fr.fredonne.app
+---
+- launchApp
+- assertVisible: "Fredonne"
+- assertVisible: "Fredonner une idée"
+- assertVisible: "Jouer une mélodie"
+- assertVisible: "Écrire une partition"
+- tapOn: "Exemple"
+- assertVisible: ".*4/4.*"
+- assertVisible: "Ut \\(standard\\)"
+- tapOn: "Ajouter une mesure"
+- tapOn: "Annuler l’action"
+- tapOn: "Plus d’options"
+- assertVisible: "À propos"
+- tapOn: "À propos"
+- assertVisible: ".*Bravura.*"
+- tapOn: "Fermer"

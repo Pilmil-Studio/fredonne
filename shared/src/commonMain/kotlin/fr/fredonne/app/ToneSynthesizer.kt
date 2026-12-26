@@ -1,8 +1,15 @@
 package fr.fredonne.app
 
+import fr.fredonne.core.music.Articulation
+import fr.fredonne.core.music.DynamicMark
 import fr.fredonne.core.music.Instrument
 import fr.fredonne.core.music.Melody
+import fr.fredonne.core.music.Mode
 import fr.fredonne.core.music.Note
+import fr.fredonne.core.music.Pitch
+import fr.fredonne.core.music.Rest
+import fr.fredonne.core.music.Step
+import fr.fredonne.core.music.chordSymbolToMidiTriad
 import kotlin.math.PI
 import kotlin.math.ceil
 import kotlin.math.exp
@@ -35,6 +42,7 @@ data class MelodyEventTiming(
 
 object ToneSynthesizer {
     const val SAMPLE_RATE = 44_100
+    const val DEFAULT_REVERB_MIX = 0.08f
 
     fun midiToFreq(midi: Int, referenceA4Hz: Double = 440.0): Double =
         referenceA4Hz * 2.0.pow((midi - 69) / 12.0)
@@ -343,36 +351,96 @@ object ToneSynthesizer {
         timbre: InstrumentTimbre = InstrumentTimbre.WARM_KEYS,
         referenceA4Hz: Double = 440.0,
         click: ClickOptions = ClickOptions(),
+        reverbMix: Float = DEFAULT_REVERB_MIX,
+        humanize: Boolean = false,
+        withAccompaniment: Boolean = false,
     ): Pair<ShortArray, List<MelodyEventTiming>> {
         val wholeMs = (4.0 * 60_000.0) / bpm.coerceAtLeast(30)
         val timings = mutableListOf<MelodyEventTiming>()
-        val reverb = RoomReverb(SAMPLE_RATE)
+        val reverb = RoomReverb(SAMPLE_RATE, reverbMix)
         val slices = mutableListOf<FloatArray>()
         var overlapTail = FloatArray(0)
         var elapsedSamples = 0L
         val releaseTailMs = 190
+        var activeDynamic = DynamicMark.MF
+        var humanSeed = 1337L
 
+        val flatRefs = mutableListOf<Triple<Int, Int, fr.fredonne.core.music.Event>>()
         melody.measures.forEachIndexed { mIdx, measure ->
             measure.events.forEachIndexed { eIdx, event ->
-                val eventMs = (event.length.toDouble() * wholeMs).toInt().coerceAtLeast(60)
-                val eventCount = (SAMPLE_RATE * eventMs) / 1000
-                val startMs = (elapsedSamples * 1000L) / SAMPLE_RATE
-                timings += MelodyEventTiming(mIdx, eIdx, startMs)
+                flatRefs += Triple(mIdx, eIdx, event)
+            }
+        }
 
-                val generated = when (event) {
-                    is Note -> synthesizeNoteFloat(
-                        freqHz = midiToFreq(event.pitch.midi, referenceA4Hz),
-                        durationMs = eventMs,
-                        tailMs = releaseTailMs,
-                        timbre = timbre,
-                    )
-                    else -> FloatArray(eventCount)
+        var idx = 0
+        while (idx < flatRefs.size) {
+            val (mIdx, eIdx, event) = flatRefs[idx]
+            val eventMs = (event.length.toDouble() * wholeMs).toInt().coerceAtLeast(60)
+            val eventCount = (SAMPLE_RATE * eventMs) / 1000
+            val startMs = (elapsedSamples * 1000L) / SAMPLE_RATE
+            timings += MelodyEventTiming(mIdx, eIdx, startMs)
+
+            if (event is Note) {
+                event.dynamic?.let { activeDynamic = it }
+                var soundMs = eventMs
+                var lastNote: Note = event
+                var tieCount = 0
+                while (lastNote.tieStart && idx + 1 + tieCount < flatRefs.size) {
+                    val nextEvent = flatRefs[idx + 1 + tieCount].third
+                    if (nextEvent is Note && nextEvent.pitch.midi == event.pitch.midi) {
+                        val nextMs = (nextEvent.length.toDouble() * wholeMs).toInt().coerceAtLeast(60)
+                        timings += MelodyEventTiming(
+                            flatRefs[idx + 1 + tieCount].first,
+                            flatRefs[idx + 1 + tieCount].second,
+                            startMs + soundMs,
+                        )
+                        soundMs += nextMs
+                        lastNote = nextEvent
+                        tieCount++
+                    } else {
+                        break
+                    }
                 }
+                val totalCount = (SAMPLE_RATE * soundMs) / 1000
+                val breathTrimMs = if (lastNote.breathMark && soundMs > 180) 55 else 0
+                val shapedMs = when (lastNote.articulation) {
+                    Articulation.STACCATO -> (soundMs * 0.52).toInt().coerceAtLeast(50)
+                    Articulation.TENUTO -> (soundMs - breathTrimMs).coerceAtLeast(55)
+                    Articulation.ACCENT, Articulation.NONE -> (soundMs - breathTrimMs).coerceAtLeast(55)
+                }
+                val humanFactor = if (humanize) {
+                    humanSeed = (humanSeed * 1103515245L + 12345L) and 0x7FFFFFFFL
+                    0.92 + ((humanSeed % 1000L) / 1000.0) * 0.16
+                } else {
+                    1.0
+                }
+                val gain = (activeDynamic.gain *
+                    (if (event.articulation == Articulation.ACCENT) 1.18 else 1.0) *
+                    humanFactor).toFloat()
 
-                val combined = FloatArray(maxOf(generated.size, overlapTail.size))
+                val generated = synthesizeNoteFloat(
+                    freqHz = midiToFreq(event.pitch.midi, referenceA4Hz),
+                    durationMs = shapedMs,
+                    tailMs = releaseTailMs,
+                    timbre = timbre,
+                )
+                for (i in generated.indices) generated[i] *= gain
+
+                val combined = FloatArray(maxOf(generated.size, overlapTail.size, totalCount))
                 for (i in generated.indices) combined[i] += generated[i]
                 for (i in overlapTail.indices) combined[i] += overlapTail[i]
 
+                slices += reverb.process(combined.copyOfRange(0, totalCount))
+                overlapTail = if (combined.size > totalCount) {
+                    combined.copyOfRange(totalCount, combined.size)
+                } else {
+                    FloatArray(0)
+                }
+                elapsedSamples += totalCount
+                idx += 1 + tieCount
+            } else {
+                val combined = FloatArray(maxOf(eventCount, overlapTail.size))
+                for (i in overlapTail.indices) combined[i] += overlapTail[i]
                 slices += reverb.process(combined.copyOfRange(0, eventCount))
                 overlapTail = if (combined.size > eventCount) {
                     combined.copyOfRange(eventCount, combined.size)
@@ -380,6 +448,7 @@ object ToneSynthesizer {
                     FloatArray(0)
                 }
                 elapsedSamples += eventCount
+                idx++
             }
         }
 
@@ -395,8 +464,42 @@ object ToneSynthesizer {
             slice.copyInto(total, destinationOffset = offset)
             offset += slice.size
         }
+        if (withAccompaniment) {
+            mixAccompaniment(total, melody, bpm, referenceA4Hz)
+        }
         if (!click.isActive) return toPcm16(total) to timings
         return mixClicks(total, timings, melody, bpm, click, (elapsedSamples * 1000L) / SAMPLE_RATE)
+    }
+
+    /** Superpose un accompagnement discret en accords plaqués doux (chiffrages ou degrés I-IV-V). */
+    private fun mixAccompaniment(target: FloatArray, melody: Melody, bpm: Int, referenceA4Hz: Double) {
+        val wholeMs = (4.0 * 60_000.0) / bpm.coerceAtLeast(30)
+        var offsetSamples = 0
+        val tonicMidi = Pitch(melody.key.tonicStep, 3, melody.key.tonicAlter).midi
+        val defaultThird = if (melody.key.mode == Mode.MINOR) 3 else 4
+        melody.measures.forEachIndexed { mIdx, measure ->
+            val measureMs = (measure.events.sumOf { it.length.toDouble() } * wholeMs).toInt().coerceAtLeast(120)
+            val measureSamples = (SAMPLE_RATE.toLong() * measureMs / 1000L).toInt()
+            val explicitChord = measure.events.filterIsInstance<Note>().firstNotNullOfOrNull { it.chordSymbol }
+            val chordMidis = explicitChord?.let { chordSymbolToMidiTriad(it, rootOctave = 3) }
+                ?: when (mIdx % 4) {
+                    1 -> listOf(tonicMidi + 5, tonicMidi + 5 + defaultThird, tonicMidi + 12)
+                    2 -> listOf(tonicMidi + 7, tonicMidi + 11, tonicMidi + 14)
+                    else -> listOf(tonicMidi, tonicMidi + defaultThird, tonicMidi + 7)
+                }
+            val chordLenMs = measureMs.coerceAtMost(2400)
+            val chordVoices = chordMidis.map { midi ->
+                synthesizeNoteFloat(midiToFreq(midi, referenceA4Hz), chordLenMs, 140, InstrumentTimbre.WARM_KEYS)
+            }
+            for (v in chordVoices) {
+                for (i in v.indices) {
+                    val dst = offsetSamples + i
+                    if (dst >= target.size) break
+                    target[dst] += v[i] * 0.22f
+                }
+            }
+            offsetSamples += measureSamples
+        }
     }
 
     /**
@@ -410,9 +513,18 @@ object ToneSynthesizer {
         timbre: InstrumentTimbre = InstrumentTimbre.WARM_KEYS,
         referenceA4Hz: Double = 440.0,
         click: ClickOptions = ClickOptions(),
+        reverbMix: Float = DEFAULT_REVERB_MIX,
+        humanize: Boolean = false,
+        withAccompaniment: Boolean = false,
     ): Pair<ShortArray, List<MelodyEventTiming>> {
-        val (upperPcm, timings) = synthesizeMelody(upper, bpm, timbre, referenceA4Hz, click)
-        val (lowerPcm, _) = synthesizeMelody(lower, bpm, timbre, referenceA4Hz)
+        val (upperPcm, timings) = synthesizeMelody(
+            upper, bpm, timbre, referenceA4Hz, click,
+            reverbMix = reverbMix, humanize = humanize, withAccompaniment = withAccompaniment,
+        )
+        val (lowerPcm, _) = synthesizeMelody(
+            lower, bpm, timbre, referenceA4Hz,
+            reverbMix = reverbMix, humanize = humanize, withAccompaniment = false,
+        )
         val countInMs = (click.countInBars.coerceAtLeast(0) * measureDurationMs(upper.time, bpm)).roundToLong()
         val lowerOffset = ((countInMs * SAMPLE_RATE) / 1000L).toInt()
         val mixed = ShortArray(maxOf(upperPcm.size, lowerPcm.size + lowerOffset))
@@ -505,7 +617,10 @@ object ToneSynthesizer {
      * Diffuseur d'ambiance acoustique doux (2 étages passe-tout sans boucles en peigne résonantes)
      * pour donner une légère aération de pièce sans aucune coloration ni battement métallique.
      */
-    internal class RoomReverb(sampleRate: Int) {
+    internal class RoomReverb(
+        sampleRate: Int,
+        private val wetMix: Float = DEFAULT_REVERB_MIX,
+    ) {
         private val allPassDelays = intArrayOf(
             (sampleRate * 0.0113).toInt().coerceAtLeast(1),
             (sampleRate * 0.0037).toInt().coerceAtLeast(1),
@@ -514,9 +629,10 @@ object ToneSynthesizer {
         private val allPassIndices = IntArray(allPassDelays.size)
         private val allPassGain = 0.35f
         private var lpState = 0f
-        private val wetMix = 0.08f
 
         fun process(input: FloatArray): FloatArray {
+            if (wetMix <= 0.001f) return input.copyOf()
+            val mix = wetMix.coerceIn(0f, 0.45f)
             val out = FloatArray(input.size)
             for (i in input.indices) {
                 val dry = input[i]
@@ -531,7 +647,7 @@ object ToneSynthesizer {
                     diffused = bufOut - inputPlusFb * allPassGain
                 }
                 lpState += 0.35f * (diffused - lpState)
-                out[i] = dry * (1f - wetMix * 0.3f) + lpState * wetMix
+                out[i] = dry * (1f - mix * 0.3f) + lpState * mix
             }
             return out
         }

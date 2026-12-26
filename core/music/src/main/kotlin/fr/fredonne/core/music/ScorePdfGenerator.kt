@@ -13,10 +13,24 @@ import kotlin.math.roundToInt
  * - Gravure avec espacement logarithmique de Gourlay (1987) et règles de hampes d'Elaine Gould (2011)
  * - QR de reprise sur la dernière page.
  */
+enum class PdfPaperSize(val widthPt: Float, val heightPt: Float) {
+    A4(595f, 842f),
+    LETTER(612f, 792f),
+}
+
+enum class PdfStaffScale(val lineSpacingPt: Float) {
+    COMPACT(6.8f),
+    NORMAL(7.8f),
+    LARGE(9.0f),
+}
+
+data class PdfOptions(
+    val paperSize: PdfPaperSize = PdfPaperSize.A4,
+    val staffScale: PdfStaffScale = PdfStaffScale.NORMAL,
+)
+
 object ScorePdfGenerator {
 
-    private const val PAGE_WIDTH = 595f
-    private const val PAGE_HEIGHT = 842f
     private const val MARGIN_X = 44f
 
     fun generate(
@@ -25,7 +39,51 @@ object ScorePdfGenerator {
         tempoBpm: Int = 96,
         title: String = "Partition Fredonne",
         lowerVoice: Melody? = null,
+        options: PdfOptions = PdfOptions(),
     ): ByteArray {
+        val pages = renderPartPages(melody, instrument, tempoBpm, title, lowerVoice, options)
+        return buildPdf(pages, options.paperSize)
+    }
+
+    /**
+     * Regroupe plusieurs parties transposées dans un seul PDF paginé (format livre d'ensemble).
+     */
+    fun generateEnsembleBook(
+        title: String,
+        parts: List<Pair<EnsemblePart, Melody>>,
+        tempoBpm: Int = 96,
+        lowerVoice: Melody? = null,
+        options: PdfOptions = PdfOptions(),
+    ): ByteArray {
+        val allPages = mutableListOf<String>()
+        for ((part, partMelody) in parts) {
+            val shiftedLower = if (lowerVoice != null && part.octaveShift != 0) {
+                lowerVoice.transposed(Interval(part.octaveShift * 7, part.octaveShift * 12))
+            } else {
+                lowerVoice
+            }
+            allPages += renderPartPages(
+                melody = partMelody,
+                instrument = part.instrument,
+                tempoBpm = tempoBpm,
+                title = title,
+                lowerVoice = shiftedLower,
+                options = options,
+            )
+        }
+        return buildPdf(allPages.ifEmpty { renderPartPages(Melody(Key(Step.C, 0, Mode.MAJOR), TimeSignature(4, 4), listOf(Measure(emptyList()))), null, tempoBpm, title, null, options) }, options.paperSize)
+    }
+
+    private fun renderPartPages(
+        melody: Melody,
+        instrument: Instrument?,
+        tempoBpm: Int,
+        title: String,
+        lowerVoice: Melody?,
+        options: PdfOptions,
+    ): List<String> {
+        val PAGE_WIDTH = options.paperSize.widthPt
+        val PAGE_HEIGHT = options.paperSize.heightPt
         fun toWritten(voice: Melody) = if (instrument != null && instrument.transposition != Interval.UNISON) {
             voice.transposed(-instrument.transposition).respellPractical()
         } else {
@@ -149,7 +207,7 @@ object ScorePdfGenerator {
             val lowerCount = lowerWritten?.measures?.size ?: 0
             if (lowerCount > upper.size) upper + List(lowerCount - upper.size) { Measure(emptyList()) } else upper
         }
-        val lineSpacing = 7.8f
+        val lineSpacing = options.staffScale.lineSpacingPt
         val clef = Clef.resolveFor(written, instrument)
         val staffHeader = StaffHeader(clef, written.key.fifths)
         val lowerClef = lowerWritten?.let { Clef.resolveFor(it, instrument) }
@@ -252,16 +310,37 @@ object ScorePdfGenerator {
                     )
                 }
 
-                // Barre de mesure à droite (double barre finale sur la dernière mesure), sur chaque portée
+                // Barre de mesure (reprise, double barre finale ou barre simple) sur chaque portée
                 val isVeryLast = globalMeasureIdx == measures.lastIndex
                 val staves = listOfNotNull(systemTopY to bottomLineY, lowerBottomLineY?.let { (it + 4f * lineSpacing) to it })
                 for ((staffTopY, staffBottomY) in staves) {
-                    if (isVeryLast) {
+                    if (measure.repeatStart) {
+                        drawLine(content, measureStartX + 1f, staffTopY, measureStartX + 1f, staffBottomY, 2.0f, 0.12f, 0.11f, 0.10f)
+                        drawLine(content, measureStartX + 4.2f, staffTopY, measureStartX + 4.2f, staffBottomY, 0.8f, 0.12f, 0.11f, 0.10f)
+                        drawOval(content, measureStartX + 7.5f, staffTopY - lineSpacing * 1.5f, 1.3f, 1.3f, true, 0.12f, 0.11f, 0.10f)
+                        drawOval(content, measureStartX + 7.5f, staffTopY - lineSpacing * 2.5f, 1.3f, 1.3f, true, 0.12f, 0.11f, 0.10f)
+                    }
+                    if (measure.repeatEnd) {
+                        drawOval(content, measureEndX - 7.5f, staffTopY - lineSpacing * 1.5f, 1.3f, 1.3f, true, 0.12f, 0.11f, 0.10f)
+                        drawOval(content, measureEndX - 7.5f, staffTopY - lineSpacing * 2.5f, 1.3f, 1.3f, true, 0.12f, 0.11f, 0.10f)
+                        drawLine(content, measureEndX - 3.6f, staffTopY, measureEndX - 3.6f, staffBottomY, 0.8f, 0.12f, 0.11f, 0.10f)
+                        drawLine(content, measureEndX, staffTopY, measureEndX, staffBottomY, 2.2f, 0.12f, 0.11f, 0.10f)
+                    } else if (isVeryLast) {
                         drawLine(content, measureEndX - 3.2f, staffTopY, measureEndX - 3.2f, staffBottomY, 0.8f, 0.12f, 0.11f, 0.10f)
                         drawLine(content, measureEndX, staffTopY, measureEndX, staffBottomY, 2.2f, 0.12f, 0.11f, 0.10f)
                     } else {
                         drawLine(content, measureEndX, staffTopY, measureEndX, staffBottomY, 0.9f, 0.12f, 0.11f, 0.10f)
                     }
+                }
+                measure.voltaEnding?.let { volta ->
+                    val vy = system.numberY + 1f
+                    drawLine(content, measureStartX + 1f, vy, measureStartX + 1f, vy - 8f, 0.9f, 0.157f, 0.365f, 0.302f)
+                    drawLine(content, measureStartX + 1f, vy, measureEndX - 1f, vy, 0.9f, 0.157f, 0.365f, 0.302f)
+                    drawText(content, measureStartX + 4f, vy - 7f, 7.5f, "$volta.", Font.HELVETICA_BOLD, 0.157f, 0.365f, 0.302f)
+                }
+                measure.rehearsalMark?.takeIf { it.isNotBlank() }?.let { mark ->
+                    drawRoundedRect(content, measureStartX + 14f, system.numberY - 2f, 16f, 12f, 2f, 0.96f, 0.95f, 0.92f, 0.157f, 0.365f, 0.302f)
+                    drawText(content, measureStartX + 18f, system.numberY + 1f, 8f, mark.take(3), Font.HELVETICA_BOLD, 0.157f, 0.365f, 0.302f)
                 }
 
                 measureStartX = measureEndX
@@ -355,7 +434,7 @@ object ScorePdfGenerator {
         }
 
         pages.add(content.toString())
-        return buildPdf(pages)
+        return pages
     }
 
     /** Dessine une mesure d'une voix sur sa portée ; [labelY] nul : ni noms de notes ni paroles. */
@@ -457,9 +536,58 @@ object ScorePdfGenerator {
                         }
                     }
 
-                    // Point de prolongation
-                    if (event.written.numerator == 3L && event.written.denominator >= 4L) {
+                    // Point de prolongation (inclut la ronde pointée 3/2)
+                    if (event.written.numerator == 3L && event.written.denominator >= 2L) {
                         drawOval(content, cx + rx + 4f, cy + 1f, 1.4f, 1.4f, filled = true, r = 0.12f, g = 0.11f, b = 0.10f)
+                    }
+
+                    // Articulation (point staccato, trait tenuto, accent >)
+                    when (event.articulation) {
+                        Articulation.STACCATO -> drawOval(content, cx, cy - 8f, 1.25f, 1.25f, filled = true, r = 0.12f, g = 0.11f, b = 0.10f)
+                        Articulation.TENUTO -> drawLine(content, cx - 4.2f, cy - 8f, cx + 4.2f, cy - 8f, 1.1f, 0.12f, 0.11f, 0.10f)
+                        Articulation.ACCENT -> {
+                            drawLine(content, cx - 4.5f, cy - 6.5f, cx + 4.5f, cy - 9f, 1.0f, 0.12f, 0.11f, 0.10f)
+                            drawLine(content, cx - 4.5f, cy - 11.5f, cx + 4.5f, cy - 9f, 1.0f, 0.12f, 0.11f, 0.10f)
+                        }
+                        Articulation.NONE -> Unit
+                    }
+
+                    // Liaison de prolongation vers l'événement suivant dans la même mesure
+                    if (event.tieStart && eIdx + 1 < eventCxs.size) {
+                        val nextCx = eventCxs[eIdx + 1]
+                        val midX = (cx + nextCx) / 2f
+                        val arcY = cy - 7f
+                        content.appendLine("0.12 0.11 0.10 RG 0.9 w")
+                        content.appendLine("${fmt(cx + 2f)} ${fmt(cy - 3.5f)} m ${fmt(midX)} ${fmt(arcY - 5f)} ${fmt(midX)} ${fmt(arcY - 5f)} ${fmt(nextCx - 2f)} ${fmt(cy - 3.5f)} c S")
+                    }
+
+                    // Liaison d'expression (arc plus large jusqu'au prochain slurEnd)
+                    if (event.slurStart) {
+                        val endIdx = ((eIdx + 1) until measure.events.size).firstOrNull {
+                            (measure.events[it] as? Note)?.slurEnd == true
+                        }
+                        if (endIdx != null) {
+                            val nextCx = eventCxs[endIdx]
+                            val midX = (cx + nextCx) / 2f
+                            val topArc = bottomLineY + 4f * lineSpacing + 14f
+                            content.appendLine("0.157 0.365 0.302 RG 0.9 w")
+                            content.appendLine("${fmt(cx)} ${fmt(cy + 6f)} m ${fmt(midX)} ${fmt(topArc)} ${fmt(midX)} ${fmt(topArc)} ${fmt(nextCx)} ${fmt(cy + 6f)} c S")
+                        }
+                    }
+
+                    // Chiffrage d'accord au-dessus de la portée
+                    event.chordSymbol?.takeIf { it.isNotBlank() }?.let { chord ->
+                        drawText(content, cx - 6f, breathY + 2f, 8.5f, chord, Font.HELVETICA_BOLD, 0.157f, 0.365f, 0.302f)
+                    }
+
+                    // Nuance (pp..ff) sous la portée
+                    event.dynamic?.let { dyn ->
+                        drawText(content, cx - 5f, (labelY ?: (bottomLineY - 12f)) - (if (labelY != null) 20f else 0f), 8.5f, dyn.label, Font.TIMES_ITALIC, 0.12f, 0.11f, 0.10f)
+                    }
+
+                    // Marque de triolet
+                    event.tuplet?.let { tup ->
+                        drawText(content, cx - 2f, bottomLineY + 4f * lineSpacing + 10f, 7.5f, "${tup.actual}", Font.TIMES_ITALIC, 0.12f, 0.11f, 0.10f)
                     }
 
                     // Repère de respiration (') au-dessus de la ligne supérieure à droite de la note
@@ -828,7 +956,7 @@ object ScorePdfGenerator {
         }
     }
 
-    private fun buildPdf(pages: List<String>): ByteArray {
+    private fun buildPdf(pages: List<String>, paperSize: PdfPaperSize = PdfPaperSize.A4): ByteArray {
         val objects = mutableListOf<String>()
         fun addObject(body: String) {
             objects.add("${objects.size + 1} 0 obj\n$body\nendobj\n")
@@ -841,9 +969,11 @@ object ScorePdfGenerator {
             addObject("<< /Type /Font /Subtype /Type1 /BaseFont /$font /Encoding /WinAnsiEncoding >>")
         }
         val resources = "<< /Font << /F1 3 0 R /F2 4 0 R /F3 5 0 R /F4 6 0 R >> >>"
+        val w = paperSize.widthPt.roundToInt()
+        val h = paperSize.heightPt.roundToInt()
         for (page in pages) {
             val streamId = objects.size + 2
-            addObject("<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources $resources /Contents $streamId 0 R >>")
+            addObject("<< /Type /Page /Parent 2 0 R /MediaBox [0 0 $w $h] /Resources $resources /Contents $streamId 0 R >>")
             addObject("<< /Length ${page.encodeToByteArray().size} >>\nstream\n$page\nendstream")
         }
 

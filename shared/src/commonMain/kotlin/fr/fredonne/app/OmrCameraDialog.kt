@@ -2,12 +2,14 @@ package fr.fredonne.app
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.LinearProgressIndicator
@@ -21,6 +23,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
@@ -66,51 +71,66 @@ fun OmrCameraDialog(
         onDismissRequest = { if (!busy) onDismiss() },
         title = { Text(tr("Photographier une partition", "Photograph a score")) },
         text = {
-            Column(
-                modifier = Modifier.fillMaxWidth(),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                Box(
+            BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+                val previewMaxHeight = (maxHeight * 0.55f).coerceIn(140.dp, 300.dp)
+                Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(320.dp)
-                        .clip(RoundedCornerShape(12.dp)),
-                    contentAlignment = Alignment.Center,
+                        .verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
-                    OmrCameraPreview(
-                        modifier = Modifier.fillMaxSize(),
-                        handle = handle,
-                        onBusyChange = { isBusy ->
-                            busy = isBusy
-                            if (isBusy) {
-                                statusText = tr("Lecture de la partition en cours…", "Reading the score…")
-                            }
-                        },
-                        onRecognized = onRecognized,
-                        onError = { message ->
-                            busy = false
-                            statusText = message
-                        },
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 140.dp, max = previewMaxHeight)
+                            .clip(RoundedCornerShape(12.dp)),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        OmrCameraPreview(
+                            modifier = Modifier.fillMaxSize(),
+                            handle = handle,
+                            onBusyChange = { isBusy ->
+                                busy = isBusy
+                                if (isBusy) {
+                                    statusText = tr("Lecture de la partition en cours…", "Reading the score…")
+                                }
+                            },
+                            onRecognized = onRecognized,
+                            onError = { message ->
+                                busy = false
+                                statusText = message
+                            },
+                        )
+                    }
+                    if (busy) {
+                        LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                    }
+                    Text(
+                        text = statusText,
+                        fontSize = 12.sp,
+                        color = LocalFredonnePalette.current.muted,
+                        modifier = Modifier
+                            .heightIn(min = 32.dp)
+                            .semantics { liveRegion = LiveRegionMode.Polite },
                     )
                 }
-                if (busy) {
-                    LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
-                }
-                Text(
-                    text = statusText,
-                    fontSize = 12.sp,
-                    color = LocalFredonnePalette.current.muted,
-                    modifier = Modifier.heightIn(min = 32.dp),
-                )
             }
         },
         confirmButton = {
-            Button(onClick = { handle.capture() }, enabled = !busy) {
+            Button(
+                onClick = { handle.capture() },
+                enabled = !busy,
+                modifier = Modifier.heightIn(min = 48.dp),
+            ) {
                 Text(tr("Photographier", "Take photo"))
             }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss, enabled = !busy) {
+            TextButton(
+                onClick = onDismiss,
+                enabled = !busy,
+                modifier = Modifier.heightIn(min = 48.dp),
+            ) {
                 Text(tr("Fermer", "Close"))
             }
         },

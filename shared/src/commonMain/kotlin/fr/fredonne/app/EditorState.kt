@@ -1,8 +1,10 @@
 package fr.fredonne.app
 
 import fr.fredonne.core.music.AbcCodec
+import fr.fredonne.core.music.Articulation
 import fr.fredonne.core.music.Direction
 import fr.fredonne.core.music.Durations
+import fr.fredonne.core.music.DynamicMark
 import fr.fredonne.core.music.Event
 import fr.fredonne.core.music.Fraction
 import fr.fredonne.core.music.Instrument
@@ -16,7 +18,9 @@ import fr.fredonne.core.music.MidiCodec
 import fr.fredonne.core.music.Mode
 import fr.fredonne.core.music.MusicTheory
 import fr.fredonne.core.music.MusicXmlCodec
+import fr.fredonne.core.music.MxlArchive
 import fr.fredonne.core.music.Note
+import fr.fredonne.core.music.PdfOptions
 import fr.fredonne.core.music.Pitch
 import fr.fredonne.core.music.PracticeLoop
 import fr.fredonne.core.music.Rest
@@ -24,9 +28,12 @@ import fr.fredonne.core.music.ScorePdfGenerator
 import fr.fredonne.core.music.ShareCodec
 import fr.fredonne.core.music.Step
 import fr.fredonne.core.music.TimeSignature
+import fr.fredonne.core.music.Tuplet
 import fr.fredonne.core.music.Verifier
+import fr.fredonne.core.music.enharmonicSwap
 import fr.fredonne.core.music.measureCompletion
 import fr.fredonne.core.music.respellPractical
+import fr.fredonne.core.music.transpose
 import fr.fredonne.core.music.transposed
 
 data class EditorSnapshot(
@@ -35,6 +42,7 @@ data class EditorSnapshot(
     val cursorEventIndex: Int,
     val tempoBpm: Int? = null,
     val lowerVoice: Melody? = null,
+    val ignoredOutOfScale: Set<Int> = emptySet(),
 )
 
 /** Silences de valeurs valides dont la somme vaut [length] (le reste inférieur à une triple croche est ignoré). */
@@ -82,9 +90,34 @@ data class EditorState(
     val lowerVoice: Melody? = null,
     /** Voix qui reçoit l'édition : 0 = [melody], 1 = [lowerVoice]. */
     val activeVoice: Int = 0,
+    /** Classes de hauteur (`midi mod 12`) volontairement conservées dans ce morceau (« Toujours ignorer »). */
+    val ignoredOutOfScalePitchClasses: Set<Int> = emptySet(),
+    /** Active la vérification douce des notes hors gamme (style correcteur orthographique). */
+    val scaleCheckEnabled: Boolean = true,
+    /** Capodastre indicatif pour guitare/instruments frettés (0 = aucun). */
+    val capoFret: Int = 0,
+    /** Niveau de réverbération audio (0f..0.35f). */
+    val reverbLevel: Float = ToneSynthesizer.DEFAULT_REVERB_MIX,
+    /** Variation humaine de dynamique à la lecture (désactivée par défaut pour un travail régulier). */
+    val humanizePlayback: Boolean = false,
+    /** Plage de mesures sélectionnées (transitoire, pour copier/transposer/supprimer). */
+    val selectedMeasureRange: IntRange? = null,
+    /** Mesures copiées dans le presse-papiers local de l'éditeur (transitoire). */
+    val clipboardMeasures: List<Measure> = emptyList(),
 ) {
     /** Édition dirigée vers la voix 2 : les fonctions d'édition s'exécutent alors sur une copie où les voix sont échangées. */
     private val onLowerVoice: Boolean get() = activeVoice == 1 && lowerVoice != null
+
+    /** Voix visée par l'édition et par la barre de vérification. */
+    val activeMelody: Melody get() = if (onLowerVoice) lowerVoice!! else melody
+
+    /** Problèmes de la voix active : les indices correspondent à celle que modifient « Corriger » et « Ignorer ». */
+    val activeVoiceIssues: List<Issue>
+        get() {
+            val lower = lowerVoice
+            if (activeVoice != 1 || lower == null) return issues
+            return lowerVoiceIssues + Verifier.checkVerticalOnly(melody, lower)
+        }
 
     private fun swapped(snapshot: EditorSnapshot): EditorSnapshot {
         val other = snapshot.lowerVoice ?: return snapshot
@@ -183,20 +216,29 @@ data class EditorState(
     val effectiveDuration: Fraction
         get() = if (dotted) Durations.dotted(selectedDuration) else selectedDuration
 
-    /** Problèmes de la voix 1, plus ceux qui naissent de la superposition des deux voix (croisements, parallèles, rugosité). */
+    /** Problèmes de la voix 1, plus ceux qui naissent de la superposition des deux voix (sans recalcul redondant). */
     val issues: List<Issue>
         get() {
-            val own = Verifier.check(melody, instrument = instrument)
+            val own = Verifier.check(
+                melody = melody,
+                instrument = instrument,
+                checkScale = scaleCheckEnabled,
+                ignoredPitchClasses = ignoredOutOfScalePitchClasses,
+            )
             val lower = lowerVoice ?: return own
-            // checkTwoVoices commence par les problèmes propres à chaque voix : on ne garde que le vertical.
-            val vertical = Verifier.checkTwoVoices(melody, lower)
-                .drop(Verifier.check(melody).size + Verifier.check(lower).size)
-            return own + vertical
+            return own + Verifier.checkVerticalOnly(melody, lower)
         }
 
-    /** Problèmes de mesure et de tessiture propres à la voix 2 (vide sans voix 2). */
+    /** Problèmes de mesure, de tessiture et de gamme propres à la voix 2 (vide sans voix 2). */
     val lowerVoiceIssues: List<Issue>
-        get() = lowerVoice?.let { Verifier.check(it, instrument = instrument) }.orEmpty()
+        get() = lowerVoice?.let {
+            Verifier.check(
+                melody = it,
+                instrument = instrument,
+                checkScale = scaleCheckEnabled,
+                ignoredPitchClasses = ignoredOutOfScalePitchClasses,
+            )
+        }.orEmpty()
 
     fun completeMeasure(issue: MeasureTooShort, extendLastNote: Boolean): EditorState {
         if (onLowerVoice) return viaLowerVoice { completeMeasure(issue, extendLastNote) }
@@ -210,7 +252,7 @@ data class EditorState(
             events + (completion.appendedRests ?: return this)
         }
         val measures = melody.measures.toMutableList()
-        measures[issue.measure] = Measure(completedEvents)
+        measures[issue.measure] = measures[issue.measure].copy(events = completedEvents)
         val newCursorIndex = if (cursorMeasure == issue.measure && cursorEventIndex == events.size) {
             completedEvents.size
         } else {
@@ -259,7 +301,7 @@ data class EditorState(
     val canRedo: Boolean get() = redoStack.isNotEmpty()
 
     private fun pushUndo(includeTempo: Boolean = false): EditorState {
-        val snapshot = EditorSnapshot(melody, cursorMeasure, cursorEventIndex, tempoBpm.takeIf { includeTempo }, lowerVoice)
+        val snapshot = EditorSnapshot(melody, cursorMeasure, cursorEventIndex, tempoBpm.takeIf { includeTempo }, lowerVoice, ignoredOutOfScalePitchClasses)
         return copy(
             undoStack = (undoStack + snapshot).takeLast(50),
             redoStack = emptyList(),
@@ -336,11 +378,220 @@ data class EditorState(
         val measures = base.melody.measures.toMutableList()
         val events = measures[measure].events.toMutableList()
         events[eventIndex] = event.copy(pitch = sounding)
-        measures[measure] = Measure(events)
+        measures[measure] = measures[measure].copy(events = events)
         return base.copy(melody = base.melody.copy(measures = measures))
     }
 
-    fun toggleConcertPitchView(): EditorState =copy(concertPitchView = !concertPitchView)
+    private fun updateNoteAt(measure: Int, eventIndex: Int, transform: (Note) -> Note): EditorState {
+        if (onLowerVoice) return viaLowerVoice { updateNoteAt(measure, eventIndex, transform) }
+        val m = melody.measures.getOrNull(measure) ?: return this
+        val note = m.events.getOrNull(eventIndex) as? Note ?: return this
+        val updated = transform(note)
+        if (updated == note) return this
+        val base = pushUndo()
+        val measures = base.melody.measures.toMutableList()
+        val events = measures[measure].events.toMutableList()
+        events[eventIndex] = updated
+        measures[measure] = measures[measure].copy(events = events)
+        return base.copy(melody = base.melody.copy(measures = measures))
+    }
+
+    private fun targetNoteIndex(): Pair<Int, Int>? {
+        val mList = if (onLowerVoice) lowerVoice!!.measures else melody.measures
+        if (mList.isEmpty()) return null
+        val mIdx = cursorMeasure.coerceIn(0, mList.lastIndex)
+        val eIdx = (cursorEventIndex - 1).coerceIn(0, (mList[mIdx].events.size - 1).coerceAtLeast(0))
+        return if (mList[mIdx].events.getOrNull(eIdx) is Note) mIdx to eIdx else null
+    }
+
+    /** Ignore l'alerte de gamme sur une note précise (comme « Ignorer » dans un correcteur). */
+    fun ignoreOutOfScaleNote(measure: Int, eventIndex: Int): EditorState =
+        updateNoteAt(measure, eventIndex) { it.copy(keepAccidental = true) }
+
+    fun ignoreOutOfScaleAtCursor(): EditorState {
+        val (m, e) = targetNoteIndex() ?: return this
+        return ignoreOutOfScaleNote(m, e)
+    }
+
+    /** Ignore cette classe de hauteur (`midi mod 12`) dans tout le morceau courant. */
+    fun ignoreOutOfScalePitchClass(pitchClass: Int): EditorState {
+        val pc = pitchClass.mod(12)
+        if (pc in ignoredOutOfScalePitchClasses) return this
+        return pushUndo().copy(ignoredOutOfScalePitchClasses = ignoredOutOfScalePitchClasses + pc)
+    }
+
+    fun applyScaleSuggestion(measure: Int, eventIndex: Int, suggestedPitch: Pitch): EditorState =
+        updateNoteAt(measure, eventIndex) { it.copy(pitch = suggestedPitch, keepAccidental = false) }
+
+    fun swapEnharmonicAtCursor(): EditorState {
+        val (m, e) = targetNoteIndex() ?: return this
+        return updateNoteAt(m, e) { it.copy(pitch = it.pitch.enharmonicSwap()) }
+    }
+
+    fun shiftPitchBySemitones(delta: Int): EditorState {
+        if (delta == 0) return this
+        val (m, e) = targetNoteIndex() ?: return this
+        return updateNoteAt(m, e) { note ->
+            val targetMidi = (note.pitch.midi + delta).coerceIn(0, 127)
+            val spelled = MusicTheory.spellPitch(targetMidi, melody.key)
+            note.copy(pitch = spelled, keepAccidental = false)
+        }
+    }
+
+    fun setNoteAccidentalAtCursor(alter: Int): EditorState {
+        val (m, e) = targetNoteIndex() ?: return this
+        return updateNoteAt(m, e) { note ->
+            val nextPitch = Pitch(note.pitch.step, note.pitch.octave, alter.coerceIn(-1, 1))
+            if (nextPitch.midi in 0..127) note.copy(pitch = nextPitch) else note
+        }
+    }
+
+    fun toggleTieAtCursor(): EditorState {
+        val (m, e) = targetNoteIndex() ?: return this
+        return updateNoteAt(m, e) { it.copy(tieStart = !it.tieStart) }
+    }
+
+    fun toggleSlurAtCursor(): EditorState {
+        val (m, e) = targetNoteIndex() ?: return this
+        return updateNoteAt(m, e) { note ->
+            when {
+                !note.slurStart && !note.slurEnd -> note.copy(slurStart = true)
+                note.slurStart -> note.copy(slurStart = false, slurEnd = true)
+                else -> note.copy(slurEnd = false)
+            }
+        }
+    }
+
+    fun cycleArticulationAtCursor(): EditorState {
+        val (m, e) = targetNoteIndex() ?: return this
+        return updateNoteAt(m, e) { note ->
+            val next = Articulation.entries[(note.articulation.ordinal + 1) % Articulation.entries.size]
+            note.copy(articulation = next)
+        }
+    }
+
+    fun setDynamicAtCursor(dynamic: DynamicMark?): EditorState {
+        val (m, e) = targetNoteIndex() ?: return this
+        return updateNoteAt(m, e) { it.copy(dynamic = dynamic) }
+    }
+
+    fun setChordSymbolAtCursor(chord: String?): EditorState {
+        val (m, e) = targetNoteIndex() ?: return this
+        val clean = chord?.trim()?.ifEmpty { null }
+        return updateNoteAt(m, e) { it.copy(chordSymbol = clean) }
+    }
+
+    fun toggleTupletAtCursor(): EditorState {
+        val (m, e) = targetNoteIndex() ?: return this
+        return updateNoteAt(m, e) { note ->
+            note.copy(tuplet = if (note.tuplet == null) Tuplet(3, 2) else null)
+        }
+    }
+
+    fun toggleRepeatStart(measure: Int): EditorState {
+        val m = melody.measures.getOrNull(measure) ?: return this
+        val base = pushUndo()
+        val measures = base.melody.measures.toMutableList()
+        measures[measure] = m.copy(repeatStart = !m.repeatStart)
+        return base.copy(melody = base.melody.copy(measures = measures))
+    }
+
+    fun toggleRepeatEnd(measure: Int): EditorState {
+        val m = melody.measures.getOrNull(measure) ?: return this
+        val base = pushUndo()
+        val measures = base.melody.measures.toMutableList()
+        measures[measure] = m.copy(repeatEnd = !m.repeatEnd)
+        return base.copy(melody = base.melody.copy(measures = measures))
+    }
+
+    fun cycleVoltaEnding(measure: Int): EditorState {
+        val m = melody.measures.getOrNull(measure) ?: return this
+        val next = when (m.voltaEnding) {
+            null -> 1
+            1 -> 2
+            else -> null
+        }
+        val base = pushUndo()
+        val measures = base.melody.measures.toMutableList()
+        measures[measure] = m.copy(voltaEnding = next)
+        return base.copy(melody = base.melody.copy(measures = measures))
+    }
+
+    fun selectMeasureRange(range: IntRange?): EditorState {
+        if (range == null || melody.measures.isEmpty()) return copy(selectedMeasureRange = null)
+        val start = range.first.coerceIn(0, melody.measures.lastIndex)
+        val end = range.last.coerceIn(start, melody.measures.lastIndex)
+        return copy(selectedMeasureRange = start..end)
+    }
+
+    fun copySelectedMeasures(): EditorState {
+        val range = selectedMeasureRange ?: return this
+        val slice = melody.measures.subList(
+            range.first.coerceIn(0, melody.measures.lastIndex),
+            (range.last.coerceIn(0, melody.measures.lastIndex) + 1),
+        )
+        return copy(clipboardMeasures = slice.toList())
+    }
+
+    fun pasteMeasuresAtCursor(): EditorState {
+        if (clipboardMeasures.isEmpty()) return this
+        val base = pushUndo()
+        val measures = base.melody.measures.toMutableList()
+        val insertAt = (base.cursorMeasure + 1).coerceIn(0, measures.size)
+        measures.addAll(insertAt, clipboardMeasures)
+        return base.copy(
+            melody = base.melody.copy(measures = measures),
+            cursorMeasure = insertAt,
+            cursorEventIndex = 0,
+        ).withAlignedVoices()
+    }
+
+    fun transposeSelectedMeasures(interval: Interval): EditorState {
+        val range = selectedMeasureRange ?: return this
+        val base = pushUndo()
+        val measures = base.melody.measures.toMutableList()
+        for (i in range.first.coerceAtLeast(0)..range.last.coerceAtMost(measures.lastIndex)) {
+            val m = measures[i]
+            measures[i] = m.copy(
+                events = m.events.map { e ->
+                    if (e is Note) e.copy(pitch = e.pitch.transpose(interval)) else e
+                },
+            )
+        }
+        return base.copy(melody = base.melody.copy(measures = measures))
+    }
+
+    fun deleteSelectedMeasures(): EditorState {
+        val range = selectedMeasureRange ?: return this
+        val base = pushUndo()
+        val remaining = base.melody.measures.filterIndexed { idx, _ -> idx !in range }
+            .ifEmpty { listOf(Measure(emptyList())) }
+        val maxIdx = remaining.lastIndex
+        return base.copy(
+            melody = base.melody.copy(measures = remaining),
+            selectedMeasureRange = null,
+            cursorMeasure = range.first.coerceIn(0, maxIdx),
+            cursorEventIndex = 0,
+        ).withAlignedVoices()
+    }
+
+    fun appendTranscribedMelody(transcribed: Melody, bpm: Int = tempoBpm): EditorState {
+        if (!transcribed.hasTranscribedNotes()) return this
+        val selectedTempo = bpm.coerceIn(30, 240)
+        val base = pushUndo(includeTempo = selectedTempo != tempoBpm).setTempo(selectedTempo)
+        val existing = base.melody.measures.filter { it.events.isNotEmpty() }
+        val combined = (existing + transcribed.measures).ifEmpty { transcribed.measures }
+        val maxIdx = combined.lastIndex
+        return base.copy(
+            melody = base.melody.copy(measures = combined),
+            cursorMeasure = existing.size.coerceIn(0, maxIdx),
+            cursorEventIndex = 0,
+            loopStartMeasure = loopStartMeasure.coerceIn(0, maxIdx),
+            loopEndMeasure = loopEndMeasure.coerceIn(0, maxIdx),
+        ).withAlignedVoices()
+    }
+
+    fun toggleConcertPitchView(): EditorState = copy(concertPitchView = !concertPitchView)
 
     fun insertNote(soundingPitch: Pitch): EditorState {
         if (onLowerVoice) return viaLowerVoice { insertNote(soundingPitch, consumeRests = true) }
@@ -392,7 +643,7 @@ data class EditorState(
                 )
             } else {
                 val nextMeasure = measures[nextIndex]
-                measures[nextIndex] = Measure(listOf(event) + nextMeasure.events)
+                measures[nextIndex] = nextMeasure.copy(events = listOf(event) + nextMeasure.events)
                 base.copy(
                     melody = base.melody.copy(measures = measures),
                     cursorMeasure = nextIndex,
@@ -410,7 +661,7 @@ data class EditorState(
                     add(insertIndex, event)
                 }
             }
-            measures[targetMeasure] = Measure(updatedEvents)
+            measures[targetMeasure] = currentMeasure.copy(events = updatedEvents)
             base.copy(
                 melody = base.melody.copy(measures = measures),
                 cursorMeasure = targetMeasure,
@@ -444,7 +695,7 @@ data class EditorState(
                 val removeIdx = (cursorEventIndex - 1).coerceIn(0, events.lastIndex)
                 val updated = events.toMutableList().apply { removeAt(removeIdx) }
                 val measures = base.melody.measures.toMutableList().apply {
-                    this[mIdx] = Measure(updated)
+                    this[mIdx] = this[mIdx].copy(events = updated)
                 }
                 base.copy(
                     melody = base.melody.copy(measures = measures),
@@ -543,8 +794,8 @@ data class EditorState(
             val notes = voice.measures.flatMap { it.events }.filterIsInstance<Note>()
             var idx = 0
             val respelledMeasures = voice.measures.map { m ->
-                Measure(
-                    m.events.map { e ->
+                m.copy(
+                    events = m.events.map { e ->
                         if (e is Note) {
                             val prev = if (idx > 0) notes[idx - 1].pitch.midi else null
                             val next = if (idx + 1 < notes.size) notes[idx + 1].pitch.midi else null
@@ -603,6 +854,10 @@ data class EditorState(
         return pushUndo().copy(melody = melody.transposed(interval))
     }
 
+    /** Variante de [adaptRangeOctave] qui agit sur la voix active (utilisée par la barre de vérification). */
+    fun adaptActiveVoiceRangeOctave(octaveShift: Int): EditorState =
+        if (onLowerVoice) viaLowerVoice { adaptRangeOctave(octaveShift) } else adaptRangeOctave(octaveShift)
+
     fun setInstrument(instrument: Instrument?): EditorState = copy(instrument = instrument)
 
     fun setTempo(bpm: Int): EditorState = copy(tempoBpm = bpm.coerceIn(30, 240))
@@ -645,7 +900,7 @@ data class EditorState(
         if (note.lyric == cleaned) return this
         val base = pushUndo()
         val updatedEvents = events.toMutableList().apply { this[targetIdx] = note.copy(lyric = cleaned) }
-        val updatedMeasures = base.melody.measures.toMutableList().apply { this[mIdx] = Measure(updatedEvents) }
+        val updatedMeasures = base.melody.measures.toMutableList().apply { this[mIdx] = this[mIdx].copy(events = updatedEvents) }
         return base.copy(melody = base.melody.copy(measures = updatedMeasures))
     }
 
@@ -658,7 +913,7 @@ data class EditorState(
         val note = (if (targetIdx in events.indices) events[targetIdx] as? Note else null) ?: return this
         val base = pushUndo()
         val updatedEvents = events.toMutableList().apply { this[targetIdx] = note.copy(breathMark = !note.breathMark) }
-        val updatedMeasures = base.melody.measures.toMutableList().apply { this[mIdx] = Measure(updatedEvents) }
+        val updatedMeasures = base.melody.measures.toMutableList().apply { this[mIdx] = this[mIdx].copy(events = updatedEvents) }
         return base.copy(melody = base.melody.copy(measures = updatedMeasures))
     }
 
@@ -710,10 +965,11 @@ data class EditorState(
     fun undo(): EditorState {
         if (undoStack.isEmpty()) return this
         val previous = undoStack.last()
-        val currentSnapshot = EditorSnapshot(melody, cursorMeasure, cursorEventIndex, previous.tempoBpm?.let { tempoBpm }, lowerVoice)
+        val currentSnapshot = EditorSnapshot(melody, cursorMeasure, cursorEventIndex, previous.tempoBpm?.let { tempoBpm }, lowerVoice, ignoredOutOfScalePitchClasses)
         return copy(
             melody = previous.melody,
             lowerVoice = previous.lowerVoice,
+            ignoredOutOfScalePitchClasses = previous.ignoredOutOfScale,
             activeVoice = if (previous.lowerVoice == null) 0 else activeVoice,
             tempoBpm = previous.tempoBpm ?: tempoBpm,
             cursorMeasure = previous.cursorMeasure,
@@ -726,10 +982,11 @@ data class EditorState(
     fun redo(): EditorState {
         if (redoStack.isEmpty()) return this
         val next = redoStack.last()
-        val currentSnapshot = EditorSnapshot(melody, cursorMeasure, cursorEventIndex, next.tempoBpm?.let { tempoBpm }, lowerVoice)
+        val currentSnapshot = EditorSnapshot(melody, cursorMeasure, cursorEventIndex, next.tempoBpm?.let { tempoBpm }, lowerVoice, ignoredOutOfScalePitchClasses)
         return copy(
             melody = next.melody,
             lowerVoice = next.lowerVoice,
+            ignoredOutOfScalePitchClasses = next.ignoredOutOfScale,
             activeVoice = if (next.lowerVoice == null) 0 else activeVoice,
             tempoBpm = next.tempoBpm ?: tempoBpm,
             cursorMeasure = next.cursorMeasure,
@@ -761,8 +1018,11 @@ data class EditorState(
         )
     }
 
-    fun exportMusicXml(title: String = "Mélodie Fredonne"): String =
+    fun exportMusicXml(title: String = this.title.trim().ifBlank { "Mélodie Fredonne" }): String =
         MusicXmlCodec.export(melody = melody, instrument = instrument, title = title, lowerVoice = lowerVoice)
+
+    fun exportMxl(title: String = this.title.trim().ifBlank { "Mélodie Fredonne" }): ByteArray =
+        MxlArchive.packMusicXml(exportMusicXml(title))
 
     fun importMusicXml(xml: String): EditorState {
         val imported = MusicXmlCodec.importScore(xml)
@@ -806,12 +1066,15 @@ data class EditorState(
         )
     }
 
-    fun exportPdf(title: String = this.title.trim().ifBlank { "Partition Fredonne" }): ByteArray =
+    fun exportPdf(
+        title: String = this.title.trim().ifBlank { "Partition Fredonne" },
+        options: PdfOptions = PdfOptions(),
+    ): ByteArray =
         ScorePdfGenerator.generate(
-            melody = melody, instrument = instrument, tempoBpm = tempoBpm, title = title, lowerVoice = lowerVoice,
+            melody = melody, instrument = instrument, tempoBpm = tempoBpm, title = title, lowerVoice = lowerVoice, options = options,
         )
 
-    fun exportAbc(title: String = "Partition Fredonne"): String =
+    fun exportAbc(title: String = this.title.trim().ifBlank { "Partition Fredonne" }): String =
         AbcCodec.encode(melody = melody, instrument = instrument, tempoBpm = tempoBpm, title = title)
 
     fun exportShareCode(): String =

@@ -1,0 +1,30 @@
+appId: fr.fredonne.app
+---
+- launchApp
+- assertVisible: "Exporter"
+- tapOn: "Exporter"
+- assertVisible: "Partager, exporter et importer"
+- assertVisible: "Ensemble"
+- tapOn: "Ensemble"
+- assertVisible: "Harmonie"
+- tapOn: "Harmonie"
+- scrollUntilVisible:
+    element: "PDF unique"
+    direction: DOWN
+- assertVisible: "PDF unique"
+- scrollUntilVisible:
+    element: "QR Code"
+    direction: UP
+- tapOn: "QR Code"
+- assertVisible: "Copier ABC"
+- runFlow:
+    when:
+      notVisible: "Importer"
+    commands:
+      - swipe:
+          from:
+            text: "QR Code"
+          direction: LEFT
+- tapOn: "Importer"
+- assertVisible: "Coller un code ABC ou FR1"
+- tapOn: "Fermer"

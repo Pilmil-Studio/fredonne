@@ -20,6 +20,28 @@ data class Tuplet(val actual: Int, val normal: Int) {
     val factor: Fraction get() = Fraction.of(normal, actual)
 }
 
+enum class Articulation(val symbol: String) {
+    NONE(""),
+    STACCATO("."),
+    TENUTO("—"),
+    ACCENT(">"),
+}
+
+enum class DynamicMark(val label: String, val velocity: Int, val gain: Double) {
+    PP("pp", 42, 0.52),
+    P("p", 58, 0.68),
+    MP("mp", 74, 0.84),
+    MF("mf", 88, 1.00),
+    F("f", 104, 1.18),
+    FF("ff", 118, 1.32),
+    ;
+
+    companion object {
+        fun fromLabel(label: String?): DynamicMark? =
+            entries.firstOrNull { it.label.equals(label?.trim(), ignoreCase = true) }
+    }
+}
+
 sealed interface Event {
     /** Valeur écrite, en fraction de ronde, sans tenir compte du tuplet. */
     val written: Fraction
@@ -35,6 +57,13 @@ data class Note(
     override val tuplet: Tuplet? = null,
     val lyric: String? = null,
     val breathMark: Boolean = false,
+    val keepAccidental: Boolean = false,
+    val tieStart: Boolean = false,
+    val slurStart: Boolean = false,
+    val slurEnd: Boolean = false,
+    val articulation: Articulation = Articulation.NONE,
+    val dynamic: DynamicMark? = null,
+    val chordSymbol: String? = null,
 ) : Event
 
 data class Rest(
@@ -42,7 +71,13 @@ data class Rest(
     override val tuplet: Tuplet? = null,
 ) : Event
 
-data class Measure(val events: List<Event>)
+data class Measure(
+    val events: List<Event>,
+    val repeatStart: Boolean = false,
+    val repeatEnd: Boolean = false,
+    val voltaEnding: Int? = null,
+    val rehearsalMark: String? = null,
+)
 
 /**
  * Mélodie à une voix. Les hauteurs sont en sons réels (ton de concert) ; la transposition
@@ -50,12 +85,21 @@ data class Measure(val events: List<Event>)
  */
 data class Melody(val key: Key, val time: TimeSignature, val measures: List<Measure>)
 
-/** Transpose toute la mélodie : notes et armure. */
+/** Transpose toute la mélodie : notes, accords et armure. */
 fun Melody.transposed(interval: Interval): Melody = copy(
     key = key.transposed(interval),
     measures = measures.map { measure ->
-        Measure(measure.events.map { event ->
-            if (event is Note) event.copy(pitch = event.pitch.transpose(interval)) else event
-        })
+        measure.copy(
+            events = measure.events.map { event ->
+                if (event is Note) {
+                    event.copy(
+                        pitch = event.pitch.transpose(interval),
+                        chordSymbol = event.chordSymbol?.let { transposeChordSymbol(it, interval) },
+                    )
+                } else {
+                    event
+                }
+            },
+        )
     },
 )

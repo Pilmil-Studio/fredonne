@@ -1,5 +1,7 @@
 package fr.fredonne.app
 
+import fr.fredonne.core.music.Articulation
+import fr.fredonne.core.music.DynamicMark
 import fr.fredonne.core.music.Event
 import fr.fredonne.core.music.Fraction
 import fr.fredonne.core.music.Instruments
@@ -75,21 +77,56 @@ object EditorSessionCodec {
         if (state.concertPitchView) line("view", 1)
         if (state.countInBeforePlayback) line("countin", 1)
         if (state.metronomeDuringPlayback) line("metro", 1)
+        if (state.ignoredOutOfScalePitchClasses.isNotEmpty()) {
+            line("scale_ignore", state.ignoredOutOfScalePitchClasses.sorted().joinToString(","))
+        }
+        if (!state.scaleCheckEnabled) line("scale_check", 0)
+        if (state.capoFret > 0) line("capo", state.capoFret)
+        if (state.reverbLevel != ToneSynthesizer.DEFAULT_REVERB_MIX) line("reverb", state.reverbLevel)
+        if (state.humanizePlayback) line("humanize", 1)
         val lower = state.lowerVoice
         if (lower != null && state.activeVoice == 1) line("voice", 1)
         fun measures(voice: Melody, measureTag: String, noteTag: String, restTag: String) {
             for (measure in voice.measures) {
                 sb.append(measureTag).append('\n')
+                if ((measure.repeatStart || measure.repeatEnd || measure.voltaEnding != null || !measure.rehearsalMark.isNullOrEmpty())) {
+                    line(
+                        if (measureTag == "measure") "mmeta" else "mmeta2",
+                        if (measure.repeatStart) 1 else 0,
+                        if (measure.repeatEnd) 1 else 0,
+                        measure.voltaEnding ?: 0,
+                        escape(measure.rehearsalMark.orEmpty()),
+                    )
+                }
                 for (event in measure.events) {
                     val tuplet = event.tuplet
                     val tupA = tuplet?.actual ?: 0
                     val tupN = tuplet?.normal ?: 0
                     when (event) {
-                        is Note -> line(
-                            noteTag, event.pitch.step.name, event.pitch.octave, event.pitch.alter,
-                            event.written.numerator, event.written.denominator, tupA, tupN,
-                            if (event.breathMark) 1 else 0, escape(event.lyric.orEmpty()),
-                        )
+                        is Note -> {
+                            val hasExtra = event.keepAccidental || event.tieStart || event.slurStart || event.slurEnd ||
+                                event.articulation != Articulation.NONE || event.dynamic != null || !event.chordSymbol.isNullOrEmpty()
+                            if (hasExtra) {
+                                line(
+                                    noteTag, event.pitch.step.name, event.pitch.octave, event.pitch.alter,
+                                    event.written.numerator, event.written.denominator, tupA, tupN,
+                                    if (event.breathMark) 1 else 0, escape(event.lyric.orEmpty()),
+                                    if (event.keepAccidental) 1 else 0,
+                                    if (event.tieStart) 1 else 0,
+                                    if (event.slurStart) 1 else 0,
+                                    if (event.slurEnd) 1 else 0,
+                                    event.articulation.name,
+                                    event.dynamic?.label.orEmpty(),
+                                    escape(event.chordSymbol.orEmpty()),
+                                )
+                            } else {
+                                line(
+                                    noteTag, event.pitch.step.name, event.pitch.octave, event.pitch.alter,
+                                    event.written.numerator, event.written.denominator, tupA, tupN,
+                                    if (event.breathMark) 1 else 0, escape(event.lyric.orEmpty()),
+                                )
+                            }
+                        }
                         is Rest -> line(restTag, event.written.numerator, event.written.denominator, tupA, tupN)
                     }
                 }
@@ -119,7 +156,9 @@ object EditorSessionCodec {
         var time: TimeSignature? = null
         var state = EditorState()
         val measures = mutableListOf<MutableList<Event>>()
+        val measureMeta = mutableListOf<Measure>()
         val lowerMeasures = mutableListOf<MutableList<Event>>()
+        val lowerMeta = mutableListOf<Measure>()
         var lowerActive = false
 
         fun note(f: List<String>) = Note(
@@ -128,6 +167,13 @@ object EditorSessionCodec {
             tuplet = tuplet(f[6], f[7]),
             lyric = unescape(f.getOrElse(9) { "" }).ifEmpty { null },
             breathMark = f[8] == "1",
+            keepAccidental = f.getOrNull(10) == "1",
+            tieStart = f.getOrNull(11) == "1",
+            slurStart = f.getOrNull(12) == "1",
+            slurEnd = f.getOrNull(13) == "1",
+            articulation = f.getOrNull(14)?.let { name -> runCatching { Articulation.valueOf(name) }.getOrNull() } ?: Articulation.NONE,
+            dynamic = f.getOrNull(15)?.let { DynamicMark.fromLabel(it) },
+            chordSymbol = f.getOrNull(16)?.let { unescape(it).ifEmpty { null } },
         )
 
         for (raw in lines.drop(1)) {
@@ -161,8 +207,33 @@ object EditorSessionCodec {
                 "view" -> state = state.copy(concertPitchView = f.getOrNull(1) == "1")
                 "countin" -> state = state.copy(countInBeforePlayback = f.getOrNull(1) == "1")
                 "metro" -> state = state.copy(metronomeDuringPlayback = f.getOrNull(1) == "1")
+                "scale_ignore" -> state = state.copy(
+                    ignoredOutOfScalePitchClasses = f.getOrNull(1).orEmpty()
+                        .split(',')
+                        .mapNotNull { it.toIntOrNull()?.mod(12) }
+                        .toSet(),
+                )
+                "scale_check" -> state = state.copy(scaleCheckEnabled = f.getOrNull(1) != "0")
+                "capo" -> state = state.copy(capoFret = f.getOrNull(1)?.toIntOrNull()?.coerceIn(0, 12) ?: 0)
+                "reverb" -> state = state.copy(reverbLevel = f.getOrNull(1)?.toFloatOrNull()?.coerceIn(0f, 0.35f) ?: ToneSynthesizer.DEFAULT_REVERB_MIX)
+                "humanize" -> state = state.copy(humanizePlayback = f.getOrNull(1) == "1")
                 "voice" -> lowerActive = f.getOrNull(1) == "1"
-                "measure" -> measures.add(mutableListOf())
+                "measure" -> {
+                    measures.add(mutableListOf())
+                    measureMeta.add(Measure(emptyList()))
+                }
+                "mmeta" -> {
+                    if (measureMeta.isNotEmpty()) {
+                        val last = measureMeta.lastIndex
+                        measureMeta[last] = Measure(
+                            events = emptyList(),
+                            repeatStart = f.getOrNull(1) == "1",
+                            repeatEnd = f.getOrNull(2) == "1",
+                            voltaEnding = f.getOrNull(3)?.toIntOrNull()?.takeIf { it > 0 },
+                            rehearsalMark = f.getOrNull(4)?.let { unescape(it).ifEmpty { null } },
+                        )
+                    }
+                }
                 "N" -> {
                     val target = requireNotNull(measures.lastOrNull()) { "Note hors mesure" }
                     target += note(f)
@@ -171,7 +242,19 @@ object EditorSessionCodec {
                     val target = requireNotNull(measures.lastOrNull()) { "Silence hors mesure" }
                     target += Rest(fraction(f[1], f[2]), tuplet(f[3], f[4]))
                 }
-                "measure2" -> lowerMeasures.add(mutableListOf())
+                "measure2" -> {
+                    lowerMeasures.add(mutableListOf())
+                    lowerMeta.add(Measure(emptyList()))
+                }
+                "mmeta2" -> if (lowerMeta.isNotEmpty()) {
+                    lowerMeta[lowerMeta.lastIndex] = Measure(
+                        events = emptyList(),
+                        repeatStart = f.getOrNull(1) == "1",
+                        repeatEnd = f.getOrNull(2) == "1",
+                        voltaEnding = f.getOrNull(3)?.toIntOrNull()?.takeIf { it > 0 },
+                        rehearsalMark = f.getOrNull(4)?.let { unescape(it).ifEmpty { null } },
+                    )
+                }
                 "N2" -> {
                     val target = requireNotNull(lowerMeasures.lastOrNull()) { "Note de la voix 2 hors mesure" }
                     target += note(f)
@@ -185,7 +268,16 @@ object EditorSessionCodec {
 
         val finalKey = requireNotNull(key) { "Tonalité absente" }
         val finalTime = requireNotNull(time) { "Chiffrage absent" }
-        val finalMeasures = measures.map { Measure(it.toList()) }.ifEmpty { listOf(Measure(emptyList())) }
+        val finalMeasures = measures.mapIndexed { i, list ->
+            val meta = measureMeta.getOrNull(i)
+            Measure(
+                events = list.toList(),
+                repeatStart = meta?.repeatStart ?: false,
+                repeatEnd = meta?.repeatEnd ?: false,
+                voltaEnding = meta?.voltaEnding,
+                rehearsalMark = meta?.rehearsalMark,
+            )
+        }.ifEmpty { listOf(Measure(emptyList())) }
         val lastMeasure = finalMeasures.lastIndex
         // La voix 2 est ramenée au nombre de mesures de la voix 1 (silences en complément, excédent écarté).
         val finalLower = if (lowerMeasures.isEmpty()) {
@@ -195,7 +287,16 @@ object EditorSessionCodec {
                 finalKey,
                 finalTime,
                 List(finalMeasures.size) { i ->
-                    lowerMeasures.getOrNull(i)?.let { Measure(it.toList()) } ?: silentMeasure(finalTime)
+                    lowerMeasures.getOrNull(i)?.let {
+                        val meta = lowerMeta.getOrNull(i)
+                        Measure(
+                            events = it.toList(),
+                            repeatStart = meta?.repeatStart ?: false,
+                            repeatEnd = meta?.repeatEnd ?: false,
+                            voltaEnding = meta?.voltaEnding,
+                            rehearsalMark = meta?.rehearsalMark,
+                        )
+                    } ?: silentMeasure(finalTime)
                 },
             )
         }
