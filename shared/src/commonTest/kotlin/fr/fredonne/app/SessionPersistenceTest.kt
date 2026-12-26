@@ -513,4 +513,13 @@ class SessionPersistenceTest {
         assertEquals(Pitch(Step.C, 4), (shiftedV2.melody.measures[0].events[0] as Note).pitch)
         assertEquals(Pitch(Step.F, 3, 1), (shiftedV2.lowerVoice!!.measures[0].events[0] as Note).pitch)
     }
+
+    @Test
+    fun `isScrollableKeyDrag distingue appui court et defilement`() {
+        assertFalse(isScrollableKeyDrag(dx = 4f, dy = 2f, startScroll = 0, currentScroll = 0, consumed = false, touchSlopPx = 12f))
+        assertTrue(isScrollableKeyDrag(dx = 15f, dy = 0f, startScroll = 0, currentScroll = 0, consumed = false, touchSlopPx = 12f))
+        assertTrue(isScrollableKeyDrag(dx = 0f, dy = 14f, startScroll = 0, currentScroll = 0, consumed = false, touchSlopPx = 12f))
+        assertTrue(isScrollableKeyDrag(dx = 1f, dy = 0f, startScroll = 0, currentScroll = 8, consumed = false, touchSlopPx = 12f))
+        assertTrue(isScrollableKeyDrag(dx = 1f, dy = 0f, startScroll = 0, currentScroll = 0, consumed = true, touchSlopPx = 12f))
+    }
 }

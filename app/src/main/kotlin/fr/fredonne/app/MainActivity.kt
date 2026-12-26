@@ -36,7 +36,12 @@ class MainActivity : ComponentActivity() {
                 }
             }
             FredonneTheme {
-                FredonneApp(initialIncomingImport = pendingImport)
+                FredonneApp(
+                    initialIncomingImport = pendingImport,
+                    onIncomingImportConsumed = { consumed ->
+                        if (pendingImport === consumed) pendingImport = null
+                    },
+                )
             }
         }
     }

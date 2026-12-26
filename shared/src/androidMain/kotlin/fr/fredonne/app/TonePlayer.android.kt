@@ -269,6 +269,9 @@ actual class TonePlayer {
                         .build()
                 }.getOrNull()
                 activeMelodyTrack = track
+                if (melodyGeneration.get() != myGen || !playing.get()) {
+                    return@execute
+                }
 
                 track?.play()
                 val chunkSamples = (sampleRate / 50).coerceAtLeast(256)

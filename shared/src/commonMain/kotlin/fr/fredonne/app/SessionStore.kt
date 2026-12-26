@@ -1,6 +1,8 @@
 package fr.fredonne.app
 
 import androidx.compose.runtime.Composable
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 
 /** Stockage privé de la partition courante : un seul document texte. */
 interface SessionStore {
@@ -153,6 +155,90 @@ class ScoreAutosaver(
     /** L'exemple intact et sans titre se recharge à volonté : il n'encombre pas la bibliothèque. */
     private fun EditorState.isWorthKeeping(): Boolean = title.isNotBlank() ||
         (melody.measures.any { it.events.isNotEmpty() } && melody != EditorState.sampleMelody())
+}
+
+/**
+ * Sérialise les mutations de session (sauvegarde, changement, renommage, suppression, restauration)
+ * pour empêcher qu'une action préparée avant un changement de partition n'écrase une autre entrée.
+ */
+class ScoreSessionCoordinator(
+    private val autosaver: ScoreAutosaver,
+    private val newId: () -> String,
+    private val runIo: suspend (() -> AutosaveResult) -> AutosaveResult,
+) {
+    private val mutex = Mutex()
+
+    suspend fun <T> withLock(block: suspend () -> T): T = mutex.withLock { block() }
+
+    suspend fun switchTo(
+        persistenceEnabled: Boolean,
+        readCurrent: () -> CurrentScore,
+        next: CurrentScore,
+        onApplied: (AutosaveResult) -> Unit,
+    ): AutosaveResult = mutex.withLock {
+        val current = readCurrent()
+        val result = if (persistenceEnabled) {
+            runIo { autosaver.switch(current, next) }
+        } else {
+            AutosaveResult(next, saved = true)
+        }
+        onApplied(result)
+        result
+    }
+
+    suspend fun saveCurrent(
+        expectedId: String?,
+        expectedContent: EditorState,
+        trimmedTitle: String,
+        asNew: Boolean,
+        persistenceEnabled: Boolean,
+        canPersist: () -> Boolean,
+        readCurrent: () -> CurrentScore,
+        onStateUpdated: (CurrentScore) -> Unit,
+        onSaved: (AutosaveResult) -> Unit,
+    ): AutosaveResult? = mutex.withLock {
+        val current = readCurrent()
+        if (current.id != expectedId ||
+            current.state.withoutTransientState() != expectedContent.withoutTransientState()
+        ) {
+            return@withLock null
+        }
+        val updatedState = current.state.copy(title = trimmedTitle)
+        if (asNew) {
+            val next = CurrentScore(newId(), updatedState)
+            val result = if (persistenceEnabled) {
+                runIo { autosaver.switch(current, next) }
+            } else {
+                AutosaveResult(next, saved = true)
+            }
+            onSaved(result)
+            result
+        } else {
+            val targetId = current.id ?: newId()
+            val target = CurrentScore(targetId, updatedState)
+            onStateUpdated(target)
+            if (persistenceEnabled && canPersist()) {
+                val result = runIo { autosaver.save(target) }
+                onSaved(result)
+                result
+            } else {
+                AutosaveResult(target, saved = true)
+            }
+        }
+    }
+
+    suspend fun deleteEntry(
+        entryId: String,
+        blank: EditorState,
+        readCurrent: () -> CurrentScore,
+        onDeleted: (wasOpen: Boolean, result: AutosaveResult) -> Unit,
+    ): AutosaveResult = mutex.withLock {
+        val current = readCurrent()
+        val wasOpen = entryId == current.id
+        val result = runIo { autosaver.delete(entryId, current, blank) }
+        onDeleted(wasOpen, result)
+        result
+    }
 }
 
 /** Enregistrement brut d'une partition dans la bibliothèque locale. */

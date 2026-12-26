@@ -1,5 +1,6 @@
 package fr.fredonne.app
 
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -37,6 +38,7 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInParent
@@ -53,6 +55,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import fr.fredonne.core.music.Key
+import kotlin.math.abs
 import fr.fredonne.core.music.Mode
 import fr.fredonne.core.music.Pitch
 import fr.fredonne.core.music.Step
@@ -167,6 +170,8 @@ internal fun PianoKeyboard(
                         whiteKeyWidth = whiteKeyWidth,
                         keyHeight = keyHeight,
                         boardWidth = boardWidth,
+                        scrollable = useScroll,
+                        scrollState = hScroll,
                         onPress = { pitch ->
                             haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                             latestOnPress(pitch)
@@ -177,6 +182,15 @@ internal fun PianoKeyboard(
         }
     }
 }
+
+internal fun isScrollableKeyDrag(
+    dx: Float,
+    dy: Float,
+    startScroll: Int,
+    currentScroll: Int,
+    consumed: Boolean,
+    touchSlopPx: Float,
+): Boolean = consumed || currentScroll != startScroll || abs(dx) > touchSlopPx || abs(dy) > touchSlopPx
 
 @Composable
 private fun ScaleOnlyKeyboardRow(
@@ -247,17 +261,52 @@ private fun ScaleOnlyKeyboardRow(
                         .clip(RoundedCornerShape(10.dp))
                         .background(bg)
                         .border(1.dp, if (isTonic) palette.sage else palette.borderStrong, RoundedCornerShape(10.dp))
-                        .pointerInput(pitch) {
+                        .pointerInput(pitch, useScroll, rowScroll) {
                             awaitEachGesture {
-                                awaitFirstDown(requireUnconsumed = false)
+                                val down = awaitFirstDown(requireUnconsumed = false)
                                 pressedIndex = idx
-                                onPress(pitch)
-                                try {
-                                    do {
-                                        val event = awaitPointerEvent()
-                                    } while (event.changes.any { it.pressed })
-                                } finally {
-                                    if (pressedIndex == idx) pressedIndex = null
+                                if (!useScroll) {
+                                    onPress(pitch)
+                                    try {
+                                        do {
+                                            val event = awaitPointerEvent()
+                                        } while (event.changes.any { it.pressed })
+                                    } finally {
+                                        if (pressedIndex == idx) pressedIndex = null
+                                    }
+                                } else {
+                                    val startScroll = rowScroll.value
+                                    val pointerId = down.id
+                                    var dragged = false
+                                    var releasedCleanly = false
+                                    try {
+                                        while (true) {
+                                            val event = awaitPointerEvent(PointerEventPass.Final)
+                                            val change = event.changes.firstOrNull { it.id == pointerId } ?: break
+                                            if (isScrollableKeyDrag(
+                                                    dx = change.position.x - down.position.x,
+                                                    dy = change.position.y - down.position.y,
+                                                    startScroll = startScroll,
+                                                    currentScroll = rowScroll.value,
+                                                    consumed = change.isConsumed,
+                                                    touchSlopPx = viewConfiguration.touchSlop,
+                                                )
+                                            ) {
+                                                dragged = true
+                                                if (pressedIndex == idx) pressedIndex = null
+                                                break
+                                            }
+                                            if (!change.pressed) {
+                                                releasedCleanly = !dragged && !change.isConsumed
+                                                break
+                                            }
+                                        }
+                                    } finally {
+                                        if (pressedIndex == idx) pressedIndex = null
+                                    }
+                                    if (releasedCleanly) {
+                                        onPress(pitch)
+                                    }
                                 }
                             }
                         }
@@ -302,6 +351,8 @@ private fun ChromaticPianoBoard(
     whiteKeyWidth: Dp,
     keyHeight: Dp,
     boardWidth: Dp,
+    scrollable: Boolean,
+    scrollState: ScrollState,
     onPress: (Pitch) -> Unit,
 ) {
     val palette = LocalFredonnePalette.current
@@ -356,27 +407,63 @@ private fun ChromaticPianoBoard(
             .height(keyHeight)
             .padding(horizontal = 4.dp)
             .semantics { isTraversalGroup = true }
-            .pointerInput(whiteSteps, blackSpecs) {
+            .pointerInput(whiteSteps, blackSpecs, scrollable, scrollState) {
                 awaitEachGesture {
                     val down = awaitFirstDown(requireUnconsumed = false)
                     var active = hitTestMidi(down.position.x, down.position.y)
-                    if (active != null) {
-                        pressedMidi = active
-                        midiToPitch[active]?.let(onPress)
-                    }
-                    try {
-                        while (true) {
-                            val event = awaitPointerEvent()
-                            val current = event.changes.firstOrNull { it.pressed } ?: break
-                            val next = hitTestMidi(current.position.x, current.position.y)
-                            if (next != null && next != active) {
-                                active = next
-                                pressedMidi = next
-                                midiToPitch[next]?.let(onPress)
-                            }
+                    if (!scrollable) {
+                        if (active != null) {
+                            pressedMidi = active
+                            midiToPitch[active]?.let(onPress)
                         }
-                    } finally {
-                        pressedMidi = null
+                        try {
+                            while (true) {
+                                val event = awaitPointerEvent()
+                                val current = event.changes.firstOrNull { it.pressed } ?: break
+                                val next = hitTestMidi(current.position.x, current.position.y)
+                                if (next != null && next != active) {
+                                    active = next
+                                    pressedMidi = next
+                                    midiToPitch[next]?.let(onPress)
+                                }
+                            }
+                        } finally {
+                            pressedMidi = null
+                        }
+                    } else if (active != null) {
+                        pressedMidi = active
+                        val startScroll = scrollState.value
+                        val pointerId = down.id
+                        var dragged = false
+                        var releasedCleanly = false
+                        try {
+                            while (true) {
+                                val event = awaitPointerEvent(PointerEventPass.Final)
+                                val change = event.changes.firstOrNull { it.id == pointerId } ?: break
+                                if (isScrollableKeyDrag(
+                                        dx = change.position.x - down.position.x,
+                                        dy = change.position.y - down.position.y,
+                                        startScroll = startScroll,
+                                        currentScroll = scrollState.value,
+                                        consumed = change.isConsumed,
+                                        touchSlopPx = viewConfiguration.touchSlop,
+                                    )
+                                ) {
+                                    dragged = true
+                                    pressedMidi = null
+                                    break
+                                }
+                                if (!change.pressed) {
+                                    releasedCleanly = !dragged && !change.isConsumed
+                                    break
+                                }
+                            }
+                        } finally {
+                            pressedMidi = null
+                        }
+                        if (releasedCleanly) {
+                            midiToPitch[active]?.let(onPress)
+                        }
                     }
                 }
             },

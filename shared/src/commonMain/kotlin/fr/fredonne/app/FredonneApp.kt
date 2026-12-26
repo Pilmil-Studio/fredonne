@@ -104,8 +104,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlin.math.roundToInt
@@ -127,12 +125,11 @@ fun FredonneApp(
     initialReadingMode: Boolean = false,
     initialPupitreNightMode: Boolean? = null,
     initialIncomingImport: ImportedFile? = null,
+    onIncomingImportConsumed: (ImportedFile) -> Unit = {},
 ) {
     val palette = LocalFredonnePalette.current
     val prefs = rememberFredonnePrefs()
     val ioScope = rememberCoroutineScope()
-    // Toutes les écritures de session passent par ce verrou : une sauvegarde tardive ne peut pas se rattacher à une autre partition.
-    val storeMutex = remember { Mutex() }
     val snackbarHostState = remember { SnackbarHostState() }
 
     var languagePref by remember {
@@ -165,6 +162,11 @@ fun FredonneApp(
         ScoreLibraryRepository(libraryStoreHolder, trashStoreHolder, ScoreHistory(historyStoreHolder))
     }
     val autosaver = remember { ScoreAutosaver(sessionRepository, libraryRepository) }
+    val sessionCoordinator = remember(autosaver, libraryRepository) {
+        ScoreSessionCoordinator(autosaver, libraryRepository::newId) { block ->
+            withContext(ioDispatcher) { block() }
+        }
+    }
     val persistenceEnabled = initialEditorState == null
 
     var onboarded by rememberSaveable { mutableStateOf(initialOnboarded ?: prefs.onboarded) }
@@ -272,7 +274,7 @@ fun FredonneApp(
     fun persistAsync() {
         if (!persistenceEnabled || !onboarded || isRestoring) return
         ioScope.launch {
-            storeMutex.withLock {
+            sessionCoordinator.withLock {
                 if (!persistenceEnabled || !onboarded || isRestoring) return@withLock
                 val snapshot = CurrentScore(currentScoreId, state)
                 val result = withContext(ioDispatcher) { autosaver.save(snapshot) }
@@ -297,7 +299,7 @@ fun FredonneApp(
             isRestoring = false
             return@LaunchedEffect
         }
-        storeMutex.withLock {
+        sessionCoordinator.withLock {
             val restored = withContext(ioDispatcher) { autosaver.restore() }
             if (restored != null) {
                 currentScoreId = restored.id
@@ -412,13 +414,11 @@ fun FredonneApp(
 
     fun switchToAsync(next: CurrentScore, after: () -> Unit = {}) {
         ioScope.launch {
-            storeMutex.withLock {
-                val current = CurrentScore(currentScoreId, state)
-                val result = if (persistenceEnabled) {
-                    withContext(ioDispatcher) { autosaver.switch(current, next) }
-                } else {
-                    AutosaveResult(next, saved = true)
-                }
+            sessionCoordinator.switchTo(
+                persistenceEnabled = persistenceEnabled,
+                readCurrent = { CurrentScore(currentScoreId, state) },
+                next = next,
+            ) { result ->
                 if (applySaveResult(result)) {
                     stopPlayback()
                     state = result.score.state
@@ -444,6 +444,7 @@ fun FredonneApp(
         }.onFailure { e ->
             notify(e.message ?: tr("Impossible d'ouvrir ce fichier.", "Unable to open this file."))
         }
+        onIncomingImportConsumed(incoming)
     }
 
     fun openContent(content: EditorState) {
@@ -596,24 +597,30 @@ fun FredonneApp(
                         meta = libraryMeta,
                         onUpdateMeta = ::updateMeta,
                         onSaveCurrent = { titleInput, asNew ->
-                            val updated = state.copy(title = titleInput.trim())
-                            if (asNew) {
-                                switchToAsync(CurrentScore(libraryRepository.newId(), updated)) { refreshLibraryAsync() }
-                            } else {
-                                ioScope.launch {
-                                    storeMutex.withLock {
-                                        val targetId = currentScoreId ?: libraryRepository.newId()
-                                        currentScoreId = targetId
-                                        state = updated
-                                        if (persistenceEnabled && onboarded && !isRestoring) {
-                                            val result = withContext(ioDispatcher) {
-                                                autosaver.save(CurrentScore(targetId, updated))
-                                            }
-                                            applySaveResult(result)
+                            val expectedId = currentScoreId
+                            val expectedContent = state
+                            val trimmedTitle = titleInput.trim()
+                            ioScope.launch {
+                                sessionCoordinator.saveCurrent(
+                                    expectedId = expectedId,
+                                    expectedContent = expectedContent,
+                                    trimmedTitle = trimmedTitle,
+                                    asNew = asNew,
+                                    persistenceEnabled = persistenceEnabled,
+                                    canPersist = { onboarded && !isRestoring },
+                                    readCurrent = { CurrentScore(currentScoreId, state) },
+                                    onStateUpdated = { target ->
+                                        currentScoreId = target.id
+                                        state = target.state
+                                    },
+                                    onSaved = { result ->
+                                        if (applySaveResult(result) && asNew) {
+                                            stopPlayback()
+                                            state = result.score.state
                                         }
-                                    }
-                                    refreshLibraryAsync()
-                                }
+                                    },
+                                )
+                                refreshLibraryAsync()
                             }
                         },
                         onOpenEntry = { entry ->
@@ -663,13 +670,13 @@ fun FredonneApp(
                             switchToAsync(CurrentScore(libraryRepository.newId(), copyState)) { refreshLibraryAsync() }
                         },
                         onDeleteEntry = { entry ->
-                            val wasOpen = entry.id == currentScoreId
                             val blank = EditorState(instrument = prefs.preferredInstrumentId?.let(Instruments::byId))
                             ioScope.launch {
-                                storeMutex.withLock {
-                                    val result = withContext(ioDispatcher) {
-                                        autosaver.delete(entry.id, CurrentScore(currentScoreId, state), blank)
-                                    }
+                                sessionCoordinator.deleteEntry(
+                                    entryId = entry.id,
+                                    blank = blank,
+                                    readCurrent = { CurrentScore(currentScoreId, state) },
+                                ) { wasOpen, result ->
                                     if (!result.saved) {
                                         libraryError = tr("La partition n’a pas été mise à la corbeille.", "Could not move score to trash.")
                                     } else if (wasOpen && applySaveResult(result)) {
@@ -682,14 +689,18 @@ fun FredonneApp(
                         },
                         onRestoreDeleted = { entry ->
                             ioScope.launch {
-                                val ok = withContext(ioDispatcher) { libraryRepository.restoreDeleted(entry.id) }
+                                val ok = sessionCoordinator.withLock {
+                                    withContext(ioDispatcher) { libraryRepository.restoreDeleted(entry.id) }
+                                }
                                 if (!ok) libraryError = tr("Restauration impossible.", "Could not restore.")
                                 refreshLibraryAsync()
                             }
                         },
                         onDeleteForever = { entry ->
                             ioScope.launch {
-                                val ok = withContext(ioDispatcher) { libraryRepository.deleteForever(entry.id) }
+                                val ok = sessionCoordinator.withLock {
+                                    withContext(ioDispatcher) { libraryRepository.deleteForever(entry.id) }
+                                }
                                 if (!ok) libraryError = tr("Suppression définitive impossible.", "Could not delete forever.")
                                 refreshLibraryAsync()
                             }
@@ -697,7 +708,7 @@ fun FredonneApp(
                         loadVersions = { id -> libraryRepository.versions(id) },
                         onRestoreVersion = { version ->
                             ioScope.launch {
-                                storeMutex.withLock {
+                                sessionCoordinator.withLock {
                                     val result = withContext(ioDispatcher) {
                                         autosaver.openVersion(CurrentScore(currentScoreId, state), version)
                                     }

@@ -9,6 +9,9 @@ import platform.UIKit.UIViewController
 /** Point d'entrée iOS de Fredonne (portée interactive, transposition et audio PCM/WAV hors-ligne). */
 fun MainViewController(): UIViewController = ComposeUIViewController {
     FredonneTheme {
-        FredonneApp(initialIncomingImport = IosIncomingImportBridge.pendingImport)
+        FredonneApp(
+            initialIncomingImport = IosIncomingImportBridge.pendingImport,
+            onIncomingImportConsumed = IosIncomingImportBridge::consume,
+        )
     }
 }
