@@ -615,6 +615,7 @@ private fun EnsembleExportSection(
                             parts = computedParts.map { it to it.melody },
                             tempoBpm = state.tempoBpm,
                             lowerVoice = state.lowerVoice,
+                            languageCode = Strings.language.code,
                         )
                     }
                     onBusy(false)
@@ -638,6 +639,7 @@ private fun EnsembleExportSection(
                             parts = computedParts.map { it to it.melody },
                             tempoBpm = state.tempoBpm,
                             lowerVoice = state.lowerVoice,
+                            languageCode = Strings.language.code,
                         )
                     }
                     onBusy(false)
@@ -685,6 +687,7 @@ private fun EnsembleExportSection(
                                 tempoBpm = state.tempoBpm,
                                 title = displayTitle,
                                 lowerVoice = state.lowerVoice,
+                                languageCode = Strings.language.code,
                             )
                             ExportFile("${baseName}_$id.pdf", "application/pdf", pdf)
                         }
@@ -717,6 +720,7 @@ private fun buildEnsembleZip(
             tempoBpm = state.tempoBpm,
             title = title,
             lowerVoice = state.lowerVoice,
+            languageCode = Strings.language.code,
         )
         entries += ZipWriter.Entry("${baseName}_$id.pdf", pdf)
         val xml = fr.fredonne.core.music.MusicXmlCodec.export(

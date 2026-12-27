@@ -1067,11 +1067,18 @@ data class EditorState(
     }
 
     fun exportPdf(
-        title: String = this.title.trim().ifBlank { "Partition Fredonne" },
+        title: String = this.title.trim().ifBlank { tr("Partition Fredonne", "Fredonne score") },
         options: PdfOptions = PdfOptions(),
+        languageCode: String = Strings.language.code,
     ): ByteArray =
         ScorePdfGenerator.generate(
-            melody = melody, instrument = instrument, tempoBpm = tempoBpm, title = title, lowerVoice = lowerVoice, options = options,
+            melody = melody,
+            instrument = instrument,
+            tempoBpm = tempoBpm,
+            title = title,
+            lowerVoice = lowerVoice,
+            options = options,
+            languageCode = languageCode,
         )
 
     fun exportAbc(title: String = this.title.trim().ifBlank { "Partition Fredonne" }): String =

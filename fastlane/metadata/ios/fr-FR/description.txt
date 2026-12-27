@@ -1,34 +1,23 @@
-Fredonne sert à noter un thème, à l'écouter et à le transposer, sans compte, sans publicité et sans connexion. Il s'adresse aux choristes et aux musiciens d'harmonie ou d'orchestre qui veulent mettre une mélodie sur une portée, la jouer ou la chanter, puis la partager.
+Notez une mélodie à 1 ou 2 voix en quelques secondes, écoutez-la, transposez-la pour votre instrument et partagez-la sans compte ni connexion Internet. Conçu pour les choristes, les musiciens d'harmonie, de fanfare ou de musique traditionnelle, les élèves et les professeurs de formation musicale.
 
-POURQUOI FREDONNE
-- Notez un thème à une voix : un air entendu en répétition, une partie à apprendre, une idée à garder.
-- Écoutez-le tout de suite, à la vitesse que vous voulez.
-- Transposez-le pour un instrument en si bémol, en mi bémol ou en fa : la partition s'affiche dans la tonalité écrite de l'instrument et les notes jouées restent les bonnes.
-- Exportez-le pour le donner à quelqu'un ou l'ouvrir dans un logiciel de notation.
+ÉCRIRE ET TRANSPOSER
 
-FONCTIONS
-- Éditeur de mélodie à une voix : notes, silences, altérations, notes pointées, tonalité, chiffrage de mesure, tempo, paroles sous les notes et repères de respiration.
-- Annuler et rétablir (50 étapes).
-- Enregistrement automatique : la partition en cours est reprise à la réouverture de l'appli, même après une rotation de l'écran ou une fermeture par le système.
-- Écoute avec le tempo choisi ; boucle sur quelques mesures et vitesse de lecture réglable pour travailler un passage.
-- Transposition en demi-tons ou vers une tonalité, avec 20 instruments (flûte, hautbois, clarinette, saxophones, trompette, cor, trombone, violon, harpes, guitare, basse, contrebasse, quatre voix) et l'indication de la tessiture de chacun.
-- Vérifications : mesures trop courtes ou trop longues, notes hors de la tessiture de l'instrument.
-- Métronome et tap tempo.
-- Accordeur chromatique avec diapason réglable (440 ou 442 Hz).
-- Saisie en fredonnant : chantez, l'appli propose les notes correspondantes sur la portée.
-- Notation ABC : export et reprise d'une partition écrite en ABC.
-- QR Code de partage : une courte mélodie se transmet par QR Code, affiché à l'écran ou imprimé sur la partition PDF, et se lit avec l'appareil photo.
-- Exports : MusicXML, MIDI, PDF et ABC.
-- Import par collage de texte (MusicXML, ABC ou code Fredonne).
+• Éditeur 1 ou 2 voix : notes, silences, altérations, notes pointées, tonalité, mesure, tempo, paroles sous les notes, repères de respiration, annuler/rétablir et sauvegarde automatique.
+• 20 instruments et transposition immédiate : flûte, hautbois, clarinette (Sib), saxophones (Sib/Mib), trompette (Sib), cor (Fa), trombone, violon, harpes celtique et à pédales, guitare, basse, contrebasse et quatre voix. Alerte de tessiture et décalage d'octave en un geste.
+• Répéter et jouer en pupitre : écoute avec sons acoustiques embarqués, boucle sur un passage, vitesse réglable, métronome, tap tempo, accordeur chromatique (440/442 Hz), mode pupitre nocturne et prise en charge des pédales tourne-page.
+• Saisie rapide : dictée locale en fredonnant, clavier intégré et lecture de partition par photo sur l'appareil.
 
-L'interface est en français.
+PARTAGER SANS ENFERMEMENT
 
-CONFIDENTIALITÉ
-- Aucune permission Internet : rien ne quitte votre téléphone et l'appli ne peut rien envoyer.
-- Le micro n'est utilisé que pour l'accordeur et la saisie en fredonnant. Le son est analysé sur le téléphone et n'est pas enregistré.
-- L'appareil photo n'est utilisé que pour lire un QR Code de partition. L'image est analysée sur le téléphone et n'est pas enregistrée.
-- Vous pouvez refuser le micro et l'appareil photo : le reste de l'appli fonctionne sans.
-- Ni compte, ni publicité, ni outil de mesure d'audience.
-- Une exportation ne part que là où vous l'envoyez, via le sélecteur d'mobile.
+• Exports et imports ouverts : MusicXML (.musicxml et .mxl compressé), MIDI, ABC et PDF vectoriel (A4/Letter, sans filigrane).
+• Partage d'ensemble : livre PDF multi-parties, archive .zip ou QR code imprimé sur la partition pour transmettre un air en répétition sans réseau.
+• Interface disponible en 6 langues : français, anglais, espagnol, allemand, italien, portugais.
 
-Logiciel libre (licence MPL-2.0), édité par Pilmil Studio. Code source : https://github.com/Pilmil-Studio/fredonne
+VIE PRIVÉE
+
+• Gratuit, sans publicité, sans traceur et sans compte.
+• Aucune permission Internet : rien ne quitte votre téléphone.
+• Micro (accordeur, dictée) et appareil photo (QR code, photo) facultatifs, analysés localement et jamais enregistrés.
+
+Logiciel libre (MPL-2.0) par Pilmil Studio.
+Code source : https://github.com/Pilmil-Studio/fredonne

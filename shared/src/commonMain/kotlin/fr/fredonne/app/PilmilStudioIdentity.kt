@@ -112,16 +112,23 @@ fun PilmilLegalSection(
         )
         HorizontalDivider()
         Text(
-            text = "Mentions légales",
+            text = tr("Mentions légales", "Legal notice"),
             style = MaterialTheme.typography.labelLarge,
             fontWeight = FontWeight.SemiBold,
         )
         Text(
-            text = "Éditeur : Pilmil Studio (France).\n" +
-                "Confidentialité : 100 % hors-ligne, aucune permission réseau, aucun traceur, aucun compte. " +
-                "Toutes vos données restent sur votre appareil.\n" +
-                "Licence : logiciel libre sous licence MPL-2.0.\n" +
-                "Contact : contact@pilmil.org · pilmil.org",
+            text = tr(
+                "Éditeur : Pilmil Studio (France).\n" +
+                    "Confidentialité : 100 % hors-ligne, aucune permission réseau, aucun traceur, aucun compte. " +
+                    "Toutes vos données restent sur votre appareil.\n" +
+                    "Licence : logiciel libre sous licence MPL-2.0.\n" +
+                    "Contact : contact@pilmil.org · pilmil.org",
+                "Publisher: Pilmil Studio (France).\n" +
+                    "Privacy: 100% offline, no network permission, no trackers, no account. " +
+                    "All your data stays on your device.\n" +
+                    "License: free and open-source software (MPL-2.0).\n" +
+                    "Contact: contact@pilmil.org · pilmil.org",
+            ),
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )

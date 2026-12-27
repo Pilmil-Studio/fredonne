@@ -40,8 +40,9 @@ object ScorePdfGenerator {
         title: String = "Partition Fredonne",
         lowerVoice: Melody? = null,
         options: PdfOptions = PdfOptions(),
+        languageCode: String = "fr",
     ): ByteArray {
-        val pages = renderPartPages(melody, instrument, tempoBpm, title, lowerVoice, options)
+        val pages = renderPartPages(melody, instrument, tempoBpm, title, lowerVoice, options, languageCode)
         return buildPdf(pages, options.paperSize)
     }
 
@@ -54,6 +55,7 @@ object ScorePdfGenerator {
         tempoBpm: Int = 96,
         lowerVoice: Melody? = null,
         options: PdfOptions = PdfOptions(),
+        languageCode: String = "fr",
     ): ByteArray {
         val allPages = mutableListOf<String>()
         for ((part, partMelody) in parts) {
@@ -69,9 +71,23 @@ object ScorePdfGenerator {
                 title = title,
                 lowerVoice = shiftedLower,
                 options = options,
+                languageCode = languageCode,
             )
         }
-        return buildPdf(allPages.ifEmpty { renderPartPages(Melody(Key(Step.C, 0, Mode.MAJOR), TimeSignature(4, 4), listOf(Measure(emptyList()))), null, tempoBpm, title, null, options) }, options.paperSize)
+        return buildPdf(
+            allPages.ifEmpty {
+                renderPartPages(
+                    Melody(Key(Step.C, 0, Mode.MAJOR), TimeSignature(4, 4), listOf(Measure(emptyList()))),
+                    null,
+                    tempoBpm,
+                    title,
+                    null,
+                    options,
+                    languageCode,
+                )
+            },
+            options.paperSize,
+        )
     }
 
     private fun renderPartPages(
@@ -81,7 +97,9 @@ object ScorePdfGenerator {
         title: String,
         lowerVoice: Melody?,
         options: PdfOptions,
+        languageCode: String = "fr",
     ): List<String> {
+        val isEnglish = !languageCode.lowercase().startsWith("fr")
         val PAGE_WIDTH = options.paperSize.widthPt
         val PAGE_HEIGHT = options.paperSize.heightPt
         fun toWritten(voice: Melody) = if (instrument != null && instrument.transposition != Interval.UNISON) {
@@ -126,7 +144,7 @@ object ScorePdfGenerator {
 
         // Kicker & Titre de la partition
         val textStartX = logoX + 48f
-        val instLabel = instrumentDisplayName(instrument)
+        val instLabel = instrumentDisplayName(instrument, isEnglish)
         val badgeW = (instLabel.length * 5.2f + 22f).coerceIn(88f, 165f)
         val badgeX = PAGE_WIDTH - MARGIN_X - badgeW - 14f
         val titleWidth = badgeX - textStartX - 8f
@@ -137,7 +155,7 @@ object ScorePdfGenerator {
             x = textStartX,
             y = headerBottomY + 46f,
             size = 8.5f,
-            text = "FREDONNE  ·  CARNET MÉLODIQUE HORS-LIGNE",
+            text = if (isEnglish) "FREDONNE  ·  OFFLINE MELODY NOTEBOOK" else "FREDONNE  ·  CARNET MÉLODIQUE HORS-LIGNE",
             font = Font.HELVETICA_BOLD,
             r = 0.706f,
             g = 0.325f,
@@ -155,13 +173,17 @@ object ScorePdfGenerator {
             b = 0.102f, // #1E1D1A
         )
 
-        val keyLabel = formatKeyFrench(written.key)
+        val keyLabel = formatKey(written.key, isEnglish)
         val pedalSuffix = if (instrument?.pedalHarp == true) {
-            "   ·   Pédales : " + HarpPedals.initialDiagram(written.key).replace("♮", "")
+            (if (isEnglish) "   ·   Pedals: " else "   ·   Pédales : ") + HarpPedals.initialDiagram(written.key).replace("♮", "")
         } else {
             ""
         }
-        val metaLine = "Tonalité écrite : $keyLabel   ·   Mesure : ${written.time.beats}/${written.time.unit}   ·   Tempo : $tempoBpm BPM$pedalSuffix"
+        val metaLine = if (isEnglish) {
+            "Written key: $keyLabel   ·   Time: ${written.time.beats}/${written.time.unit}   ·   Tempo: $tempoBpm BPM$pedalSuffix"
+        } else {
+            "Tonalité écrite : $keyLabel   ·   Mesure : ${written.time.beats}/${written.time.unit}   ·   Tempo : $tempoBpm BPM$pedalSuffix"
+        }
         drawText(
             sb = content,
             x = textStartX,
@@ -299,6 +321,7 @@ object ScorePdfGenerator {
                 drawVoiceMeasure(
                     content, written, globalMeasureIdx, measure, bottomLineDiatonic, bottomLineY, lineSpacing,
                     measureStartX, 6f * stretch, upperScale, spec.slots, system.numberY - 3f, system.labelY,
+                    isEnglish = isEnglish,
                 )
 
                 if (lowerWritten != null && lowerBottomLineY != null) {
@@ -307,6 +330,7 @@ object ScorePdfGenerator {
                         lowerBottomLineDiatonic, lowerBottomLineY, lineSpacing,
                         measureStartX, 6f * stretch, stretch * spec.lowerFill, spec.lowerSlots,
                         lowerBottomLineY + 4f * lineSpacing + 8f, null,
+                        isEnglish = isEnglish,
                     )
                 }
 
@@ -376,10 +400,18 @@ object ScorePdfGenerator {
         val lineEndX = if (hasQr) firstQrX - 12f else PAGE_WIDTH - MARGIN_X
 
         drawLine(content, MARGIN_X, footerY + 34f, lineEndX, footerY + 34f, 0.6f, 0.86f, 0.84f, 0.79f)
-        val footerSubtext = when {
-            !hasQr -> "Partition longue : exportez en ABC ou MusicXML pour la réimporter dans Fredonne"
-            qrMatrices.size == 1 -> "Format ouvert ABC  ·  Scannez le QR code pour modifier"
-            else -> "Format ouvert ABC en ${qrMatrices.size} QR codes  ·  Scannez les codes dans l’ordre"
+        val footerSubtext = if (isEnglish) {
+            when {
+                !hasQr -> "Long score: export to ABC or MusicXML to reopen it in Fredonne"
+                qrMatrices.size == 1 -> "Open ABC format  ·  Scan the QR code to edit"
+                else -> "Open ABC format in ${qrMatrices.size} QR codes  ·  Scan codes in order"
+            }
+        } else {
+            when {
+                !hasQr -> "Partition longue : exportez en ABC ou MusicXML pour la réimporter dans Fredonne"
+                qrMatrices.size == 1 -> "Format ouvert ABC  ·  Scannez le QR code pour modifier"
+                else -> "Format ouvert ABC en ${qrMatrices.size} QR codes  ·  Scannez les codes dans l’ordre"
+            }
         }
         drawText(
             sb = content,
@@ -452,6 +484,7 @@ object ScorePdfGenerator {
         slots: List<Float>,
         breathY: Float,
         labelY: Float?,
+        isEnglish: Boolean = false,
     ) {
         val stepHalf = lineSpacing / 2f
         val accidentals = MeasureAccidentals(voice.key)
@@ -607,7 +640,7 @@ object ScorePdfGenerator {
 
                     if (labelY != null) {
                         // Nom de note discret sous la portée (décalé sous la tête si note grave sur ligne supplémentaire)
-                        val noteLabel = stepFrench(event.pitch.step) +
+                        val noteLabel = stepLabel(event.pitch.step, isEnglish) +
                             (if (event.pitch.alter > 0) "#" else if (event.pitch.alter < 0) "b" else "")
                         drawText(
                             sb = content,
@@ -996,48 +1029,91 @@ object ScorePdfGenerator {
         return sb.toString().encodeToByteArray()
     }
 
-    private fun stepFrench(step: Step): String = when (step) {
-        Step.C -> "Do"
-        Step.D -> "Ré"
-        Step.E -> "Mi"
-        Step.F -> "Fa"
-        Step.G -> "Sol"
-        Step.A -> "La"
-        Step.B -> "Si"
+    private fun stepLabel(step: Step, isEnglish: Boolean): String = if (isEnglish) {
+        when (step) {
+            Step.C -> "C"
+            Step.D -> "D"
+            Step.E -> "E"
+            Step.F -> "F"
+            Step.G -> "G"
+            Step.A -> "A"
+            Step.B -> "B"
+        }
+    } else {
+        when (step) {
+            Step.C -> "Do"
+            Step.D -> "Ré"
+            Step.E -> "Mi"
+            Step.F -> "Fa"
+            Step.G -> "Sol"
+            Step.A -> "La"
+            Step.B -> "Si"
+        }
     }
 
-    private fun formatKeyFrench(key: Key): String {
+    private fun formatKey(key: Key, isEnglish: Boolean): String {
         val acc = when {
             key.tonicAlter > 0 -> "#"
             key.tonicAlter < 0 -> "b"
             else -> ""
         }
-        val mode = if (key.mode == Mode.MAJOR) "majeur" else "mineur"
-        return "${stepFrench(key.tonicStep)}$acc $mode"
+        val mode = if (isEnglish) {
+            if (key.mode == Mode.MAJOR) "major" else "minor"
+        } else {
+            if (key.mode == Mode.MAJOR) "majeur" else "mineur"
+        }
+        return "${stepLabel(key.tonicStep, isEnglish)}$acc $mode"
     }
 
-    private fun instrumentDisplayName(instrument: Instrument?): String = when (instrument?.id) {
-        null -> "Sons réels (Ut)"
-        "flute" -> "Flûte (Ut)"
-        "oboe" -> "Hautbois (Ut)"
-        "clarinet_bb" -> "Clarinette (Sib)"
-        "sax_soprano" -> "Saxophone soprano (Sib)"
-        "sax_alto" -> "Saxophone alto (Mib)"
-        "sax_tenor" -> "Saxophone ténor (Sib)"
-        "sax_baritone" -> "Saxophone baryton (Mib)"
-        "trumpet_bb" -> "Trompette (Sib)"
-        "horn_f" -> "Cor (Fa)"
-        "trombone" -> "Trombone (Ut, clé de Fa)"
-        "violin" -> "Violon (Ut)"
-        "harp_celtic" -> "Harpe celtique (Ut)"
-        "harp_pedal" -> "Harpe à pédales (Ut)"
-        "guitar" -> "Guitare (Ut, 8va)"
-        "bass_electric" -> "Basse (Ut, clé de Fa)"
-        "contrabass" -> "Contrebasse (clé de Fa)"
-        "voice_soprano" -> "Voix Soprano"
-        "voice_alto" -> "Voix Alto"
-        "voice_tenor" -> "Voix Ténor (Sol 8vb)"
-        "voice_bass" -> "Voix Basse (clé de Fa)"
-        else -> instrument.id
+    private fun instrumentDisplayName(instrument: Instrument?, isEnglish: Boolean): String = if (isEnglish) {
+        when (instrument?.id) {
+            null -> "Concert pitch (C)"
+            "flute" -> "Flute (C)"
+            "oboe" -> "Oboe (C)"
+            "clarinet_bb" -> "Clarinet (Bb)"
+            "sax_soprano" -> "Soprano sax (Bb)"
+            "sax_alto" -> "Alto sax (Eb)"
+            "sax_tenor" -> "Tenor sax (Bb)"
+            "sax_baritone" -> "Baritone sax (Eb)"
+            "trumpet_bb" -> "Trumpet (Bb)"
+            "horn_f" -> "French horn (F)"
+            "trombone" -> "Trombone (C, bass clef)"
+            "violin" -> "Violin (C)"
+            "harp_celtic" -> "Celtic harp (C)"
+            "harp_pedal" -> "Pedal harp (C)"
+            "guitar" -> "Guitar (C, 8va)"
+            "bass_electric" -> "Bass (C, bass clef)"
+            "contrabass" -> "Double bass (bass clef)"
+            "voice_soprano" -> "Soprano voice"
+            "voice_alto" -> "Alto voice"
+            "voice_tenor" -> "Tenor voice (8vb)"
+            "voice_bass" -> "Bass voice (bass clef)"
+            else -> instrument.id
+        }
+    } else {
+        when (instrument?.id) {
+            null -> "Sons réels (Ut)"
+            "flute" -> "Flûte (Ut)"
+            "oboe" -> "Hautbois (Ut)"
+            "clarinet_bb" -> "Clarinette (Sib)"
+            "sax_soprano" -> "Saxophone soprano (Sib)"
+            "sax_alto" -> "Saxophone alto (Mib)"
+            "sax_tenor" -> "Saxophone ténor (Sib)"
+            "sax_baritone" -> "Saxophone baryton (Mib)"
+            "trumpet_bb" -> "Trompette (Sib)"
+            "horn_f" -> "Cor (Fa)"
+            "trombone" -> "Trombone (Ut, clé de Fa)"
+            "violin" -> "Violon (Ut)"
+            "harp_celtic" -> "Harpe celtique (Ut)"
+            "harp_pedal" -> "Harpe à pédales (Ut)"
+            "guitar" -> "Guitare (Ut, 8va)"
+            "bass_electric" -> "Basse (Ut, clé de Fa)"
+            "contrabass" -> "Contrebasse (clé de Fa)"
+            "voice_soprano" -> "Voix Soprano"
+            "voice_alto" -> "Voix Alto"
+            "voice_tenor" -> "Voix Ténor (Sol 8vb)"
+            "voice_bass" -> "Voix Basse (clé de Fa)"
+            else -> instrument.id
+        }
     }
 }

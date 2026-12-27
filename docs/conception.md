@@ -56,11 +56,11 @@ Fonctions prévues :
 - vérification que les durées écrites sont cohérentes avec le tempo ;
 - chiffrages irréguliers (5/8, 7/16, mesures composées) et tuplets imbriqués.
 
-Tout se calcule en fractions exactes. MusicXML sait coder les tuplets (`time-modification`) et les indications métronomiques, donc l'export reste compatible. À valider avec un instrumentiste de musique contemporaine avant de figer l'interface.
+Tout se calcule en fractions exactes. MusicXML sait coder les tuplets (`time-modification`) et les indications métronomiques, donc l'export reste compatible.
 
 ## Formats
 
-- MusicXML 4.0 (import et export). La lecture du format compressé `.mxl` n'est pas encore faite.
+- MusicXML 4.0 (import et export, y compris le format compressé `.mxl`).
 - MIDI (import et export).
 - PDF (export, sans filigrane). L'impression depuis l'appli n'est pas encore faite.
 - ABC (export et import, par collage de texte ou QR Code).
@@ -92,7 +92,7 @@ Ce que Fredonne ne fera pas : cloud, collaboration en temps réel, bibliothèque
 
 ## Feuille de route
 
-Chaque étape se termine par une version testable sur le test interne de Google Play.
+Chaque étape fait l'objet d'une suite de tests automatisés et d'une version Android publiée.
 
 1. **Fondations (`core:music`)** : modèle musical en fractions exactes, transposition, vérificateur de durées et de tessiture, tests unitaires.
 2. **Formats** : lecture et écriture MusicXML et MIDI.
