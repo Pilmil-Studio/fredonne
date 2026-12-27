@@ -12,7 +12,6 @@ import platform.Foundation.NSData
 import platform.Foundation.NSURL
 import platform.Foundation.dataWithContentsOfURL
 import platform.Foundation.getBytes
-import platform.UIKit.UIApplication
 import platform.UIKit.UIDocumentPickerDelegateProtocol
 import platform.UIKit.UIDocumentPickerViewController
 import platform.UniformTypeIdentifiers.UTTypeData
@@ -27,7 +26,7 @@ private class IosScoreImporter(
     private var activeDelegate: NSObject? = null
 
     override fun pickFile() {
-        val rootVc = UIApplication.sharedApplication.keyWindow?.rootViewController
+        val rootVc = findTopViewController()
         if (rootVc == null) {
             onError()(tr("Impossible d'ouvrir le sélecteur de fichiers.", "Unable to open the file picker."))
             return

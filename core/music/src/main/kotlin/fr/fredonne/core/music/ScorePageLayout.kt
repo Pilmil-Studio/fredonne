@@ -79,9 +79,12 @@ internal fun layoutPrintedSystems(
         val steps = notes.map { it.pitch.diatonic - clef.bottomLinePitch.diatonic }
         val high = ((steps.maxOrNull() ?: 8) - 8).coerceAtLeast(0) * spacing / 2f
         val low = (-(steps.minOrNull() ?: 0)).coerceAtLeast(0) * spacing / 2f
-        val above = maxOf(24f, high + 19f)
+        val hasAboveAnnotations = notes.any { !it.chordSymbol.isNullOrBlank() } ||
+            row.any { it.measure.voltaEnding != null || !it.measure.rehearsalMark.isNullOrBlank() }
+        val above = maxOf(24f, high + 19f) + if (hasAboveAnnotations) 12f else 0f
         val labels = 4f * spacing + maxOf(16f, low + 14f)
-        val below = labels + if (notes.any { !it.lyric.isNullOrBlank() }) 20f else 9f
+        val hasDynamics = notes.any { it.dynamic != null }
+        val below = labels + (if (notes.any { !it.lyric.isNullOrBlank() }) 20f else 9f) + if (hasDynamics) 8f else 0f
         // Portée de la voix 2 sous les paroles de la voix 1, sans nom de note ni paroles.
         val lowerSteps = if (lowerMeasures == null) emptyList() else row.flatMap { spec ->
             spec.lowerMeasure?.events.orEmpty().filterIsInstance<Note>()

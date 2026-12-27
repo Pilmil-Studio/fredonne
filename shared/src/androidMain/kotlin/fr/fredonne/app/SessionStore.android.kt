@@ -22,12 +22,16 @@ class FileSessionStore(private val dir: File) : SessionStore {
 
     override fun write(text: String) {
         dir.mkdirs()
-        val tmp = File(dir, "current-score.txt.tmp")
-        FileOutputStream(tmp).use { out ->
-            out.write(text.toByteArray(Charsets.UTF_8))
-            out.fd.sync()
+        val tmp = File.createTempFile("current-score", ".tmp", dir)
+        try {
+            FileOutputStream(tmp).use { out ->
+                out.write(text.toByteArray(Charsets.UTF_8))
+                out.fd.sync()
+            }
+            Files.move(tmp.toPath(), file.toPath(), StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
+        } finally {
+            tmp.delete()
         }
-        Files.move(tmp.toPath(), file.toPath(), StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
     }
 
     override fun setAsideCorrupt() {
@@ -69,12 +73,16 @@ class FileScoreLibraryStore(private val dir: File) : ScoreLibraryStore {
     override fun write(id: String, text: String) {
         dir.mkdirs()
         val target = fileFor(id)
-        val tmp = File(dir, "${safeId(id)}.txt.tmp")
-        FileOutputStream(tmp).use { out ->
-            out.write(text.toByteArray(Charsets.UTF_8))
-            out.fd.sync()
+        val tmp = File.createTempFile("${safeId(id)}-tmp-", ".tmp", dir)
+        try {
+            FileOutputStream(tmp).use { out ->
+                out.write(text.toByteArray(Charsets.UTF_8))
+                out.fd.sync()
+            }
+            Files.move(tmp.toPath(), target.toPath(), StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
+        } finally {
+            tmp.delete()
         }
-        Files.move(tmp.toPath(), target.toPath(), StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
     }
 
     override fun delete(id: String): Boolean {

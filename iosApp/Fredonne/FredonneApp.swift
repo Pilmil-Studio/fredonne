@@ -12,6 +12,9 @@ struct FredonneApp: App {
         WindowGroup {
             ContentView()
                 .ignoresSafeArea()
+                .onOpenURL { url in
+                    _ = IosIncomingImportBridge.shared.handleOpenUrl(url: url)
+                }
         }
     }
 }

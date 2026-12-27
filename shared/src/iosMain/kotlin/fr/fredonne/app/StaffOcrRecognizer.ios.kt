@@ -7,7 +7,6 @@ import androidx.compose.runtime.rememberUpdatedState
 import platform.Foundation.NSData
 import platform.Foundation.NSURL
 import platform.Foundation.dataWithContentsOfURL
-import platform.UIKit.UIApplication
 import platform.UIKit.UIDocumentPickerDelegateProtocol
 import platform.UIKit.UIDocumentPickerViewController
 import platform.UIKit.UIImage
@@ -22,7 +21,7 @@ private class IosStaffOcrRecognizer(
     private var activeDelegate: NSObject? = null
 
     override fun pickPageImage() {
-        val rootVc = UIApplication.sharedApplication.keyWindow?.rootViewController
+        val rootVc = findTopViewController()
         if (rootVc == null) {
             onError()(tr("Impossible d'ouvrir le sélecteur d'image.", "Unable to open the image picker."))
             return

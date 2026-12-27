@@ -1,0 +1,34 @@
+appId: fr.fredonne.app
+---
+- launchApp
+- tapOn: "Plus d’options"
+- tapOn: "Ajouter une voix 2"
+- tapOn: "Plus d’options"
+- assertVisible: "Retirer la voix 2"
+- tapOn: "Retirer la voix 2"
+- tapOn: "Plus d’options"
+- tapOn: "Options note / mesure"
+- tapOn: "Fermer"
+- runFlow:
+    when:
+      notVisible: "Paroles"
+    commands:
+      - swipe:
+          start: "88%,12%"
+          end: "12%,12%"
+- runFlow:
+    when:
+      notVisible: "Paroles"
+    commands:
+      - swipe:
+          start: "88%,12%"
+          end: "12%,12%"
+- tapOn:
+    text: "Paroles"
+    optional: true
+- assertVisible:
+    text: "Clavier"
+    optional: true
+- tapOn:
+    text: "Clavier"
+    optional: true

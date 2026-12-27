@@ -12,11 +12,18 @@ sealed interface ExportResult {
     data object Failed : ExportResult
 }
 
+data class ExportFile(
+    val fileName: String,
+    val mimeType: String,
+    val bytes: ByteArray,
+)
+
 /**
- * Exporteur hors-ligne de partitions (MusicXML, MIDI, PDF) sans aucune permission de stockage.
+ * Exporteur hors-ligne de partitions (MusicXML, MXL, MIDI, ABC, PDF, WAV, ZIP) sans permission de stockage.
  */
 interface ScoreExporter {
     fun shareBytes(fileName: String, mimeType: String, bytes: ByteArray, onResult: (ExportResult) -> Unit)
+    fun shareMultipleBytes(files: List<ExportFile>, subject: String, onResult: (ExportResult) -> Unit)
     fun saveBytes(fileName: String, mimeType: String, bytes: ByteArray, onResult: (ExportResult) -> Unit)
 }
 

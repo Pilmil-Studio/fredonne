@@ -7,6 +7,7 @@ import android.os.Handler
 import android.os.Looper
 import fr.fredonne.core.music.Melody
 import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicLong
 
@@ -15,8 +16,10 @@ actual class TonePlayer {
     private val sampleRate = ToneSynthesizer.SAMPLE_RATE
     private val playing = AtomicBoolean(false)
     private val melodyGeneration = AtomicLong(0L)
-    private val singleNoteGeneration = AtomicLong(0L)
     private val mainHandler = Handler(Looper.getMainLooper())
+    private val maxPolyphony = 4
+    private val trackLock = Any()
+    private val activeNoteTracks = ArrayDeque<AudioTrack>()
 
     @Volatile
     private var activeMelodyTrack: AudioTrack? = null
@@ -25,8 +28,12 @@ actual class TonePlayer {
         Thread(runnable, "fredonne-melody").apply { isDaemon = true }
     }
 
-    private val singleNoteExecutor = Executors.newSingleThreadExecutor { runnable ->
+    private val singleNoteExecutor = Executors.newFixedThreadPool(2) { runnable ->
         Thread(runnable, "fredonne-note").apply { isDaemon = true }
+    }
+
+    private val noteReaper = Executors.newSingleThreadScheduledExecutor { runnable ->
+        Thread(runnable, "fredonne-note-reaper").apply { isDaemon = true }
     }
 
     actual fun isPlaying(): Boolean = playing.get()
@@ -49,17 +56,137 @@ actual class TonePlayer {
         timbre: InstrumentTimbre,
         referenceA4Hz: Double,
     ) {
-        val myGen = singleNoteGeneration.incrementAndGet()
         singleNoteExecutor.execute {
-            if (singleNoteGeneration.get() != myGen) return@execute
             val samples = ToneSynthesizer.synthesizeTone(
                 freqHz = ToneSynthesizer.midiToFreq(midi, referenceA4Hz),
                 durationMs = durationMs,
                 timbre = timbre,
             )
-            if (singleNoteGeneration.get() != myGen) return@execute
-            playPcm(samples)
+            playSingleNoteAsync(samples)
         }
+    }
+
+    actual fun playPcm16(
+        samples: ShortArray,
+        sampleRate: Int,
+        onFinished: () -> Unit,
+    ) {
+        if (samples.isEmpty()) {
+            mainHandler.post(onFinished)
+            return
+        }
+        stop()
+        val myGen = melodyGeneration.incrementAndGet()
+        playing.set(true)
+        melodyExecutor.execute {
+            if (melodyGeneration.get() != myGen || !playing.get()) return@execute
+            var track: AudioTrack? = null
+            try {
+                val minBuf = AudioTrack.getMinBufferSize(
+                    sampleRate,
+                    AudioFormat.CHANNEL_OUT_MONO,
+                    AudioFormat.ENCODING_PCM_16BIT,
+                ).coerceAtLeast(2048)
+                track = AudioTrack.Builder()
+                    .setAudioAttributes(
+                        AudioAttributes.Builder()
+                            .setUsage(AudioAttributes.USAGE_MEDIA)
+                            .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+                            .build()
+                    )
+                    .setAudioFormat(
+                        AudioFormat.Builder()
+                            .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
+                            .setSampleRate(sampleRate)
+                            .setChannelMask(AudioFormat.CHANNEL_OUT_MONO)
+                            .build()
+                    )
+                    .setBufferSizeInBytes(maxOf(samples.size * 2, minBuf))
+                    .setTransferMode(AudioTrack.MODE_STATIC)
+                    .build()
+                activeMelodyTrack = track
+                track.write(samples, 0, samples.size)
+                if (melodyGeneration.get() != myGen || !playing.get()) return@execute
+                track.play()
+                val totalMs = ((samples.size * 1000L) / sampleRate).coerceAtLeast(50L)
+                var waited = 0L
+                while (waited < totalMs && playing.get() && melodyGeneration.get() == myGen) {
+                    val step = minOf(40L, totalMs - waited)
+                    Thread.sleep(step)
+                    waited += step
+                }
+                runCatching { track.stop() }
+            } catch (_: Throwable) {
+                // Audio indisponible
+            } finally {
+                if (activeMelodyTrack === track) activeMelodyTrack = null
+                runCatching { track?.release() }
+                if (melodyGeneration.get() == myGen) {
+                    playing.set(false)
+                    mainHandler.post { if (melodyGeneration.get() == myGen) onFinished() }
+                }
+            }
+        }
+    }
+
+    private fun playSingleNoteAsync(samples: ShortArray) {
+        if (samples.isEmpty()) return
+        val track = runCatching {
+            val bufferBytes = samples.size * 2
+            val minBuf = AudioTrack.getMinBufferSize(
+                sampleRate,
+                AudioFormat.CHANNEL_OUT_MONO,
+                AudioFormat.ENCODING_PCM_16BIT,
+            )
+            AudioTrack.Builder()
+                .setAudioAttributes(
+                    AudioAttributes.Builder()
+                        .setUsage(AudioAttributes.USAGE_MEDIA)
+                        .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
+                        .build()
+                )
+                .setAudioFormat(
+                    AudioFormat.Builder()
+                        .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
+                        .setSampleRate(sampleRate)
+                        .setChannelMask(AudioFormat.CHANNEL_OUT_MONO)
+                        .build()
+                )
+                .setBufferSizeInBytes(maxOf(bufferBytes, minBuf))
+                .setTransferMode(AudioTrack.MODE_STATIC)
+                .build()
+        }.getOrNull() ?: return
+
+        val started = runCatching {
+            track.write(samples, 0, samples.size)
+            track.play()
+        }.isSuccess
+
+        if (!started) {
+            releaseTrackSafely(track)
+            return
+        }
+
+        // Limite la polyphonie active sans jamais bloquer le thread appelant avec Thread.sleep.
+        val evicted: AudioTrack?
+        synchronized(trackLock) {
+            activeNoteTracks.addLast(track)
+            evicted = if (activeNoteTracks.size > maxPolyphony) activeNoteTracks.removeFirst() else null
+        }
+        evicted?.let(::releaseTrackSafely)
+
+        val totalMs = ((samples.size * 1000L) / sampleRate).coerceAtLeast(80L) + 60L
+        noteReaper.schedule({
+            val shouldRelease = synchronized(trackLock) { activeNoteTracks.remove(track) }
+            if (shouldRelease) {
+                releaseTrackSafely(track)
+            }
+        }, totalMs, TimeUnit.MILLISECONDS)
+    }
+
+    private fun releaseTrackSafely(track: AudioTrack) {
+        runCatching { track.stop() }
+        runCatching { track.release() }
     }
 
     actual fun playMelody(
@@ -71,6 +198,9 @@ actual class TonePlayer {
         referenceA4Hz: Double,
         click: ClickOptions,
         lowerVoice: Melody?,
+        reverbMix: Float,
+        humanize: Boolean,
+        withAccompaniment: Boolean,
     ) {
         stop()
         val myGen = melodyGeneration.incrementAndGet()
@@ -89,6 +219,9 @@ actual class TonePlayer {
                         timbre = timbre,
                         referenceA4Hz = referenceA4Hz,
                         click = click,
+                        reverbMix = reverbMix,
+                        humanize = humanize,
+                        withAccompaniment = withAccompaniment,
                     )
                 } else {
                     ToneSynthesizer.synthesizeTwoVoices(
@@ -98,6 +231,9 @@ actual class TonePlayer {
                         timbre = timbre,
                         referenceA4Hz = referenceA4Hz,
                         click = click,
+                        reverbMix = reverbMix,
+                        humanize = humanize,
+                        withAccompaniment = withAccompaniment,
                     )
                 }
                 if (melodyGeneration.get() != myGen || !playing.get()) {
@@ -133,15 +269,17 @@ actual class TonePlayer {
                         .build()
                 }.getOrNull()
                 activeMelodyTrack = track
+                if (melodyGeneration.get() != myGen || !playing.get()) {
+                    return@execute
+                }
 
                 track?.play()
-                val chunkSamples = (sampleRate / 50).coerceAtLeast(256) // Tranches de ~20 ms
+                val chunkSamples = (sampleRate / 50).coerceAtLeast(256)
                 var offset = 0
                 var lastReportedIdx = -1
                 val startNano = System.nanoTime()
 
                 fun reportProgress(currentMs: Long) {
-                    // Pendant le décompte, rien n'est surligné
                     if (currentMs < timings[0].startMs) return
                     var activeIdx = 0
                     for (i in timings.indices) {
@@ -160,7 +298,6 @@ actual class TonePlayer {
                     }
                 }
 
-                // Signale immédiatement la première note au démarrage
                 reportProgress(0L)
 
                 while (offset < pcm.size && playing.get() && melodyGeneration.get() == myGen) {
@@ -183,7 +320,6 @@ actual class TonePlayer {
                     offset += count
                 }
 
-                // Attend que le tampon matériel finisse de jouer les derniers échantillons tout en mettant à jour le curseur
                 if (track != null && playing.get() && melodyGeneration.get() == myGen) {
                     val totalDurationMs = (pcm.size.toLong() * 1000L) / sampleRate
                     var safetyLoops = 0
@@ -200,7 +336,7 @@ actual class TonePlayer {
             } catch (_: Throwable) {
                 // Ignorer proprement sur périphérique audio indisponible ou interruption
             } finally {
-                activeMelodyTrack = null
+                if (activeMelodyTrack === track) activeMelodyTrack = null
                 runCatching { track?.release() }
                 if (melodyGeneration.get() == myGen) {
                     playing.set(false)
@@ -211,46 +347,6 @@ actual class TonePlayer {
                     }
                 }
             }
-        }
-    }
-
-    private fun playPcm(samples: ShortArray) {
-        if (samples.isEmpty()) return
-        var track: AudioTrack? = null
-        try {
-            val bufferBytes = samples.size * 2
-            val minBuf = AudioTrack.getMinBufferSize(
-                sampleRate,
-                AudioFormat.CHANNEL_OUT_MONO,
-                AudioFormat.ENCODING_PCM_16BIT,
-            )
-            track = AudioTrack.Builder()
-                .setAudioAttributes(
-                    AudioAttributes.Builder()
-                        .setUsage(AudioAttributes.USAGE_MEDIA)
-                        .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
-                        .build()
-                )
-                .setAudioFormat(
-                    AudioFormat.Builder()
-                        .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
-                        .setSampleRate(sampleRate)
-                        .setChannelMask(AudioFormat.CHANNEL_OUT_MONO)
-                        .build()
-                )
-                .setBufferSizeInBytes(maxOf(bufferBytes, minBuf))
-                .setTransferMode(AudioTrack.MODE_STATIC)
-                .build()
-
-            track.write(samples, 0, samples.size)
-            track.play()
-            val totalMs = (samples.size * 1000L) / sampleRate
-            Thread.sleep(totalMs)
-            track.stop()
-        } catch (_: Throwable) {
-            // Ignorer proprement sur périphérique audio indisponible
-        } finally {
-            runCatching { track?.release() }
         }
     }
 }

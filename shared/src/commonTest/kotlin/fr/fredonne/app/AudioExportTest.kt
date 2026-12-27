@@ -97,4 +97,26 @@ class AudioExportTest {
         val longue = base.copy(measures = List(400) { Measure(quarterNotes(4).toList()) })
         assertFailsWith<AudioExportException> { renderMelodyWav(state.copy(melody = longue)) }
     }
+
+    @Test
+    fun `l export wav a deux voix inclut la voix 2 sans saturation`() {
+        val base = stateOf(*quarterNotes(4), bpm = 120)
+            .enableLowerVoice()
+            .selectVoice(1)
+            .setCursor(0, 0)
+            .insertNote(Pitch(Step.E, 3, 0))
+        val wav = renderMelodyWav(base)
+
+        assertEquals("RIFF", wav.decodeToString(0, 4))
+        assertEquals("WAVE", wav.decodeToString(8, 12))
+        assertEquals(44_100, intLE(wav, 24))
+        var peak = 0
+        var i = 44
+        while (i < wav.size) {
+            peak = maxOf(peak, abs(shortLE(wav, i).toShort().toInt()))
+            i += 2
+        }
+        assertTrue(peak > 0, "silence complet")
+        assertTrue(peak <= (0.891 * Short.MAX_VALUE).toInt() + 1, "crête $peak")
+    }
 }

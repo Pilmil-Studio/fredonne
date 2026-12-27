@@ -72,8 +72,16 @@ object MusicXmlCodec {
         sb.appendLine("""  <part id="$partId">""")
 
         val measures = writtenMelody.measures.ifEmpty { listOf(Measure(emptyList())) }
+        var tiePending = false
         measures.forEachIndexed { index, measure ->
             sb.appendLine("""    <measure number="${index + 1}">""")
+            if (measure.repeatStart || measure.voltaEnding != null) {
+                sb.appendLine("""      <barline location="left">""")
+                if (measure.repeatStart) sb.appendLine("""        <bar-style>heavy-light</bar-style>""")
+                measure.voltaEnding?.let { sb.appendLine("""        <ending number="$it" type="start"/>""") }
+                if (measure.repeatStart) sb.appendLine("""        <repeat direction="forward"/>""")
+                sb.appendLine("""      </barline>""")
+            }
             if (index == 0) {
                 sb.appendLine("""      <attributes>""")
                 sb.appendLine("""        <divisions>$divisions</divisions>""")
@@ -108,11 +116,34 @@ object MusicXmlCodec {
                 sb.appendLine("""      </attributes>""")
             }
 
+            if (!measure.rehearsalMark.isNullOrBlank()) {
+                sb.appendLine("""      <direction placement="above">""")
+                sb.appendLine("""        <direction-type>""")
+                sb.appendLine("""          <rehearsal>${escapeXml(measure.rehearsalMark)}</rehearsal>""")
+                sb.appendLine("""        </direction-type>""")
+                sb.appendLine("""      </direction>""")
+            }
+
             measure.events.forEach { event ->
                 // Durée en divisions de noire : 1 ronde = 4 * divisions
                 val durationUnits = ((event.length.numerator * 4L * divisions) / event.length.denominator)
                     .coerceAtLeast(1L)
                 val (typeStr, isDotted) = writtenTypeAndDot(event.written)
+
+                if (event is Note && !event.chordSymbol.isNullOrBlank()) {
+                    emitHarmonyXml(sb, event.chordSymbol)
+                }
+                if (event is Note && event.dynamic != null) {
+                    sb.appendLine("""      <direction placement="below">""")
+                    sb.appendLine("""        <direction-type>""")
+                    sb.appendLine("""          <dynamics><${event.dynamic.label}/></dynamics>""")
+                    sb.appendLine("""        </direction-type>""")
+                    sb.appendLine("""      </direction>""")
+                }
+
+                val isTieStop = event is Note && tiePending
+                val isTieStart = event is Note && event.tieStart
+                tiePending = isTieStart
 
                 sb.appendLine("""      <note>""")
                 when (event) {
@@ -130,6 +161,8 @@ object MusicXmlCodec {
                     }
                 }
                 sb.appendLine("""        <duration>$durationUnits</duration>""")
+                if (isTieStop) sb.appendLine("""        <tie type="stop"/>""")
+                if (isTieStart) sb.appendLine("""        <tie type="start"/>""")
                 sb.appendLine("""        <type>$typeStr</type>""")
                 if (isDotted) {
                     sb.appendLine("""        <dot/>""")
@@ -141,12 +174,28 @@ object MusicXmlCodec {
                     sb.appendLine("""          <normal-notes>${tuplet.normal}</normal-notes>""")
                     sb.appendLine("""        </time-modification>""")
                 }
-                if (event is Note && event.breathMark) {
-                    sb.appendLine("""        <notations>""")
-                    sb.appendLine("""          <articulations>""")
-                    sb.appendLine("""            <breath-mark/>""")
-                    sb.appendLine("""          </articulations>""")
-                    sb.appendLine("""        </notations>""")
+                if (event is Note) {
+                    val hasArticulations = event.breathMark || event.articulation != Articulation.NONE
+                    val hasNotations = isTieStop || isTieStart || event.slurStart || event.slurEnd || hasArticulations
+                    if (hasNotations) {
+                        sb.appendLine("""        <notations>""")
+                        if (isTieStop) sb.appendLine("""          <tied type="stop"/>""")
+                        if (isTieStart) sb.appendLine("""          <tied type="start"/>""")
+                        if (event.slurStart) sb.appendLine("""          <slur type="start" number="1"/>""")
+                        if (event.slurEnd) sb.appendLine("""          <slur type="stop" number="1"/>""")
+                        if (hasArticulations) {
+                            sb.appendLine("""          <articulations>""")
+                            if (event.breathMark) sb.appendLine("""            <breath-mark/>""")
+                            when (event.articulation) {
+                                Articulation.STACCATO -> sb.appendLine("""            <staccato/>""")
+                                Articulation.TENUTO -> sb.appendLine("""            <tenuto/>""")
+                                Articulation.ACCENT -> sb.appendLine("""            <accent/>""")
+                                Articulation.NONE -> Unit
+                            }
+                            sb.appendLine("""          </articulations>""")
+                        }
+                        sb.appendLine("""        </notations>""")
+                    }
                 }
                 if (event is Note && !event.lyric.isNullOrBlank()) {
                     sb.appendLine("""        <lyric number="1">""")
@@ -156,9 +205,16 @@ object MusicXmlCodec {
                 sb.appendLine("""      </note>""")
             }
 
-            if (index == measures.lastIndex) {
+            val volta = measure.voltaEnding
+            if (measure.repeatEnd || volta != null || index == measures.lastIndex) {
                 sb.appendLine("""      <barline location="right">""")
-                sb.appendLine("""        <bar-style>light-heavy</bar-style>""")
+                if (measure.repeatEnd || index == measures.lastIndex) {
+                    sb.appendLine("""        <bar-style>light-heavy</bar-style>""")
+                }
+                if (volta != null) {
+                    sb.appendLine("""        <ending number="$volta" type="${if (measure.repeatEnd) "stop" else "discontinue"}"/>""")
+                }
+                if (measure.repeatEnd) sb.appendLine("""        <repeat direction="backward"/>""")
                 sb.appendLine("""      </barline>""")
             }
             sb.appendLine("""    </measure>""")
@@ -248,10 +304,32 @@ object MusicXmlCodec {
                     .find(tBlock)?.groupValues?.get(1)?.toIntOrNull() ?: 0
             }
 
+            val repeatStart = Regex("""<repeat\b[^>]*direction\s*=\s*["']forward["']""").containsMatchIn(mContent)
+            val repeatEnd = Regex("""<repeat\b[^>]*direction\s*=\s*["']backward["']""").containsMatchIn(mContent)
+            val voltaEnding = Regex("""<ending\b[^>]*number\s*=\s*["'](\d+)["']""")
+                .find(mContent)?.groupValues?.get(1)?.toIntOrNull()
+            val rehearsalMark = Regex("""<rehearsal\b[^>]*>([\s\S]*?)</rehearsal>""")
+                .find(mContent)?.groupValues?.get(1)?.let { unescapeXml(it).trim() }?.takeIf { it.isNotEmpty() }
+
+            var pendingDynamic: DynamicMark? = null
+            var pendingChord: String? = null
             val events = mutableListOf<Event>()
-            val noteBlocks = Regex("""<note\b[^>]*>([\s\S]*?)</note>""").findAll(mContent)
-            for (nMatch in noteBlocks) {
-                val nContent = nMatch.groupValues[1]
+            val tokenRegex = Regex("""<(note|direction|harmony)\b[^>]*>[\s\S]*?</\1>""")
+            for (tok in tokenRegex.findAll(mContent)) {
+                val tag = tok.groupValues[1]
+                val block = tok.value
+                if (tag == "direction") {
+                    Regex("""<dynamics\b[^>]*>[\s\S]*?<([a-zA-Z]+)\s*/?>""").find(block)
+                        ?.groupValues?.get(1)
+                        ?.let { DynamicMark.fromLabel(it) }
+                        ?.let { pendingDynamic = it }
+                    continue
+                }
+                if (tag == "harmony") {
+                    parseHarmonyXml(block)?.let { pendingChord = it }
+                    continue
+                }
+                val nContent = block.substringAfter('>').substringBeforeLast("</note>")
                 // Ignore les notes secondaires d'accords (<chord/>) ou les notes de grâce (<grace/>)
                 if (Regex("""<chord\s*/?>""").containsMatchIn(nContent)) continue
                 if (Regex("""<grace\b""").containsMatchIn(nContent)) continue
@@ -294,16 +372,39 @@ object MusicXmlCodec {
                         .find(nContent)?.groupValues?.get(1)
                     val lyric = lyricRaw?.let { unescapeXml(it) }?.takeIf { it.isNotBlank() }
                     val breathMark = Regex("""<breath-mark\b""").containsMatchIn(nContent)
+                    val tieStart = Regex("""<(tie|tied)\b[^>]*type\s*=\s*["']start["']""").containsMatchIn(nContent)
+                    val slurStart = Regex("""<slur\b[^>]*type\s*=\s*["']start["']""").containsMatchIn(nContent)
+                    val slurEnd = Regex("""<slur\b[^>]*type\s*=\s*["']stop["']""").containsMatchIn(nContent)
+                    val articulation = when {
+                        Regex("""<staccato\b""").containsMatchIn(nContent) -> Articulation.STACCATO
+                        Regex("""<tenuto\b""").containsMatchIn(nContent) -> Articulation.TENUTO
+                        Regex("""<accent\b""").containsMatchIn(nContent) -> Articulation.ACCENT
+                        else -> Articulation.NONE
+                    }
                     events += Note(
                         pitch = Pitch(step, octave, alter),
                         written = writtenFraction,
                         tuplet = tuplet,
                         lyric = lyric,
                         breathMark = breathMark,
+                        tieStart = tieStart,
+                        slurStart = slurStart,
+                        slurEnd = slurEnd,
+                        articulation = articulation,
+                        dynamic = pendingDynamic,
+                        chordSymbol = pendingChord,
                     )
+                    pendingDynamic = null
+                    pendingChord = null
                 }
             }
-            parsedMeasures += Measure(events)
+            parsedMeasures += Measure(
+                events = events,
+                repeatStart = repeatStart,
+                repeatEnd = repeatEnd,
+                voltaEnding = voltaEnding,
+                rehearsalMark = rehearsalMark,
+            )
         }
 
         val writtenKey = Key.fromFifths(fifths.coerceIn(-7, 7), mode)
@@ -408,4 +509,55 @@ object MusicXmlCodec {
         .replace("&quot;", "\"")
         .replace("&apos;", "'")
         .replace("&amp;", "&")
+
+    private fun emitHarmonyXml(sb: StringBuilder, symbol: String) {
+        val m = Regex("""^([A-Ga-g])([#b♯♭]?)(.*?)(?:/([A-Ga-g])([#b♯♭]?))?$""").matchEntire(symbol.trim()) ?: return
+        val rootStep = m.groupValues[1].uppercase()
+        val rootAlter = when (m.groupValues[2]) { "#" , "♯" -> 1; "b", "♭" -> -1; else -> 0 }
+        val kindText = m.groupValues[3]
+        val kind = when {
+            kindText.startsWith("maj7") -> "major-seventh"
+            kindText.startsWith("m7") -> "minor-seventh"
+            kindText.startsWith("m") -> "minor"
+            kindText.startsWith("dim") -> "diminished"
+            kindText.startsWith("sus4") -> "suspended-fourth"
+            kindText.startsWith("sus2") -> "suspended-second"
+            kindText.startsWith("7") -> "dominant"
+            else -> "major"
+        }
+        sb.appendLine("""      <harmony>""")
+        sb.appendLine("""        <root><root-step>$rootStep</root-step>${if (rootAlter != 0) "<root-alter>$rootAlter</root-alter>" else ""}</root>""")
+        sb.appendLine("""        <kind text="${escapeXml(kindText)}">$kind</kind>""")
+        val bassStep = m.groupValues[4].uppercase()
+        if (bassStep.isNotEmpty()) {
+            val bassAlter = when (m.groupValues[5]) { "#", "♯" -> 1; "b", "♭" -> -1; else -> 0 }
+            sb.appendLine("""        <bass><bass-step>$bassStep</bass-step>${if (bassAlter != 0) "<bass-alter>$bassAlter</bass-alter>" else ""}</bass>""")
+        }
+        sb.appendLine("""      </harmony>""")
+    }
+
+    private fun parseHarmonyXml(block: String): String? {
+        val rootStep = Regex("""<root-step>\s*([A-G])\s*</root-step>""").find(block)?.groupValues?.get(1) ?: return null
+        val rootAlter = Regex("""<root-alter>\s*(-?\d+)\s*</root-alter>""").find(block)?.groupValues?.get(1)?.toIntOrNull() ?: 0
+        val rootAcc = when (rootAlter) { 1 -> "#"; -1 -> "b"; else -> "" }
+        val kindTag = Regex("""<kind\b([^>]*)>([\s\S]*?)</kind>""").find(block)
+        val kindText = kindTag?.groupValues?.get(1)
+            ?.let { Regex("""text\s*=\s*["']([^"']*)["']""").find(it)?.groupValues?.get(1) }
+            ?.let(::unescapeXml)
+        val suffix = kindText ?: when (kindTag?.groupValues?.get(2)?.trim()?.lowercase()) {
+            "minor" -> "m"
+            "minor-seventh" -> "m7"
+            "major-seventh" -> "maj7"
+            "dominant" -> "7"
+            "diminished" -> "dim"
+            "suspended-fourth" -> "sus4"
+            "suspended-second" -> "sus2"
+            else -> ""
+        }
+        val bassStep = Regex("""<bass-step>\s*([A-G])\s*</bass-step>""").find(block)?.groupValues?.get(1)
+        val bassAlter = Regex("""<bass-alter>\s*(-?\d+)\s*</bass-alter>""").find(block)?.groupValues?.get(1)?.toIntOrNull() ?: 0
+        val bassAcc = when (bassAlter) { 1 -> "#"; -1 -> "b"; else -> "" }
+        val bass = if (bassStep != null) "/$bassStep$bassAcc" else ""
+        return "$rootStep$rootAcc$suffix$bass"
+    }
 }

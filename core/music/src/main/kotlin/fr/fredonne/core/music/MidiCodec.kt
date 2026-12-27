@@ -96,29 +96,61 @@ object MidiCodec {
         // 5. Événements de notes et silences (1 ronde = 4 * TICKS_PER_QUARTER)
         val wholeTicks = 4L * TICKS_PER_QUARTER
         var pendingRestTicks = 0
+        var activeDynamic = DynamicMark.MF
+        val flatEvents = melody.measures.flatMap { it.events }
+        var idx = 0
 
-        for (measure in melody.measures) {
-            for (event in measure.events) {
-                val eventTicks = ((event.length.numerator * wholeTicks) / event.length.denominator)
-                    .toInt()
-                    .coerceAtLeast(1)
-                when (event) {
-                    is Note -> {
-                        val midi = event.pitch.midi.coerceIn(0, 127)
-                        writeVarLen(pendingRestTicks)
-                        pendingRestTicks = 0
-                        track += (0x90 or channel).toByte()
-                        track += midi.toByte()
-                        track += 88.toByte() // Vélocité naturelle
+        while (idx < flatEvents.size) {
+            val event = flatEvents[idx]
+            val eventTicks = ((event.length.numerator * wholeTicks) / event.length.denominator)
+                .toInt()
+                .coerceAtLeast(1)
+            when (event) {
+                is Note -> {
+                    event.dynamic?.let { activeDynamic = it }
+                    val midi = event.pitch.midi.coerceIn(0, 127)
+                    var totalTicks = eventTicks
+                    var lastArticulation = event.articulation
+                    var cur: Note = event
+                    var nextIdx = idx + 1
+                    while (cur.tieStart && nextIdx < flatEvents.size) {
+                        val nextEv = flatEvents[nextIdx]
+                        if (nextEv is Note && nextEv.pitch.midi == midi) {
+                            totalTicks += ((nextEv.length.numerator * wholeTicks) / nextEv.length.denominator)
+                                .toInt()
+                                .coerceAtLeast(1)
+                            lastArticulation = nextEv.articulation
+                            cur = nextEv
+                            nextIdx++
+                        } else {
+                            break
+                        }
+                    }
+                    val playTicks = when (lastArticulation) {
+                        Articulation.STACCATO -> (totalTicks * 0.52).toInt().coerceAtLeast(1)
+                        Articulation.TENUTO -> totalTicks
+                        Articulation.ACCENT, Articulation.NONE -> totalTicks
+                    }
+                    val gapTicks = (totalTicks - playTicks).coerceAtLeast(0)
+                    val velocity = (activeDynamic.velocity + if (event.articulation == Articulation.ACCENT) 14 else 0)
+                        .coerceIn(20, 127)
 
-                        writeVarLen(eventTicks)
-                        track += (0x80 or channel).toByte()
-                        track += midi.toByte()
-                        track += 0.toByte()
-                    }
-                    is Rest -> {
-                        pendingRestTicks += eventTicks
-                    }
+                    writeVarLen(pendingRestTicks)
+                    pendingRestTicks = 0
+                    track += (0x90 or channel).toByte()
+                    track += midi.toByte()
+                    track += velocity.toByte()
+
+                    writeVarLen(playTicks)
+                    track += (0x80 or channel).toByte()
+                    track += midi.toByte()
+                    track += 0.toByte()
+                    pendingRestTicks += gapTicks
+                    idx = nextIdx
+                }
+                is Rest -> {
+                    pendingRestTicks += eventTicks
+                    idx++
                 }
             }
         }

@@ -1,0 +1,37 @@
+appId: fr.fredonne.app
+---
+- launchApp
+- tapOn: "Plus d’options"
+- tapOn: "Mes partitions"
+- assertVisible: "Mes partitions"
+- assertVisible: "Nouvelle"
+- tapOn:
+    text: "Favoris.*"
+    optional: true
+- tapOn:
+    text: "Listes.*"
+    optional: true
+- tapOn:
+    text: "Corbeille.*"
+    optional: true
+- tapOn: "Fermer la bibliothèque"
+- assertVisible: "Exporter"
+- runFlow:
+    when:
+      notVisible: "Répéter"
+    commands:
+      - swipe:
+          start: "88%,12%"
+          end: "12%,12%"
+- tapOn:
+    text: "Répéter"
+    optional: true
+- assertVisible:
+    text: "Exercices"
+    optional: true
+- tapOn:
+    text: "Exercices"
+    optional: true
+- tapOn:
+    text: "Fermer"
+    optional: true

@@ -57,7 +57,9 @@ class MarketingScreensFrTest {
 
     private fun capture(state: EditorState) {
         paparazzi.snapshot {
-            FredonneApp(initialOnboarded = true, initialEditorState = state)
+            FredonneTheme {
+                FredonneApp(initialOnboarded = true, initialEditorState = state)
+            }
         }
     }
 
@@ -69,7 +71,7 @@ class MarketingScreensFrTest {
 
     @Test
     fun bienvenue() {
-        paparazzi.snapshot { FredonneApp(initialOnboarded = false) }
+        paparazzi.snapshot { FredonneTheme { FredonneApp(initialOnboarded = false) } }
     }
 
     @Test

@@ -23,6 +23,19 @@ data class OutOfRange(
 ) : Issue
 
 /**
+ * Note hors tonalité signalée en douceur (jamais bloquante), à la façon d'un correcteur orthographique.
+ * Peut être ignorée note par note (`Note.keepAccidental`) ou pour tout le morceau (`ignoredPitchClasses`).
+ */
+data class OutOfScaleNote(
+    override val measure: Int,
+    val eventIndex: Int,
+    val pitch: Pitch,
+    val key: Key,
+    val suggestions: List<Pitch>,
+    val suggestedKey: Key? = null,
+) : Issue
+
+/**
  * Une note comporte une altération accidentelle hors armure sur un instrument diatonique à leviers
  * (ex. harpe celtique), nécessitant un basculement de levier en cours de morceau.
  */
@@ -96,8 +109,16 @@ object Verifier {
     /**
      * @param instrument si fourni, vérifie aussi la tessiture (en sons réels, comme la mélodie).
      * @param pickup si vrai, la première mesure peut être plus courte (anacrouse).
+     * @param checkScale si vrai, ajoute les avertissements doux [OutOfScaleNote].
+     * @param ignoredPitchClasses classes de hauteur (`midi mod 12`) volontairement conservées dans ce morceau.
      */
-    fun check(melody: Melody, instrument: Instrument? = null, pickup: Boolean = false): List<Issue> {
+    fun check(
+        melody: Melody,
+        instrument: Instrument? = null,
+        pickup: Boolean = false,
+        checkScale: Boolean = false,
+        ignoredPitchClasses: Set<Int> = emptySet(),
+    ): List<Issue> {
         val full = melody.time.measureLength
         val issues = mutableListOf<Issue>()
         val pedalState = if (instrument?.pedalHarp == true) {
@@ -144,26 +165,22 @@ object Verifier {
                 }
             }
         }
+        if (checkScale && instrument?.diatonicOnly != true && instrument?.pedalHarp != true) {
+            issues += detectOutOfScaleNotes(melody, ignoredPitchClasses)
+        }
         return issues
     }
 
     /**
-     * Vérifie le contrepoint à deux voix ([upper] voix supérieure, [lower] voix inférieure) :
-     * - Règles individuelles de mesure et tessiture sur chaque voix
-     * - Croisements de voix ([VoiceCrossing])
-     * - Quintes et octaves parallèles par mouvement semblable ([ParallelFifths], [ParallelOctaves])
-     * - Rugosité sensorielle de Plomp & Levelt / Sethares sur les attaques simultanées ([HighRoughnessInterval])
+     * Vérifie uniquement les problèmes verticaux nés de la superposition de [upper] et [lower]
+     * (sans recalculer les problèmes propres à chaque voix).
      */
-    fun checkTwoVoices(
+    fun checkVerticalOnly(
         upper: Melody,
         lower: Melody,
-        upperInstrument: Instrument? = null,
-        lowerInstrument: Instrument? = null,
         roughnessThreshold: Double = 0.42,
     ): List<Issue> {
         val issues = mutableListOf<Issue>()
-        issues += check(upper, upperInstrument)
-        issues += check(lower, lowerInstrument)
 
         data class VerticalSlice(
             val measure: Int,
@@ -179,7 +196,6 @@ object Verifier {
             val uEvents = upper.measures[m].events
             val lEvents = lower.measures[m].events
 
-            // Collecte des instants d'attaque dans la mesure
             val onsetsSet = mutableSetOf<Fraction>()
             var pos = Fraction.ZERO
             for (e in uEvents) {
@@ -238,7 +254,6 @@ object Verifier {
                 val prevLMidi = prev.lower.midi
                 val dU = uMidi - prevUMidi
                 val dL = lMidi - prevLMidi
-                // Mouvement semblable non stationnaire des deux voix
                 if (dU != 0 && dL != 0 && (dU > 0 == dL > 0)) {
                     val prevIntervalMod = abs(prevUMidi - prevLMidi) % 12
                     val curIntervalMod = abs(uMidi - lMidi) % 12
@@ -252,6 +267,27 @@ object Verifier {
             prevSlice = slice
         }
 
+        return issues
+    }
+
+    /**
+     * Vérifie le contrepoint à deux voix ([upper] voix supérieure, [lower] voix inférieure) :
+     * - Règles individuelles de mesure et tessiture sur chaque voix
+     * - Croisements de voix, quintes/octaves parallèles, rugosité sensorielle.
+     */
+    fun checkTwoVoices(
+        upper: Melody,
+        lower: Melody,
+        upperInstrument: Instrument? = null,
+        lowerInstrument: Instrument? = null,
+        roughnessThreshold: Double = 0.42,
+        checkScale: Boolean = false,
+        ignoredPitchClasses: Set<Int> = emptySet(),
+    ): List<Issue> {
+        val issues = mutableListOf<Issue>()
+        issues += check(upper, upperInstrument, checkScale = checkScale, ignoredPitchClasses = ignoredPitchClasses)
+        issues += check(lower, lowerInstrument, checkScale = checkScale, ignoredPitchClasses = ignoredPitchClasses)
+        issues += checkVerticalOnly(upper, lower, roughnessThreshold)
         return issues
     }
 }

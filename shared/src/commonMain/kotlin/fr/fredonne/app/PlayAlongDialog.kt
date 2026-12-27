@@ -23,7 +23,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -56,6 +58,7 @@ internal fun PlayAlongDialog(
 ) {
     val palette = LocalFredonnePalette.current
     val melody = state.melody
+    val displayedMelody = state.displayedMelody
     val bpm = state.tempoBpm.coerceAtLeast(1)
     val totalMs = remember(melody, bpm) { playAlongDurationMs(melody, bpm) }
     val idleStatus = tr("Appuyez sur Démarrer : un décompte d’une mesure, puis jouez ou chantez la mélodie.", "Tap Start: a one-measure count-in, then play or sing the melody.")
@@ -228,23 +231,31 @@ internal fun PlayAlongDialog(
                     .verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                if (status.isNotEmpty()) Text(status, fontSize = 14.sp, color = palette.muted)
+                if (status.isNotEmpty()) {
+                    Text(
+                        status,
+                        fontSize = 14.sp,
+                        color = palette.muted,
+                        modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+                    )
+                }
 
                 when (phase) {
                     PlayAlongPhase.COUNTDOWN -> Text(
-                        tr("Temps $countdownBeat / ${melody.time.beats}", "Beat $countdownBeat / ${melody.time.beats}"),
+                        trf("Temps {0} / {1}", "Beat {0} / {1}", countdownBeat, melody.time.beats),
                         fontSize = 28.sp,
                         fontWeight = FontWeight.Bold,
                         color = palette.sage,
+                        modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
                     )
                     PlayAlongPhase.RECORDING -> {
                         val measure = playAlongMeasureAt(melody, bpm, elapsedMs)
-                        val shown = melody.measures.getOrNull(measure)
+                        val shown = displayedMelody.measures.getOrNull(measure)
                             ?.events?.filterIsInstance<Note>()
                             ?.joinToString("  ") { humLiveNoteLabel(it.pitch.midi) }
                             .orEmpty()
                         Text(
-                            tr("Mesure ${measure + 1} / ${melody.measures.size}", "Measure ${measure + 1} / ${melody.measures.size}"),
+                            trf("Mesure {0} / {1}", "Measure {0} / {1}", measure + 1, melody.measures.size),
                             fontSize = 22.sp,
                             fontWeight = FontWeight.Bold,
                             color = palette.cursorTeal,

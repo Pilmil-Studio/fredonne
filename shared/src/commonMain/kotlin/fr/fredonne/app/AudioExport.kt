@@ -12,35 +12,66 @@ private const val AUDIO_PEAK_LIMIT = 0.891 // -1 dBFS
 /** Erreur d'export audio dont le message est affichable tel quel. */
 internal class AudioExportException(message: String) : Exception(message)
 
-/** Rend la mélodie en sons réels, avec le timbre, le tempo et le diapason de l'éditeur. */
+/** Rend la mélodie (et la voix 2 si présente) en sons réels, avec timbre, tempo et diapason de l'éditeur. */
 internal fun renderMelodyWav(state: EditorState): ByteArray = renderMelodyWav(
     melody = state.melody,
     bpm = state.tempoBpm,
     timbre = ToneSynthesizer.timbreForInstrument(state.instrument),
     referenceA4Hz = state.tunerReferenceA4Hz,
+    lowerVoice = state.lowerVoice,
+    reverbLevel = state.reverbLevel,
+    humanize = state.humanizePlayback,
 )
 
 /**
  * WAV mono 16 bits, 44,1 kHz, avec 1 s de silence final pour la réverbération.
- * @throws AudioExportException si la mélodie n'a aucune note ou dépasse 10 minutes.
+ * @throws AudioExportException si aucune voix ne contient de note ou si la durée dépasse 10 minutes.
  */
 internal fun renderMelodyWav(
     melody: Melody,
     bpm: Int,
     timbre: InstrumentTimbre,
     referenceA4Hz: Double,
+    lowerVoice: Melody? = null,
+    reverbLevel: Float = ToneSynthesizer.DEFAULT_REVERB_MIX,
+    humanize: Boolean = false,
 ): ByteArray {
-    val events = melody.measures.flatMap { it.events }
-    if (events.none { it is Note }) {
-        throw AudioExportException("La mélodie ne contient aucune note à enregistrer")
+    val upperEvents = melody.measures.flatMap { it.events }
+    val lowerEvents = lowerVoice?.measures?.flatMap { it.events }.orEmpty()
+    if (upperEvents.none { it is Note } && lowerEvents.none { it is Note }) {
+        throw AudioExportException(
+            tr("La mélodie ne contient aucune note à exporter", "The melody contains no notes to export"),
+        )
     }
     val wholeMs = (4.0 * 60_000.0) / bpm.coerceAtLeast(30)
-    val totalMs = events.sumOf { (it.length.toDouble() * wholeMs).toLong().coerceAtLeast(60) }
-    if (totalMs > MAX_AUDIO_EXPORT_MS) {
-        throw AudioExportException("Mélodie trop longue pour l'export audio (10 minutes au maximum)")
+    val upperMs = upperEvents.sumOf { (it.length.toDouble() * wholeMs).toLong().coerceAtLeast(60) }
+    val lowerMs = lowerEvents.sumOf { (it.length.toDouble() * wholeMs).toLong().coerceAtLeast(60) }
+    if (maxOf(upperMs, lowerMs) > MAX_AUDIO_EXPORT_MS) {
+        throw AudioExportException(
+            tr("Mélodie trop longue pour l'export audio (10 minutes au maximum)", "Melody too long for audio export (10 minutes maximum)"),
+        )
     }
 
-    val (pcm, _) = ToneSynthesizer.synthesizeMelody(melody, bpm, timbre, referenceA4Hz)
+    val (pcm, _) = if (lowerVoice != null) {
+        ToneSynthesizer.synthesizeTwoVoices(
+            upper = melody,
+            lower = lowerVoice,
+            bpm = bpm,
+            timbre = timbre,
+            referenceA4Hz = referenceA4Hz,
+            reverbMix = reverbLevel,
+            humanize = humanize,
+        )
+    } else {
+        ToneSynthesizer.synthesizeMelody(
+            melody = melody,
+            bpm = bpm,
+            timbre = timbre,
+            referenceA4Hz = referenceA4Hz,
+            reverbMix = reverbLevel,
+            humanize = humanize,
+        )
+    }
     val limit = (AUDIO_PEAK_LIMIT * Short.MAX_VALUE).toInt()
     val peak = pcm.maxOfOrNull { abs(it.toInt()) } ?: 0
     val gain = if (peak > limit) limit.toDouble() / peak else 1.0

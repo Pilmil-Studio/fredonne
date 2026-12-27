@@ -1,0 +1,26 @@
+appId: fr.fredonne.app
+---
+- launchApp
+- assertVisible: "Ut (standard)"
+- tapOn: "Ut (standard)"
+- tapOn:
+    text: ".*Clarinette.*"
+- assertVisible: "Écrit"
+- tapOn: "Écrit"
+- assertVisible: "Sons réels"
+- tapOn: "Sons réels"
+- tapOn: "Plus d’options"
+- tapOn: "Options note / mesure"
+- tapOn: "♯"
+- tapOn: "Fermer"
+- assertVisible: ".*hors gamme.*"
+- assertVisible: "Ignorer"
+- tapOn: "Ignorer"
+- assertVisible: ".*conformes.*"
+- tapOn: "Plus d’options"
+- tapOn: "Réglages & Pédale"
+- scrollUntilVisible:
+    element: "Tester ma pédale"
+    direction: DOWN
+- assertVisible: "Tester ma pédale"
+- tapOn: "Fermer"

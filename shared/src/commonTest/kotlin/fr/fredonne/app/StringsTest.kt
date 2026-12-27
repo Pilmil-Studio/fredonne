@@ -90,4 +90,14 @@ class StringsTest {
             }
         }
     }
+
+    @Test
+    fun trf_remplaceLesParametresDansToutesLesLangues() {
+        AppLanguage.entries.forEach { langue ->
+            Strings.language = langue
+            val texte = trf("Mesure {0} / {1}", "Measure {0} / {1}", 2, 8)
+            assertTrue(texte.contains("2") && texte.contains("8"), "$langue : $texte")
+            assertTrue(!texte.contains("{0}") && !texte.contains("{1}"), "$langue : placeholder restant dans $texte")
+        }
+    }
 }

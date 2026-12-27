@@ -2,7 +2,7 @@ package fr.fredonne.app
 
 import androidx.compose.runtime.Composable
 
-internal const val MAX_IMPORT_FILE_BYTES: Int = 10 * 1024 * 1024
+const val MAX_IMPORT_FILE_BYTES: Int = 10 * 1024 * 1024
 
 data class ImportedFile(
     val fileName: String,
