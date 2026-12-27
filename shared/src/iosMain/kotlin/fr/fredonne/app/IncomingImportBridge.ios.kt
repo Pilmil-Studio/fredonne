@@ -7,12 +7,11 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import kotlinx.cinterop.addressOf
 import kotlinx.cinterop.usePinned
-import platform.Foundation.NSFileHandle
+import platform.Foundation.NSData
+import platform.Foundation.NSDataReadingMappedIfSafe
 import platform.Foundation.NSURL
-import platform.Foundation.closeFile
-import platform.Foundation.fileHandleForReadingFromURL
+import platform.Foundation.dataWithContentsOfURL
 import platform.Foundation.getBytes
-import platform.Foundation.readDataUpToLength
 import platform.darwin.DISPATCH_QUEUE_PRIORITY_DEFAULT
 import platform.darwin.dispatch_async
 import platform.darwin.dispatch_get_global_queue
@@ -37,22 +36,17 @@ object IosIncomingImportBridge {
         dispatch_async(bgQueue) {
             val accessed = url.startAccessingSecurityScopedResource()
             val imported = try {
-                val handle = NSFileHandle.fileHandleForReadingFromURL(url, error = null) ?: return@dispatch_async
-                try {
-                    val data = handle.readDataUpToLength((MAX_IMPORT_FILE_BYTES + 1).toULong(), error = null)
-                        ?: return@dispatch_async
-                    val length = data.length
-                    if (length == 0uL || length > MAX_IMPORT_FILE_BYTES.toULong()) return@dispatch_async
-                    val size = length.toInt()
-                    val bytes = ByteArray(size)
-                    bytes.usePinned { pinned ->
-                        data.getBytes(pinned.addressOf(0), length = data.length)
-                    }
-                    val fileName = url.lastPathComponent?.takeIf { it.isNotBlank() } ?: "partition.musicxml"
-                    ImportedFile(fileName = fileName, bytes = bytes)
-                } finally {
-                    handle.closeFile()
+                // Fichier projeté en mémoire, pas chargé : la taille est contrôlée avant la copie. Rend null en cas d'erreur.
+                val data = NSData.dataWithContentsOfURL(url, NSDataReadingMappedIfSafe, null) ?: return@dispatch_async
+                val length = data.length
+                if (length == 0uL || length > MAX_IMPORT_FILE_BYTES.toULong()) return@dispatch_async
+                val size = length.toInt()
+                val bytes = ByteArray(size)
+                bytes.usePinned { pinned ->
+                    data.getBytes(pinned.addressOf(0), length = data.length)
                 }
+                val fileName = url.lastPathComponent?.takeIf { it.isNotBlank() } ?: "partition.musicxml"
+                ImportedFile(fileName = fileName, bytes = bytes)
             } finally {
                 if (accessed) url.stopAccessingSecurityScopedResource()
             }
