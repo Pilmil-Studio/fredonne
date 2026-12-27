@@ -12,7 +12,7 @@ import platform.Foundation.NSURL
 import platform.Foundation.closeFile
 import platform.Foundation.fileHandleForReadingFromURL
 import platform.Foundation.getBytes
-import platform.Foundation.readDataOfLength
+import platform.Foundation.readDataUpToLength
 import platform.darwin.DISPATCH_QUEUE_PRIORITY_DEFAULT
 import platform.darwin.dispatch_async
 import platform.darwin.dispatch_get_global_queue
@@ -39,7 +39,8 @@ object IosIncomingImportBridge {
             val imported = try {
                 val handle = NSFileHandle.fileHandleForReadingFromURL(url, error = null) ?: return@dispatch_async
                 try {
-                    val data = handle.readDataOfLength((MAX_IMPORT_FILE_BYTES + 1).toULong())
+                    val data = handle.readDataUpToLength((MAX_IMPORT_FILE_BYTES + 1).toULong(), error = null)
+                        ?: return@dispatch_async
                     val length = data.length
                     if (length == 0uL || length > MAX_IMPORT_FILE_BYTES.toULong()) return@dispatch_async
                     val size = length.toInt()

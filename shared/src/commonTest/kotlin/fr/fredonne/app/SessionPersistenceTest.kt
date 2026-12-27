@@ -522,4 +522,24 @@ class SessionPersistenceTest {
         assertTrue(isScrollableKeyDrag(dx = 1f, dy = 0f, startScroll = 0, currentScroll = 8, consumed = false, touchSlopPx = 12f))
         assertTrue(isScrollableKeyDrag(dx = 1f, dy = 0f, startScroll = 0, currentScroll = 0, consumed = true, touchSlopPx = 12f))
     }
+
+    @Test
+    fun `deux doigts qui se chevauchent saisissent deux notes`() {
+        val taps = KeyTapTracker(touchSlopPx = 8f)
+        taps.down(1L, 60, 10f, 10f, scroll = 0)
+        taps.down(2L, 62, 60f, 10f, scroll = 0)
+        assertEquals(60, taps.update(1L, 10f, 10f, 0, consumed = false, released = true))
+        assertEquals(62, taps.pressedMidi)
+        assertEquals(62, taps.update(2L, 61f, 10f, 0, consumed = false, released = true))
+        assertEquals(null, taps.pressedMidi)
+    }
+
+    @Test
+    fun `un balayage ne saisit aucune note`() {
+        val taps = KeyTapTracker(touchSlopPx = 8f)
+        taps.down(1L, 60, 100f, 10f, scroll = 0)
+        assertEquals(null, taps.update(1L, 80f, 10f, 0, consumed = false, released = false))
+        assertEquals(null, taps.update(1L, 80f, 10f, 0, consumed = false, released = true))
+    }
 }
+

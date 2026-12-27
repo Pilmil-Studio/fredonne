@@ -73,6 +73,8 @@ PROFILES = (
         font_scale=1.0,
         flows=("01_onboarding_and_editor.yaml", "03_pupitre_live_and_night.yaml", "05_library_setlists_and_rehearsal.yaml"),
     ),
+    # 320 dp : le clavier chromatique défile.
+    Profile(name="phone_320", size="960x1920", density=480, font_scale=1.0),
 )
 
 
@@ -370,6 +372,42 @@ def test_pedal_keyevents(profile: Profile) -> list[str]:
     return errors
 
 
+def test_keyboard_scroll() -> list[str]:
+    """Un balayage fait défiler le clavier sans rien saisir, un appui saisit une seule noire."""
+    reset_app_state_fr()
+    adb("shell", "am", "start", "-n", ACTIVITY)
+
+    def ui(expected: str) -> ET.Element | None:
+        for _ in range(8):
+            time.sleep(1.5)
+            try:
+                root = dump_ui_xml("phone_320_clavier")
+            except (subprocess.CalledProcessError, ET.ParseError):
+                continue
+            if find_node_center(root, expected):
+                return root
+        return None
+
+    start = ui(r"^Jouer une mélodie$")
+    if start is None:
+        return ["Clavier 320 dp : écran d'accueil absent"]
+    x, y = find_node_center(start, r"^Jouer une mélodie$")
+    adb("shell", "input", "tap", str(x), str(y))
+    if ui(r"\(−1/1\)") is None:
+        return ["Clavier 320 dp : mesure vide introuvable"]
+    # Loin des bords et du bas, réservés aux gestes système.
+    key_y = "1710"
+    adb("shell", "input", "swipe", "750", key_y, "250", key_y, "300")
+    if ui(r"\(−1/1\)") is None:
+        return ["Clavier 320 dp : un balayage a saisi une note"]
+    adb("shell", "input", "swipe", "250", key_y, "750", key_y, "300")
+    time.sleep(1.0)
+    adb("shell", "input", "tap", "115", key_y)
+    if ui(r"\(−3/4\)") is None:
+        return ["Clavier 320 dp : un appui n'a pas saisi exactement une noire"]
+    return []
+
+
 def check_logcat() -> list[str]:
     out = adb("logcat", "-d", "-s", "AndroidRuntime:E", "FATAL EXCEPTION", "ActivityManager:E", check=False).stdout
     bad = []
@@ -458,6 +496,10 @@ def main() -> int:
                 adb("shell", "cmd", "uimode", "night", "no", check=False)
             elif profile.name == "tablet_landscape":
                 capture_png("tablet_landscape.png")
+            elif profile.name == "phone_320":
+                errors = test_keyboard_scroll()
+                print(f"  [{'FAIL' if errors else 'OK'}] clavier défilable")
+                failures.extend(errors)
 
         log_errors = check_logcat()
         if log_errors:

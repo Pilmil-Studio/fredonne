@@ -10,6 +10,7 @@ import fr.fredonne.core.music.Pitch
 import fr.fredonne.core.music.Step
 import fr.fredonne.core.music.TimeSignature
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.runBlocking
@@ -92,7 +93,7 @@ class ScoreSessionCoordinatorTest {
         }
         switchStarted.await()
 
-        val renameJob = async(Dispatchers.Default) {
+        val renameJob = async(Dispatchers.Default, start = CoroutineStart.UNDISPATCHED) {
             coordinator.saveCurrent(
                 expectedId = "a",
                 expectedContent = stateA,
@@ -222,5 +223,30 @@ class ScoreSessionCoordinatorTest {
         assertEquals("Nocturne", current.state.title)
         assertEquals("Nocturne", sessionRepo.loadScore()?.state?.title)
         assertEquals("Nocturne", libraryRepo.list().single { it.id == "a" }.state.title)
+    }
+
+    @Test
+    fun `renommer un brouillon qui vient de recevoir son identifiant`() = runBlocking {
+        val libraryRepo = ScoreLibraryRepository(MemoryLibraryStore(), MemoryLibraryStore())
+        val autosaver = ScoreAutosaver(SessionRepository(MemorySessionStore()), libraryRepo)
+        val coordinator = ScoreSessionCoordinator(autosaver, newId = { "neuf" }, runIo = { it() })
+        val draft = scoreState("Brouillon", Step.C)
+        var current = CurrentScore("a", draft)
+
+        val result = coordinator.saveCurrent(
+            expectedId = null,
+            expectedContent = draft,
+            trimmedTitle = "Titre",
+            asNew = false,
+            persistenceEnabled = true,
+            canPersist = { true },
+            readCurrent = { current },
+            onStateUpdated = { current = it },
+            onSaved = { current = it.score },
+        )
+
+        assertNotNull(result)
+        assertEquals("a", current.id)
+        assertEquals("Titre", current.state.title)
     }
 }

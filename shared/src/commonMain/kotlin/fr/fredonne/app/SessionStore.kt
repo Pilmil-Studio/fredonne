@@ -198,7 +198,8 @@ class ScoreSessionCoordinator(
         onSaved: (AutosaveResult) -> Unit,
     ): AutosaveResult? = mutex.withLock {
         val current = readCurrent()
-        if (current.id != expectedId ||
+        // Un brouillon sans identifiant peut en recevoir un de la sauvegarde automatique avant le verrou.
+        if ((expectedId != null && current.id != expectedId) ||
             current.state.withoutTransientState() != expectedContent.withoutTransientState()
         ) {
             return@withLock null

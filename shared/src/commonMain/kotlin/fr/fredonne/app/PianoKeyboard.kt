@@ -39,6 +39,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.changedToDownIgnoreConsumed
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInParent
@@ -191,6 +192,31 @@ internal fun isScrollableKeyDrag(
     consumed: Boolean,
     touchSlopPx: Float,
 ): Boolean = consumed || currentScroll != startScroll || abs(dx) > touchSlopPx || abs(dy) > touchSlopPx
+
+/** Suit chaque doigt à part : une note n'est saisie qu'à la levée d'un doigt qui n'a pas fait défiler. */
+internal class KeyTapTracker(private val touchSlopPx: Float) {
+    private class Tap(val midi: Int, val x: Float, val y: Float, val scroll: Int)
+
+    private val taps = LinkedHashMap<Long, Tap>()
+
+    val pressedMidi: Int? get() = taps.values.lastOrNull()?.midi
+
+    fun down(pointer: Long, midi: Int, x: Float, y: Float, scroll: Int) {
+        taps[pointer] = Tap(midi, x, y, scroll)
+    }
+
+    /** Rend la note à saisir, s'il y en a une. */
+    fun update(pointer: Long, x: Float, y: Float, scroll: Int, consumed: Boolean, released: Boolean): Int? {
+        val tap = taps[pointer] ?: return null
+        if (isScrollableKeyDrag(x - tap.x, y - tap.y, tap.scroll, scroll, consumed, touchSlopPx)) {
+            taps.remove(pointer)
+            return null
+        }
+        if (!released) return null
+        taps.remove(pointer)
+        return tap.midi
+    }
+}
 
 @Composable
 private fun ScaleOnlyKeyboardRow(
@@ -408,10 +434,40 @@ private fun ChromaticPianoBoard(
             .padding(horizontal = 4.dp)
             .semantics { isTraversalGroup = true }
             .pointerInput(whiteSteps, blackSpecs, scrollable, scrollState) {
-                awaitEachGesture {
-                    val down = awaitFirstDown(requireUnconsumed = false)
-                    var active = hitTestMidi(down.position.x, down.position.y)
-                    if (!scrollable) {
+                if (scrollable) {
+                    val taps = KeyTapTracker(viewConfiguration.touchSlop)
+                    try {
+                        awaitPointerEventScope {
+                            while (true) {
+                                val event = awaitPointerEvent(PointerEventPass.Final)
+                                event.changes.forEach { change ->
+                                    val x = change.position.x
+                                    val y = change.position.y
+                                    if (change.changedToDownIgnoreConsumed()) {
+                                        hitTestMidi(x, y)?.let {
+                                            taps.down(change.id.value, it, x, y, scrollState.value)
+                                        }
+                                    } else {
+                                        taps.update(
+                                            pointer = change.id.value,
+                                            x = x,
+                                            y = y,
+                                            scroll = scrollState.value,
+                                            consumed = change.isConsumed,
+                                            released = !change.pressed,
+                                        )?.let { midi -> midiToPitch[midi]?.let(onPress) }
+                                    }
+                                }
+                                pressedMidi = taps.pressedMidi
+                            }
+                        }
+                    } finally {
+                        pressedMidi = null
+                    }
+                } else {
+                    awaitEachGesture {
+                        val down = awaitFirstDown(requireUnconsumed = false)
+                        var active = hitTestMidi(down.position.x, down.position.y)
                         if (active != null) {
                             pressedMidi = active
                             midiToPitch[active]?.let(onPress)
@@ -429,40 +485,6 @@ private fun ChromaticPianoBoard(
                             }
                         } finally {
                             pressedMidi = null
-                        }
-                    } else if (active != null) {
-                        pressedMidi = active
-                        val startScroll = scrollState.value
-                        val pointerId = down.id
-                        var dragged = false
-                        var releasedCleanly = false
-                        try {
-                            while (true) {
-                                val event = awaitPointerEvent(PointerEventPass.Final)
-                                val change = event.changes.firstOrNull { it.id == pointerId } ?: break
-                                if (isScrollableKeyDrag(
-                                        dx = change.position.x - down.position.x,
-                                        dy = change.position.y - down.position.y,
-                                        startScroll = startScroll,
-                                        currentScroll = scrollState.value,
-                                        consumed = change.isConsumed,
-                                        touchSlopPx = viewConfiguration.touchSlop,
-                                    )
-                                ) {
-                                    dragged = true
-                                    pressedMidi = null
-                                    break
-                                }
-                                if (!change.pressed) {
-                                    releasedCleanly = !dragged && !change.isConsumed
-                                    break
-                                }
-                            }
-                        } finally {
-                            pressedMidi = null
-                        }
-                        if (releasedCleanly) {
-                            midiToPitch[active]?.let(onPress)
                         }
                     }
                 }
