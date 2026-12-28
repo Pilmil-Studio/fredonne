@@ -78,20 +78,31 @@ jobs:
           FREDONNE_VERSION_CODE: ${{ env.VERSION_CODE }}
           FREDONNE_VERSION_NAME: ${{ env.VERSION_NAME }}
         run: |
-          ./gradlew assembleRelease bundleRelease --no-daemon
-          apk=$(find app/build/outputs/apk/release -name "*.apk" | head -n 1)
+          ./gradlew assembleRelease -Ppilmil.splitAbi=true --no-daemon
+          ./gradlew bundleRelease --no-daemon
+          apk=$(find app/build/outputs/apk/release -name "*universal*.apk" | head -n 1)
+          [ -n "$apk" ] || apk=$(find app/build/outputs/apk/release -name "*.apk" | head -n 1)
+          arm64=$(find app/build/outputs/apk/release -name "*arm64-v8a*.apk" | head -n 1)
           aab=$(find app/build/outputs/bundle/release -name "*.aab" | head -n 1)
           cp "$apk" "Fredonne-$VERSION_NAME.apk"
           cp "$aab" "Fredonne-$VERSION_NAME.aab"
           sha256sum "Fredonne-$VERSION_NAME.apk" > "Fredonne-$VERSION_NAME.apk.sha256"
           cp "Fredonne-$VERSION_NAME.apk" Fredonne.apk
+          if [ -n "$arm64" ]; then
+            cp "$arm64" "Fredonne-$VERSION_NAME-arm64-v8a.apk"
+            sha256sum "Fredonne-$VERSION_NAME-arm64-v8a.apk" > "Fredonne-$VERSION_NAME-arm64-v8a.apk.sha256"
+          fi
 
       - name: Créer la version GitHub
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          assets=("Fredonne-$VERSION_NAME.apk" "Fredonne-$VERSION_NAME.apk.sha256" "Fredonne-$VERSION_NAME.aab" Fredonne.apk)
+          if [ -f "Fredonne-$VERSION_NAME-arm64-v8a.apk" ]; then
+            assets+=("Fredonne-$VERSION_NAME-arm64-v8a.apk" "Fredonne-$VERSION_NAME-arm64-v8a.apk.sha256")
+          fi
           gh release create "$RELEASE_TAG" --target "$GITHUB_SHA" \
-            "Fredonne-$VERSION_NAME.apk" "Fredonne-$VERSION_NAME.apk.sha256" "Fredonne-$VERSION_NAME.aab" Fredonne.apk \
+            "${assets[@]}" \
             --title "Fredonne $VERSION_NAME" --generate-notes
 
       - name: Vérifier la configuration Google Play
