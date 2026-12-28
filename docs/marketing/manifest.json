@@ -87,6 +87,80 @@
         }
       ],
       "feature_capture": "docs/marketing/captures/fr/editeur.png"
+    },
+    "en": {
+      "tagline": "Your melodies in your pocket, offline",
+      "social_line": "Free, offline pocket melody editor: touch or mic input, tuner, transposition, PDF, MusicXML and MIDI export.",
+      "chips": [
+        "Offline",
+        "No account"
+      ],
+      "screens": [
+        {
+          "slug": "bienvenue",
+          "capture": "docs/marketing/captures/en/bienvenue.png",
+          "layout": "solo",
+          "tilt": -3,
+          "title": "A score in your pocket",
+          "subtitle": "Pick your instrument and start right away, with no account or connection.",
+          "chips": [
+            "Offline",
+            "No account"
+          ],
+          "side_title": "Ready in seconds",
+          "side_subtitle": "Pick your instrument and start right away, with no account or connection.",
+          "side": "left"
+        },
+        {
+          "slug": "editeur",
+          "capture": "docs/marketing/captures/en/editeur.png",
+          "layout": "solo",
+          "tilt": 3,
+          "title": "Write on the staff",
+          "subtitle": "Notes sit cleanly on the staff, with lyrics under each note.",
+          "chips": [],
+          "side_title": "Write on the staff",
+          "side_subtitle": "Notes and lyrics appear cleanly on the staff, measure by measure.",
+          "side": "right"
+        },
+        {
+          "slug": "saisie",
+          "capture": "docs/marketing/captures/en/saisie.png",
+          "layout": "solo",
+          "tilt": -3,
+          "title": "Keyboard input",
+          "subtitle": "Pick durations, dots and rests in one tap; the keyboard plays each note.",
+          "chips": [],
+          "side_title": "Keyboard input",
+          "side_subtitle": "Durations, dots and rests in one tap; the keyboard plays every note.",
+          "side": "left"
+        },
+        {
+          "slug": "transposition",
+          "capture": "docs/marketing/captures/en/transposition.png",
+          "layout": "solo",
+          "tilt": 3,
+          "title": "Written for your instrument",
+          "subtitle": "Transposed cleanly for Bb clarinet, saxophone, horn and 17 more instruments.",
+          "chips": [],
+          "side_title": "For your instrument",
+          "side_subtitle": "Transposed cleanly for Bb clarinet, horn and 17 more instruments.",
+          "side": "right"
+        },
+        {
+          "slug": "repetition",
+          "capture": "docs/marketing/captures/en/repetition.png",
+          "layout": "solo",
+          "tilt": -3,
+          "title": "Loop a passage",
+          "subtitle": "Loop a few measures and slow playback down to practice tricky phrases.",
+          "chips": [],
+          "side_title": "Practice at your pace",
+          "side_subtitle": "Loop a few measures and slow playback down to practice tricky phrases.",
+          "side": "left"
+        }
+      ],
+      "feature_capture": "docs/marketing/captures/en/editeur.png"
     }
   }
 }

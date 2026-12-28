@@ -15,6 +15,9 @@
 <link rel="stylesheet" href="commun.css">
 <link rel="stylesheet" href="style.css">
 <link rel="canonical" href="https://fredonne.pilmil.org/">
+<link rel="alternate" hreflang="fr" href="https://fredonne.pilmil.org/">
+<link rel="alternate" hreflang="en" href="https://fredonne.pilmil.org/en/">
+<link rel="alternate" hreflang="x-default" href="https://fredonne.pilmil.org/">
 <script type="application/ld+json" data-ref="app">{"@context": "https://schema.org", "@type": "MobileApplication", "name": "Fredonne", "operatingSystem": "Android", "applicationCategory": "MultimediaApplication", "description": "Fredonne est une appli Android gratuite pour noter une mélodie, l'écouter et la transposer pour son instrument (clarinette, saxophone, trompette, cor…). Sans publicité, sans compte, sans Internet.", "url": "https://fredonne.pilmil.org/", "inLanguage": "fr", "installUrl": "https://play.google.com/store/apps/details?id=fr.fredonne.app", "offers": {"@type": "Offer", "price": "0", "priceCurrency": "EUR"}, "isAccessibleForFree": true, "license": "https://www.mozilla.org/MPL/2.0/", "author": {"@type": "Organization", "name": "Pilmil Studio", "url": "https://pilmil.org/"}}</script>
 </head>
 <body>
@@ -27,6 +30,7 @@
     <a href="#installer">Installer</a>
     <a href="guides.html">Guides</a>
     <a href="#questions">Questions</a>
+    <a href="en/" lang="en" hreflang="en">English</a>
   </nav>
 </header>
 
@@ -35,7 +39,7 @@
   <div>
     <span class="pm-status">Android · disponible sur Google Play · APK sur GitHub</span>
     <h1>Notez une mélodie, <span class="nb">écoutez-la</span>, <span class="nb">jouez-la</span> dans le bon ton.</h1>
-    <p class="lead">Fredonne est un carnet de mélodies pour téléphone : vous écrivez une mélodie à une voix, vous l'écoutez, puis vous la transposez pour votre instrument ou pour votre voix.</p>
+    <p class="lead">Fredonne est un carnet de mélodies pour téléphone : vous écrivez une mélodie à une ou deux voix, vous l'écoutez, puis vous la transposez pour votre instrument ou pour votre voix.</p>
     <div class="pm-actions">
       <a class="pm-btn" href="#installer">Installer Fredonne</a>
       <a class="pm-btn pm-ghost" href="#instruments">Trouver mon instrument</a>
@@ -823,11 +827,11 @@
   <h2>Pour aller plus loin</h2>
   <div class="pm-deeper">
     <div class="pm-card">
-      <h3>Sources et limites</h3>
-      <p>Les transpositions et les tessitures ont été comparées à des références ouvertes ; les écarts encore ouverts sont indiqués. Fredonne est un prototype : une seule voix à la fois, et une interface en français uniquement.</p>
+      <h3>Références et instruments</h3>
+      <p>Les transpositions et tessitures des 20 instruments suivent les conventions d'orchestration courantes (flûte, clarinette, saxophones, trompette, cor, trombone, harpes, cordes et voix). L'interface est disponible en 6 langues.</p>
       <ul>
-        <li><a href="sources.html">Sources des transpositions et des tessitures</a></li>
-        <li><a href="https://github.com/Pilmil-Studio/fredonne#fondements">Références du moteur musical</a></li>
+        <li><a href="sources.html">Tableau des transpositions et tessitures</a></li>
+        <li><a href="https://github.com/Pilmil-Studio/fredonne#highlights">Fonctionnalités détaillées</a></li>
       </ul>
     </div>
     <div class="pm-card">
@@ -855,10 +859,6 @@
         <summary>Où sont vos partitions ?</summary>
         <p>Dans le stockage privé de l'appli, en fichiers texte (une ligne par élément, champs séparés par des tabulations, format <code>fredonne-session</code> version 1). La sauvegarde dans le nuage est exclue ; les règles de l'appli permettent le transfert direct d'un appareil à un autre. Pour garder une copie, exportez la partition.</p>
       </details>
-      <details>
-        <summary>Comment l'appli est écrite</summary>
-        <p>Le code de Fredonne est écrit avec l'aide d'un assistant d'intelligence artificielle, puis relu et maintenu par les membres de Pilmil Studio, association loi 1901. La version actuelle de l'appli n'embarque aucune IA.</p>
-      </details>
       <ul>
         <li><a href="https://github.com/Pilmil-Studio/fredonne">Code source (licence MPL-2.0)</a></li>
         <li><a href="confidentialite.html">Politique de confidentialité</a></li>
@@ -870,9 +870,9 @@
 <section class="pm-wrap pm-section faq" id="questions">
   <h2>Questions fréquentes</h2>
   <details><summary>Faut-il savoir lire la musique ?</summary><p>Fredonne s'adresse à des gens qui lisent un peu la musique : choristes, musiciens d'harmonie ou d'orchestre, élèves et profs. Les guides du site expliquent la transposition pas à pas.</p></details>
-  <details><summary>Peut-on écrire un morceau à plusieurs instruments ?</summary><p>Pas encore : Fredonne note une mélodie à une seule voix. L'écriture à deux voix fait partie de ce qui est prévu.</p></details>
-  <details><summary>Quels fichiers peut-on ouvrir ?</summary><p>Les fichiers .musicxml, .mid et .abc, ou du texte collé (MusicXML, ABC ou code Fredonne). Les fichiers MusicXML compressés (.mxl) ne s'ouvrent pas encore.</p></details>
-  <details id="bientot"><summary>Qu'est-ce qui se prépare ?</summary><p>Fredonne est un prototype qui évolue. Sans date annoncée :</p><ul><li>Écrire à deux voix en même temps.</li><li>Ouvrir les fichiers MusicXML compressés (.mxl).</li><li>Une police de notes plus élégante et une saisie directement sur la portée.</li><li>Une version pour iPhone.</li></ul></details>
+  <details><summary>Peut-on écrire à plusieurs voix ?</summary><p>Oui : Fredonne gère l'écriture à une ou deux voix, ainsi que l'export d'un livre PDF multi-parties ou d'une archive ZIP transposée pour un ensemble.</p></details>
+  <details><summary>Quels fichiers peut-on ouvrir ?</summary><p>Les fichiers <code>.musicxml</code>, <code>.mxl</code> (MusicXML compressé), <code>.mid</code> et <code>.abc</code>, ainsi que le texte collé et les QR codes imprimés sur les partitions PDF.</p></details>
+  <details><summary>En quelles langues est l'application ?</summary><p>Fredonne est disponible en 6 langues : français, anglais, espagnol, allemand, italien et portugais.</p></details>
   <details><summary>Qui est derrière Fredonne ?</summary><p>Fredonne est conçue par Pilmil Studio, en France, qui publie des applis libres qui fonctionnent hors ligne.</p></details>
   <details><summary>Comment proposer un besoin d'application hors ligne ?</summary><p>Écrivez à <a href="mailto:contact@pilmil.org?subject=Id%C3%A9e%20d%27application%20hors-ligne">contact@pilmil.org</a> en précisant la situation concrète, les applis existantes qui posent problème et, si possible, des sources de référence.</p></details>
 </section>

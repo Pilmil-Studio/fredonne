@@ -135,8 +135,8 @@ internal fun pedalKeyDisplayName(key: Key): String = when (key) {
     Key.DirectionUp -> "↑"
     Key.VolumeDown -> "Volume −"
     Key.VolumeUp -> "Volume +"
-    Key.Spacebar -> "Espace"
-    Key.Enter -> "Entrée"
+    Key.Spacebar -> tr("Espace", "Space")
+    Key.Enter -> tr("Entrée", "Enter")
     else -> key.toString()
 }
 

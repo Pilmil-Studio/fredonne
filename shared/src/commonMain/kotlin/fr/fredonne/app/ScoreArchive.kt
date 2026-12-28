@@ -20,8 +20,8 @@ data class ScoreVersion(val archivedAtMs: Long, val state: EditorState)
 
 /** Copie à ouvrir depuis une version : son titre la distingue de l'original. */
 internal fun ScoreVersion.asRestoredCopy(): EditorState {
-    val suffix = " (version restaurée)"
-    val title = state.title.ifBlank { "Sans titre" }
+    val suffix = tr(" (version restaurée)", " (restored)")
+    val title = state.title.ifBlank { tr("Sans titre", "Untitled") }
     return state.copy(
         title = if (title.endsWith(suffix)) title else title + suffix,
         undoStack = emptyList(),
