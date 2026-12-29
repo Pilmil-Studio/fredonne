@@ -45,7 +45,7 @@ Le corpus de régression couvre les 20 instruments du catalogue en notes écrite
 
 ### Preuves attendues avant diffusion
 
-- [ ] Tester sur données fabriquées la reprise après interruption, les changements entre deux partitions, une écriture refusée, le silence et une prise annulée.
+- [x] Tester sur données fabriquées la reprise après interruption, les changements entre deux partitions, une écriture refusée, le silence et une prise annulée.
 - [ ] Comparer écran et PDF sur plusieurs clés, armures et instruments transpositeurs. Vérifier les première et dernière mesures d’une longue partition, puis ouvrir le PDF dans un lecteur indépendant.
 - [ ] Faire passer les tests communs, Android et simulateur iOS en CI. Sur iPhone et iPad, essayer le refus des permissions, les écouteurs Bluetooth, les interruptions, les changements de sortie, l’export local et le partage AirDrop.
 - [ ] Confronter les sorties à Dorico et MuseScore sur un corpus fabriqué. Contrôler chaque instrument, les changements d’octave, les tonalités et les durées, y compris les échanges MusicXML dans les deux sens.
