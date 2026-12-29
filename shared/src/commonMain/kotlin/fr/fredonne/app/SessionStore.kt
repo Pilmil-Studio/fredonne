@@ -81,8 +81,24 @@ class ScoreAutosaver(
 
     private var preserveUnreadableSession = false
 
-    /** Reprise au démarrage. Une session sans identifiant reprend celui d'une entrée identique. */
-    fun restore(): CurrentScore? {
+    /**
+     * Reprise au démarrage. [unsaved] est la version que le disque a refusée avant la recréation
+     * de l'écran : elle l'emporte sur celle, périmée, du disque.
+     */
+    fun restore(unsaved: String? = null): CurrentScore? {
+        val onDisk = restoreFromDisk()
+        val kept = unsaved?.let {
+            try {
+                CurrentScore(EditorSessionCodec.decodeScoreId(it), EditorSessionCodec.decode(it))
+            } catch (_: Exception) {
+                null
+            }
+        }
+        return kept ?: onDisk
+    }
+
+    /** Une session sans identifiant reprend celui d'une entrée identique. */
+    private fun restoreFromDisk(): CurrentScore? {
         val current = session.loadScore()
         if (current == null) {
             preserveUnreadableSession = session.lastReadFailed
@@ -151,11 +167,11 @@ class ScoreAutosaver(
         session.save(current.state, current.id)
         return AutosaveResult(current, saved = false)
     }
-
-    /** L'exemple intact et sans titre se recharge à volonté : il n'encombre pas la bibliothèque. */
-    private fun EditorState.isWorthKeeping(): Boolean = title.isNotBlank() ||
-        (melody.measures.any { it.events.isNotEmpty() } && melody != EditorState.sampleMelody())
 }
+
+/** L'exemple intact et sans titre se recharge à volonté : il n'encombre pas la bibliothèque. */
+internal fun EditorState.isWorthKeeping(): Boolean = title.isNotBlank() ||
+    (melody.measures.any { it.events.isNotEmpty() } && melody != EditorState.sampleMelody())
 
 /**
  * Sérialise les mutations de session (sauvegarde, changement, renommage, suppression, restauration)

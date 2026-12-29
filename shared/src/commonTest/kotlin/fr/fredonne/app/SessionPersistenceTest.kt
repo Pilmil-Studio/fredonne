@@ -361,6 +361,53 @@ class SessionPersistenceTest {
     }
 
     @Test
+    fun `apres recreation sur disque plein la derniere version n est pas perdue`() {
+        val session = FakeSessionStore()
+        val library = FakeLibraryStore()
+        var full = false
+        val disk = object : SessionStore by session {
+            override fun write(text: String) {
+                check(!full) { "disque plein" }
+                session.write(text)
+            }
+        }
+        val first = ScoreAutosaver(SessionRepository(disk), ScoreLibraryRepository(library))
+        val saved = first.save(CurrentScore(null, draft())).score
+        val edited = saved.state.copy(tempoBpm = 72)
+
+        full = true
+        assertFalse(first.save(saved.copy(state = edited)).saved)
+
+        // Activité recréée, puis de la place se libère : le réessai annonce « Enregistré ».
+        val second = ScoreAutosaver(SessionRepository(disk), ScoreLibraryRepository(library))
+        val kept = unsavedSession(CurrentScore(saved.id, edited), lastWriteFailed = true)
+        val restored = assertNotNull(second.restore(kept))
+        full = false
+        val retry = second.save(restored)
+
+        assertTrue(retry.saved)
+        assertEquals(saved.id, retry.score.id)
+        assertEquals(72, retry.score.state.tempoBpm)
+        assertEquals(72, assertNotNull(autosaver(session, library).restore()).state.tempoBpm)
+        assertTrue(library.files.getValue(assertNotNull(saved.id)).contains("tempo\t72"))
+    }
+
+    @Test
+    fun `rien n est garde hors du disque sans echec ni contenu`() {
+        assertNull(unsavedSession(CurrentScore("score_1", draft()), lastWriteFailed = false))
+        assertNull(unsavedSession(CurrentScore(null, EditorState()), lastWriteFailed = true))
+    }
+
+    @Test
+    fun `une copie illisible laisse reprendre la session du disque`() {
+        val session = FakeSessionStore()
+        val library = FakeLibraryStore()
+        val saved = autosaver(session, library).save(CurrentScore(null, draft())).score
+
+        assertEquals(saved.id, autosaver(session, library).restore("abime")?.id)
+    }
+
+    @Test
     fun `un echec de lecture au demarrage n empeche pas d ouvrir une partition de la bibliotheque`() {
         val session = FakeSessionStore(EditorSessionCodec.encode(draft(tempo = 90))).apply { failReads = 1 }
         val library = FakeLibraryStore()

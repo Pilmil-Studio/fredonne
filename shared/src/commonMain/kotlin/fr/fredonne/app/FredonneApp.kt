@@ -183,6 +183,7 @@ fun FredonneApp(
     var lastSavedSnapshot by remember { mutableStateOf<EditorState?>(state.withoutTransientState()) }
     var lastWriteFailed by rememberSaveable { mutableStateOf(false) }
     var showSaveError by rememberSaveable { mutableStateOf(false) }
+    var keptSession by rememberSaveable { mutableStateOf<String?>(null) }
     var showSavedBriefly by remember { mutableStateOf(false) }
     var showLibraryScreen by rememberSaveable { mutableStateOf(false) }
     var readingMode by rememberSaveable { mutableStateOf(initialReadingMode) }
@@ -300,7 +301,7 @@ fun FredonneApp(
             return@LaunchedEffect
         }
         sessionCoordinator.withLock {
-            val restored = withContext(ioDispatcher) { autosaver.restore() }
+            val restored = withContext(ioDispatcher) { autosaver.restore(keptSession) }
             if (restored != null) {
                 currentScoreId = restored.id
                 state = restored.state
@@ -334,6 +335,11 @@ fun FredonneApp(
             hasUnsavedChanges = persistable != lastSavedSnapshot,
             lastWriteFailed = lastWriteFailed,
         )
+    }
+
+    // L'éditeur ne survit pas à une rotation : sans cette copie, une écriture refusée perdrait la version à l'écran.
+    LaunchedEffect(persistable, currentScoreId, lastWriteFailed, isRestoring) {
+        if (!isRestoring) keptSession = unsavedSession(CurrentScore(currentScoreId, state), lastWriteFailed)
     }
 
     LaunchedEffect(persistable, onboarded, isRestoring) {
