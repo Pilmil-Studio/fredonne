@@ -408,6 +408,55 @@ class SessionPersistenceTest {
     }
 
     @Test
+    fun `une ecriture refusee a l arrivee garde la partition quittee`() {
+        val session = FakeSessionStore()
+        val library = FakeLibraryStore()
+        var refused: String? = null
+        val shelf = object : ScoreLibraryStore by library {
+            override fun write(id: String, text: String) {
+                check(id != refused) { "disque plein" }
+                library.write(id, text)
+            }
+        }
+        val autosaver = autosaver(session, shelf)
+        val origin = autosaver.save(CurrentScore(null, draft(72))).score
+        val target = autosaver.save(CurrentScore("score_b", draft(120))).score
+        autosaver.save(origin)
+        val targetText = library.files.getValue("score_b")
+
+        refused = "score_b"
+        val result = autosaver.switch(origin, target.copy(state = target.state.copy(tempoBpm = 60)))
+
+        assertFalse(result.saved)
+        assertEquals(origin, result.score)
+        assertEquals(origin, autosaver(session, shelf).restore())
+        assertEquals(targetText, library.files.getValue("score_b"))
+    }
+
+    @Test
+    fun `une prise silencieuse ou annulee apres coup laisse la partition enregistree intacte`() {
+        val session = FakeSessionStore()
+        val library = FakeLibraryStore()
+        val autosaver = autosaver(session, library)
+        val saved = autosaver.save(CurrentScore(null, draft())).score
+        val before = library.files.getValue(assertNotNull(saved.id))
+
+        val silence = transcribeHumSamples(FloatArray(16_000), 90, TimeSignature(4, 4), saved.state.melody.key)
+        assertEquals(HumTranscriptionOutcome.Silent, silence)
+
+        // Prise appliquée puis annulée : le disque retrouve exactement l'ancienne version.
+        val take = EditorState.defaultMelody().copy(
+            measures = listOf(Measure(listOf(Note(Pitch(Step.B, 4), Durations.HALF)))),
+        )
+        val applied = saved.state.applyTranscribedMelody(take)
+        autosaver.save(saved.copy(state = applied))
+        autosaver.save(saved.copy(state = applied.undo()))
+
+        assertEquals(before, library.files.getValue(saved.id!!))
+        assertEquals(saved.state.melody, autosaver(session, library).restore()?.state?.melody)
+    }
+
+    @Test
     fun `un echec de lecture au demarrage n empeche pas d ouvrir une partition de la bibliotheque`() {
         val session = FakeSessionStore(EditorSessionCodec.encode(draft(tempo = 90))).apply { failReads = 1 }
         val library = FakeLibraryStore()
