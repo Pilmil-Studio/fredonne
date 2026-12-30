@@ -3,6 +3,7 @@ package fr.fredonne.app
 import fr.fredonne.core.music.AudioMelodyTranscriber
 import fr.fredonne.core.music.AudioPitchDetector
 import fr.fredonne.core.music.Fraction
+import fr.fredonne.core.music.HumSegmentation
 import fr.fredonne.core.music.HumSensitivity
 import fr.fredonne.core.music.Instrument
 import fr.fredonne.core.music.Interval
@@ -142,14 +143,17 @@ internal enum class HumMinNote(
 
 internal class HumAnalysis(
     private val initialBpm: Int,
-    private val quantize: (HumGrid, Int, HumSensitivity, Int) -> HumTranscriptionOutcome,
+    private val initialKey: Key,
+    private val quantize: (HumGrid, Int, Key, HumSensitivity, HumSegmentation, Int) -> HumTranscriptionOutcome,
 ) {
     fun transcribe(
         grid: HumGrid,
         bpm: Int = initialBpm,
         sensitivity: HumSensitivity = HumSensitivity.NORMAL,
         minSegmentFrames: Int = 3,
-    ): HumTranscriptionOutcome = quantize(grid, bpm, sensitivity, minSegmentFrames)
+        key: Key = initialKey,
+        segmentation: HumSegmentation = HumSegmentation.STANDARD,
+    ): HumTranscriptionOutcome = quantize(grid, bpm, key, sensitivity, segmentation, minSegmentFrames)
 }
 
 internal fun transcribeHumSamples(
@@ -168,20 +172,21 @@ internal fun analyzeHumSamples(
     key: Key,
     sampleRate: Int = HUM_SAMPLE_RATE,
 ): HumAnalysis {
-    if (samples.size < MIN_HUM_SAMPLES) return HumAnalysis(bpm) { _, _, _, _ -> HumTranscriptionOutcome.TooShort }
-    if (isHumAudioSilent(samples)) return HumAnalysis(bpm) { _, _, _, _ -> HumTranscriptionOutcome.Silent }
+    if (samples.size < MIN_HUM_SAMPLES) return HumAnalysis(bpm, key) { _, _, _, _, _, _ -> HumTranscriptionOutcome.TooShort }
+    if (isHumAudioSilent(samples)) return HumAnalysis(bpm, key) { _, _, _, _, _, _ -> HumTranscriptionOutcome.Silent }
 
     val transcriber = AudioMelodyTranscriber(AudioPitchDetector(sampleRate = sampleRate))
     val estimates = transcriber.estimatePcm(samples)
-    return HumAnalysis(bpm) { grid, selectedBpm, sensitivity, minFrames ->
+    return HumAnalysis(bpm, key) { grid, selectedBpm, selectedKey, sensitivity, segmentation, minFrames ->
         val result = transcriber.transcribeEstimatesWithStatus(
             estimates = estimates,
             bpm = selectedBpm,
             time = time,
-            key = key,
+            key = selectedKey,
             grid = grid.duration,
             sensitivity = sensitivity,
             minSegmentFrames = minFrames,
+            segmentation = segmentation,
         )
         when (result.status) {
             MelodyTranscriptionStatus.UNRELIABLE -> HumTranscriptionOutcome.Unreliable(

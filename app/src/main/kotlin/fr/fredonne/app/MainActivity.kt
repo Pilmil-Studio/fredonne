@@ -10,6 +10,7 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import kotlinx.coroutines.Dispatchers
@@ -19,12 +20,13 @@ class MainActivity : ComponentActivity() {
 
     private var pendingImport by mutableStateOf<ImportedFile?>(null)
     private var incomingUri by mutableStateOf<Uri?>(null)
+    private var quickHumTrigger by mutableIntStateOf(0)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
         if (savedInstanceState == null) {
-            incomingUri = extractUri(intent)
+            handleLaunchIntent(intent)
         }
         setContent {
             val uri = incomingUri
@@ -41,6 +43,8 @@ class MainActivity : ComponentActivity() {
                     onIncomingImportConsumed = { consumed ->
                         if (pendingImport === consumed) pendingImport = null
                     },
+                    initialQuickHumTrigger = quickHumTrigger,
+                    onQuickHumConsumed = { quickHumTrigger = 0 },
                 )
             }
         }
@@ -48,7 +52,26 @@ class MainActivity : ComponentActivity() {
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
-        incomingUri = extractUri(intent)
+        setIntent(intent)
+        handleLaunchIntent(intent)
+    }
+
+    private fun handleLaunchIntent(intent: Intent?) {
+        if (intent?.action == FredonneHumWidgetProvider.ACTION_QUICK_HUM) {
+            quickHumTrigger++
+            return
+        }
+        val uri = extractUri(intent)
+        if (uri != null) {
+            incomingUri = uri
+            return
+        }
+        if (intent?.action == Intent.ACTION_SEND) {
+            val sharedText = intent.getStringExtra(Intent.EXTRA_TEXT)?.trim()
+            if (!sharedText.isNullOrEmpty() && sharedText.toByteArray().size <= MAX_IMPORT_FILE_BYTES) {
+                pendingImport = ImportedFile(fileName = "partage.abc", bytes = sharedText.toByteArray())
+            }
+        }
     }
 
     @Suppress("DEPRECATION")

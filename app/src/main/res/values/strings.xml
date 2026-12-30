@@ -1,4 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">Fredonne</string>
+    <string name="widget_hum_label">Fredonner</string>
+    <string name="widget_hum_kicker">DICTÉE LOCALE</string>
+    <string name="widget_hum_description">Ouvrir la dictée mélodique en un appui</string>
 </resources>

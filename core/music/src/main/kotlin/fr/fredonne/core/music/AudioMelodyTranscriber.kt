@@ -24,6 +24,17 @@ enum class HumSensitivity(
     TOLERANT(0.76, 0.40, 0.35, 0.50, 0.38, 0.60),
 }
 
+/** Stratégie de découpage en notes distinctes (recalculable sans rechanter). */
+enum class HumSegmentation(
+    val pitchToleranceSemitones: Double,
+    val splitRepeatedOnsets: Boolean,
+    val bridgeSingleGap: Boolean,
+) {
+    PRECISE(0.30, splitRepeatedOnsets = true, bridgeSingleGap = false),
+    STANDARD(0.42, splitRepeatedOnsets = false, bridgeSingleGap = false),
+    LEGATO(0.60, splitRepeatedOnsets = false, bridgeSingleGap = true),
+}
+
 /** Résultat détaillé d'une transcription mélodique réutilisant les [PitchEstimate] calculées. */
 data class MelodyTranscriptionResult(
     val melody: Melody,
@@ -92,10 +103,12 @@ class AudioMelodyTranscriber(
 
     fun estimatePcm(pcm: FloatArray, frameSize: Int = 1024): List<PitchEstimate> {
         require(frameSize > 0 && hopSizeSamples > 0)
-        val estimates = mutableListOf<PitchEstimate>()
+        val count = if (pcm.size >= frameSize) ((pcm.size - frameSize) / hopSizeSamples) + 1 else 0
+        val estimates = ArrayList<PitchEstimate>(count)
+        val slice = FloatArray(frameSize)
         var offset = 0
         while (offset + frameSize <= pcm.size) {
-            val slice = pcm.copyOfRange(offset, offset + frameSize)
+            pcm.copyInto(slice, destinationOffset = 0, startIndex = offset, endIndex = offset + frameSize)
             estimates += detector.estimate(slice)
             offset += hopSizeSamples
         }
@@ -122,6 +135,7 @@ class AudioMelodyTranscriber(
         grid: Fraction = Fraction.of(1, 8),
         sensitivity: HumSensitivity = HumSensitivity.NORMAL,
         minSegmentFrames: Int = MIN_SEGMENT_FRAMES,
+        segmentation: HumSegmentation = HumSegmentation.STANDARD,
     ): MelodyTranscriptionResult {
         if (estimates.isEmpty()) {
             return MelodyTranscriptionResult(Melody(key, time, emptyList()), MelodyTranscriptionStatus.EMPTY)
@@ -139,31 +153,51 @@ class AudioMelodyTranscriber(
                 -1
             }
         }
+        if (segmentation.bridgeSingleGap && smoothedMidi.size >= 3) {
+            for (i in 1 until smoothedMidi.lastIndex) {
+                if (smoothedMidi[i] < 0 && smoothedMidi[i - 1] >= 0 && smoothedMidi[i - 1] == smoothedMidi[i + 1]) {
+                    smoothedMidi[i] = smoothedMidi[i - 1]
+                }
+            }
+        }
 
-        // 2. Découpage en segments (notes / silences) avec tolérance au vibrato
+        // 2. Découpage en segments (notes / silences) avec tolérance au vibrato et détection d'attaques répétées
         val segments = mutableListOf<RawSegment>()
         var currentMidi: Int? = if (smoothedMidi[0] >= 0) smoothedMidi[0] else null
         var currentCount = 1
         var confSum = if (currentMidi != null) estimates[0].confidence else 0.0
+        var segmentPeakRms = if (currentMidi != null) estimates[0].rms else 0.0
+        var dippedBelowOnset = false
 
         for (i in 1 until smoothedMidi.size) {
             val m = if (smoothedMidi[i] >= 0) smoothedMidi[i] else null
-            val sameState = when {
+            val rms = estimates[i].rms
+            val reattack = segmentation.splitRepeatedOnsets &&
+                currentMidi != null && m == currentMidi &&
+                currentCount >= minFrames &&
+                dippedBelowOnset && rms >= segmentPeakRms * 0.72
+            val sameState = !reattack && when {
                 currentMidi == null && m == null -> true
                 currentMidi != null && m != null -> {
                     val est = estimates[i].midiFloat
-                    m == currentMidi || (est != null && abs(est - currentMidi) < 0.42)
+                    m == currentMidi || (est != null && abs(est - currentMidi) < segmentation.pitchToleranceSemitones)
                 }
                 else -> false
             }
             if (sameState) {
                 currentCount++
-                if (m != null) confSum += estimates[i].confidence
+                if (m != null) {
+                    confSum += estimates[i].confidence
+                    if (rms > segmentPeakRms) segmentPeakRms = rms
+                    if (rms < segmentPeakRms * 0.45) dippedBelowOnset = true
+                }
             } else {
                 segments += RawSegment(currentMidi, currentCount, if (currentMidi != null) confSum / currentCount else 1.0)
                 currentMidi = m
                 currentCount = 1
                 confSum = if (m != null) estimates[i].confidence else 0.0
+                segmentPeakRms = if (m != null) rms else 0.0
+                dippedBelowOnset = false
             }
         }
         segments += RawSegment(currentMidi, currentCount, if (currentMidi != null) confSum / currentCount else 1.0)
