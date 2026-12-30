@@ -16,6 +16,7 @@ data class MetronomeBeat(
     val measureBeat: Int,
     val isAccent: Boolean,
     val timestampMs: Long,
+    val isSubAccent: Boolean = false,
 )
 
 /**
@@ -55,6 +56,13 @@ object MetronomeEngine {
             timeSignature.beats
         }
 
+        val subAccentBeats = buildSet {
+            var acc = 1
+            for (g in timeSignature.effectiveGrouping) {
+                if (acc > 1 && acc <= beatsPerBar) add(acc)
+                acc += g
+            }
+        }
         val intervalMs = beatIntervalMs(bpm)
         val totalBeats = barCount * beatsPerBar
 
@@ -65,6 +73,7 @@ object MetronomeEngine {
                 measureBeat = measureBeat,
                 isAccent = measureBeat == 1,
                 timestampMs = (index * intervalMs).roundToLong(),
+                isSubAccent = measureBeat in subAccentBeats,
             )
         }
     }
