@@ -22,7 +22,7 @@ object MusicXmlCodec {
         title: String = "Mélodie Fredonne",
         lowerVoice: Melody? = null,
     ): String {
-        val divisions = DEFAULT_DIVISIONS
+        val divisions = computeDivisions(melody, lowerVoice)
         val partName = instrumentPartName(instrument)
         val sb = StringBuilder()
 
@@ -57,13 +57,48 @@ object MusicXmlCodec {
             sb.appendLine("""    </score-part>""")
         }
         sb.appendLine("""  </part-list>""")
-        appendPart(sb, "P1", melody, instrument, divisions)
-        if (lowerVoice != null) appendPart(sb, "P2", lowerVoice, instrument, divisions)
+        appendPart(sb, "P1", melody, instrument, divisions, isLowerVoice = false)
+        if (lowerVoice != null) appendPart(sb, "P2", lowerVoice, instrument, divisions, isLowerVoice = true)
         sb.append("""</score-partwise>""")
         return sb.toString()
     }
 
-    private fun appendPart(sb: StringBuilder, partId: String, voice: Melody, instrument: Instrument?, divisions: Int) {
+    private fun computeDivisions(melody: Melody, lowerVoice: Melody?): Int {
+        fun gcd(a: Long, b: Long): Long {
+            var x = kotlin.math.abs(a)
+            var y = kotlin.math.abs(b)
+            while (y != 0L) {
+                val t = x % y
+                x = y
+                y = t
+            }
+            return x.coerceAtLeast(1L)
+        }
+        fun lcm(a: Long, b: Long): Long {
+            val g = gcd(a, b)
+            val div = a / g
+            return if (b > 60_480L / div) 60_480L else div * b
+        }
+        var divs = DEFAULT_DIVISIONS.toLong()
+        val allMeasures = melody.measures + lowerVoice?.measures.orEmpty()
+        for (measure in allMeasures) {
+            for (event in measure.events) {
+                val quarterRatio = event.length * Fraction.of(4)
+                divs = lcm(divs, quarterRatio.denominator)
+                if (divs >= 60_480L) return 60_480
+            }
+        }
+        return divs.toInt()
+    }
+
+    private fun appendPart(
+        sb: StringBuilder,
+        partId: String,
+        voice: Melody,
+        instrument: Instrument?,
+        divisions: Int,
+        isLowerVoice: Boolean = false,
+    ) {
         val writtenMelody = if (instrument != null && instrument.transposition != Interval.UNISON) {
             voice.transposed(-instrument.transposition).respellPractical()
         } else {
@@ -93,7 +128,11 @@ object MusicXmlCodec {
                 sb.appendLine("""          <beats>${writtenMelody.time.beats}</beats>""")
                 sb.appendLine("""          <beat-type>${writtenMelody.time.unit}</beat-type>""")
                 sb.appendLine("""        </time>""")
-                val clef = Clef.resolveFor(writtenMelody, instrument)
+                val clef = if (isLowerVoice) {
+                    Clef.resolveForLowerVoice(writtenMelody, instrument)
+                } else {
+                    Clef.resolveFor(writtenMelody, instrument)
+                }
                 sb.appendLine("""        <clef>""")
                 sb.appendLine("""          <sign>${clef.sign}</sign>""")
                 sb.appendLine("""          <line>${clef.line}</line>""")
@@ -114,6 +153,31 @@ object MusicXmlCodec {
                     sb.appendLine("""        </transpose>""")
                 }
                 sb.appendLine("""      </attributes>""")
+                if (writtenMelody.time.grouping.isNotEmpty()) {
+                    sb.appendLine("""      <!-- fredonne-grouping:${writtenMelody.time.grouping.joinToString(",")} -->""")
+                }
+            } else {
+                val timeOverride = measure.metricModulation?.newTimeSignature ?: measure.timeSignatureOverride
+                if (timeOverride != null) {
+                    sb.appendLine("""      <attributes>""")
+                    sb.appendLine("""        <time>""")
+                    sb.appendLine("""          <beats>${timeOverride.beats}</beats>""")
+                    sb.appendLine("""          <beat-type>${timeOverride.unit}</beat-type>""")
+                    sb.appendLine("""        </time>""")
+                    sb.appendLine("""      </attributes>""")
+                    if (timeOverride.grouping.isNotEmpty()) {
+                        sb.appendLine("""      <!-- fredonne-grouping:${timeOverride.grouping.joinToString(",")} -->""")
+                    }
+                }
+            }
+
+            measure.metricModulation?.let { mod ->
+                sb.appendLine("""      <!-- fredonne-mod:${mod.previousValue.numerator}/${mod.previousValue.denominator}=${mod.nextValue.numerator}/${mod.nextValue.denominator} -->""")
+                sb.appendLine("""      <direction placement="above">""")
+                sb.appendLine("""        <direction-type>""")
+                sb.appendLine("""          <words>${escapeXml(mod.asciiLabel())}</words>""")
+                sb.appendLine("""        </direction-type>""")
+                sb.appendLine("""      </direction>""")
             }
 
             if (!measure.rehearsalMark.isNullOrBlank()) {
@@ -169,30 +233,42 @@ object MusicXmlCodec {
                 }
                 val tuplet = event.tuplet
                 if (tuplet != null) {
+                    val totalFactor = tuplet.factor
                     sb.appendLine("""        <time-modification>""")
-                    sb.appendLine("""          <actual-notes>${tuplet.actual}</actual-notes>""")
-                    sb.appendLine("""          <normal-notes>${tuplet.normal}</normal-notes>""")
+                    sb.appendLine("""          <actual-notes>${totalFactor.denominator}</actual-notes>""")
+                    sb.appendLine("""          <normal-notes>${totalFactor.numerator}</normal-notes>""")
                     sb.appendLine("""        </time-modification>""")
                 }
-                if (event is Note) {
-                    val hasArticulations = event.breathMark || event.articulation != Articulation.NONE
-                    val hasNotations = isTieStop || isTieStart || event.slurStart || event.slurEnd || hasArticulations
-                    if (hasNotations) {
+                val hasTupletNotations = tuplet != null
+                if (event is Note || hasTupletNotations) {
+                    val hasArticulations = event is Note && (event.breathMark || event.articulation != Articulation.NONE)
+                    val hasNoteNotations = event is Note && (isTieStop || isTieStart || event.slurStart || event.slurEnd || hasArticulations)
+                    if (hasNoteNotations || hasTupletNotations) {
                         sb.appendLine("""        <notations>""")
-                        if (isTieStop) sb.appendLine("""          <tied type="stop"/>""")
-                        if (isTieStart) sb.appendLine("""          <tied type="start"/>""")
-                        if (event.slurStart) sb.appendLine("""          <slur type="start" number="1"/>""")
-                        if (event.slurEnd) sb.appendLine("""          <slur type="stop" number="1"/>""")
-                        if (hasArticulations) {
-                            sb.appendLine("""          <articulations>""")
-                            if (event.breathMark) sb.appendLine("""            <breath-mark/>""")
-                            when (event.articulation) {
-                                Articulation.STACCATO -> sb.appendLine("""            <staccato/>""")
-                                Articulation.TENUTO -> sb.appendLine("""            <tenuto/>""")
-                                Articulation.ACCENT -> sb.appendLine("""            <accent/>""")
-                                Articulation.NONE -> Unit
+                        if (event is Note) {
+                            if (isTieStop) sb.appendLine("""          <tied type="stop"/>""")
+                            if (isTieStart) sb.appendLine("""          <tied type="start"/>""")
+                            if (event.slurStart) sb.appendLine("""          <slur type="start" number="1"/>""")
+                            if (event.slurEnd) sb.appendLine("""          <slur type="stop" number="1"/>""")
+                            if (hasArticulations) {
+                                sb.appendLine("""          <articulations>""")
+                                if (event.breathMark) sb.appendLine("""            <breath-mark/>""")
+                                when (event.articulation) {
+                                    Articulation.STACCATO -> sb.appendLine("""            <staccato/>""")
+                                    Articulation.TENUTO -> sb.appendLine("""            <tenuto/>""")
+                                    Articulation.ACCENT -> sb.appendLine("""            <accent/>""")
+                                    Articulation.NONE -> Unit
+                                }
+                                sb.appendLine("""          </articulations>""")
                             }
-                            sb.appendLine("""          </articulations>""")
+                        }
+                        if (tuplet != null) {
+                            tuplet.chainOuterToInner().forEachIndexed { levelIdx, level ->
+                                sb.appendLine("""          <tuplet type="start" number="${levelIdx + 1}">""")
+                                sb.appendLine("""            <tuplet-actual><tuplet-number>${level.actual}</tuplet-number></tuplet-actual>""")
+                                sb.appendLine("""            <tuplet-normal><tuplet-number>${level.normal}</tuplet-number></tuplet-normal>""")
+                                sb.appendLine("""          </tuplet>""")
+                            }
                         }
                         sb.appendLine("""        </notations>""")
                     }
@@ -273,7 +349,9 @@ object MusicXmlCodec {
         val measureBlocks = Regex("""<measure\b[^>]*>([\s\S]*?)</measure>""").findAll(xml).toList()
         val parsedMeasures = mutableListOf<Measure>()
 
-        for (mMatch in measureBlocks) {
+        var initialGrouping: List<Int> = emptyList()
+        var pendingMeasureTimeOverride: TimeSignature? = null
+        measureBlocks.forEachIndexed { mIdx, mMatch ->
             val mContent = mMatch.groupValues[1]
 
             // Attributs globaux s'ils sont présents dans cette mesure
@@ -286,12 +364,36 @@ object MusicXmlCodec {
             Regex("""<mode>\s*([a-zA-Z]+)\s*</mode>""").find(mContent)?.let {
                 mode = if (it.groupValues[1].lowercase() == "minor") Mode.MINOR else Mode.MAJOR
             }
-            Regex("""<beats>\s*(\d+)\s*</beats>""").find(mContent)?.let {
-                beats = it.groupValues[1].toIntOrNull()?.coerceAtLeast(1) ?: beats
+            val parsedGrouping = Regex("""<!--\s*fredonne-grouping:([\d,]+)\s*-->""").find(mContent)
+                ?.groupValues?.get(1)
+                ?.split(',')
+                ?.mapNotNull { it.toIntOrNull()?.takeIf { g -> g > 0 } }
+                .orEmpty()
+            val measureBeats = Regex("""<beats>\s*(\d+)\s*</beats>""").find(mContent)
+                ?.groupValues?.get(1)?.toIntOrNull()?.coerceAtLeast(1)
+            val measureBeatType = Regex("""<beat-type>\s*(\d+)\s*</beat-type>""").find(mContent)
+                ?.groupValues?.get(1)?.toIntOrNull()?.takeIf { it in setOf(1, 2, 4, 8, 16, 32, 64) }
+            if (mIdx == 0) {
+                if (measureBeats != null) beats = measureBeats
+                if (measureBeatType != null) beatType = measureBeatType
+                if (parsedGrouping.sum() == beats) initialGrouping = parsedGrouping
+                pendingMeasureTimeOverride = null
+            } else if (measureBeats != null || measureBeatType != null) {
+                val nextBeats = measureBeats ?: beats
+                val nextUnit = measureBeatType ?: beatType
+                val safeGrouping = if (parsedGrouping.sum() == nextBeats) parsedGrouping else emptyList()
+                pendingMeasureTimeOverride = TimeSignature(nextBeats, nextUnit, safeGrouping)
+            } else {
+                pendingMeasureTimeOverride = null
             }
-            Regex("""<beat-type>\s*(\d+)\s*</beat-type>""").find(mContent)?.let {
-                val u = it.groupValues[1].toIntOrNull() ?: beatType
-                if (u in setOf(1, 2, 4, 8, 16, 32, 64)) beatType = u
+            val parsedMod = Regex("""<!--\s*fredonne-mod:(\d+)/(\d+)=(\d+)/(\d+)\s*-->""").find(mContent)?.let { mm ->
+                val pn = mm.groupValues[1].toLongOrNull() ?: return@let null
+                val pd = mm.groupValues[2].toLongOrNull()?.takeIf { it > 0 } ?: return@let null
+                val nn = mm.groupValues[3].toLongOrNull() ?: return@let null
+                val nd = mm.groupValues[4].toLongOrNull()?.takeIf { it > 0 } ?: return@let null
+                if (pn > 0 && nn > 0) {
+                    MetricModulation(Fraction.of(pn, pd), Fraction.of(nn, nd), pendingMeasureTimeOverride)
+                } else null
             }
             Regex("""<transpose>([\s\S]*?)</transpose>""").find(mContent)?.let { tMatch ->
                 val tBlock = tMatch.groupValues[1]
@@ -334,14 +436,36 @@ object MusicXmlCodec {
                 if (Regex("""<chord\s*/?>""").containsMatchIn(nContent)) continue
                 if (Regex("""<grace\b""").containsMatchIn(nContent)) continue
 
-                val actualNotes = Regex("""<actual-notes>\s*(\d+)\s*</actual-notes>""")
-                    .find(nContent)?.groupValues?.get(1)?.toIntOrNull()
-                val normalNotes = Regex("""<normal-notes>\s*(\d+)\s*</normal-notes>""")
-                    .find(nContent)?.groupValues?.get(1)?.toIntOrNull()
-                val tuplet = if (actualNotes != null && normalNotes != null && actualNotes > 0 && normalNotes > 0) {
-                    Tuplet(actualNotes, normalNotes)
+                val nestedLevels = Regex("""<tuplet\b([^>]*)>([\s\S]*?)</tuplet>""")
+                    .findAll(nContent)
+                    .mapNotNull { tMatch ->
+                        val attrs = tMatch.groupValues[1]
+                        val body = tMatch.groupValues[2]
+                        val actual = Regex("""<tuplet-actual>[\s\S]*?<tuplet-number>\s*(\d+)\s*</tuplet-number>""")
+                            .find(body)?.groupValues?.get(1)?.toIntOrNull()?.takeIf { it > 0 } ?: return@mapNotNull null
+                        val normal = Regex("""<tuplet-normal>[\s\S]*?<tuplet-number>\s*(\d+)\s*</tuplet-number>""")
+                            .find(body)?.groupValues?.get(1)?.toIntOrNull()?.takeIf { it > 0 } ?: return@mapNotNull null
+                        val num = Regex("""number\s*=\s*["'](\d+)["']""").find(attrs)?.groupValues?.get(1)?.toIntOrNull() ?: 1
+                        Triple(num, actual, normal)
+                    }
+                    .sortedBy { it.first }
+                    .toList()
+                val tuplet = if (nestedLevels.isNotEmpty()) {
+                    var acc: Tuplet? = null
+                    for ((_, a, n) in nestedLevels.take(Tuplet.MAX_NESTING_DEPTH)) {
+                        acc = Tuplet(a, n, parent = acc)
+                    }
+                    acc
                 } else {
-                    null
+                    val actualNotes = Regex("""<actual-notes>\s*(\d+)\s*</actual-notes>""")
+                        .find(nContent)?.groupValues?.get(1)?.toIntOrNull()
+                    val normalNotes = Regex("""<normal-notes>\s*(\d+)\s*</normal-notes>""")
+                        .find(nContent)?.groupValues?.get(1)?.toIntOrNull()
+                    if (actualNotes != null && normalNotes != null && actualNotes > 0 && normalNotes > 0) {
+                        Tuplet(actualNotes, normalNotes)
+                    } else {
+                        null
+                    }
                 }
 
                 val typeStr = Regex("""<type>\s*([^<]+?)\s*</type>""").find(nContent)?.groupValues?.get(1)?.trim()
@@ -404,13 +528,15 @@ object MusicXmlCodec {
                 repeatEnd = repeatEnd,
                 voltaEnding = voltaEnding,
                 rehearsalMark = rehearsalMark,
+                metricModulation = parsedMod,
+                timeSignatureOverride = if (parsedMod == null) pendingMeasureTimeOverride else null,
             )
         }
 
         val writtenKey = Key.fromFifths(fifths.coerceIn(-7, 7), mode)
         val writtenMelody = Melody(
             key = writtenKey,
-            time = TimeSignature(beats, beatType),
+            time = TimeSignature(beats, beatType, initialGrouping),
             measures = parsedMeasures.ifEmpty { listOf(Measure(emptyList())) },
         )
 
@@ -511,27 +637,33 @@ object MusicXmlCodec {
         .replace("&amp;", "&")
 
     private fun emitHarmonyXml(sb: StringBuilder, symbol: String) {
-        val m = Regex("""^([A-Ga-g])([#b♯♭]?)(.*?)(?:/([A-Ga-g])([#b♯♭]?))?$""").matchEntire(symbol.trim()) ?: return
-        val rootStep = m.groupValues[1].uppercase()
-        val rootAlter = when (m.groupValues[2]) { "#" , "♯" -> 1; "b", "♭" -> -1; else -> 0 }
-        val kindText = m.groupValues[3]
+        val parsed = parseChordSymbol(symbol) ?: return
+        val rootStep = parsed.rootStep.name
+        val rootAlter = parsed.rootAlter
+        val kindText = parsed.quality
+        val qLower = kindText.lowercase()
         val kind = when {
-            kindText.startsWith("maj7") -> "major-seventh"
-            kindText.startsWith("m7") -> "minor-seventh"
-            kindText.startsWith("m") -> "minor"
-            kindText.startsWith("dim") -> "diminished"
-            kindText.startsWith("sus4") -> "suspended-fourth"
-            kindText.startsWith("sus2") -> "suspended-second"
-            kindText.startsWith("7") -> "dominant"
+            qLower.startsWith("maj7") || kindText.startsWith("M7") || qLower.startsWith("Δ") -> "major-seventh"
+            qLower.startsWith("m7b5") || qLower.startsWith("ø") -> "half-diminished"
+            qLower.startsWith("m7") || qLower.startsWith("min7") -> "minor-seventh"
+            kindText.startsWith("m") && !qLower.startsWith("maj") -> "minor"
+            qLower.startsWith("min") || qLower.startsWith("-") -> "minor"
+            qLower.startsWith("dim7") || qLower.startsWith("°7") -> "diminished-seventh"
+            qLower.startsWith("dim") || qLower.startsWith("°") -> "diminished"
+            qLower.startsWith("aug") || qLower.startsWith("+") -> "augmented"
+            qLower.startsWith("sus4") -> "suspended-fourth"
+            qLower.startsWith("sus2") -> "suspended-second"
+            qLower.startsWith("7") -> "dominant"
+            qLower.startsWith("6") -> "major-sixth"
             else -> "major"
         }
         sb.appendLine("""      <harmony>""")
         sb.appendLine("""        <root><root-step>$rootStep</root-step>${if (rootAlter != 0) "<root-alter>$rootAlter</root-alter>" else ""}</root>""")
         sb.appendLine("""        <kind text="${escapeXml(kindText)}">$kind</kind>""")
-        val bassStep = m.groupValues[4].uppercase()
-        if (bassStep.isNotEmpty()) {
-            val bassAlter = when (m.groupValues[5]) { "#", "♯" -> 1; "b", "♭" -> -1; else -> 0 }
-            sb.appendLine("""        <bass><bass-step>$bassStep</bass-step>${if (bassAlter != 0) "<bass-alter>$bassAlter</bass-alter>" else ""}</bass>""")
+        val bassStep = parsed.bassStep
+        if (bassStep != null) {
+            val bassAlter = parsed.bassAlter
+            sb.appendLine("""        <bass><bass-step>${bassStep.name}</bass-step>${if (bassAlter != 0) "<bass-alter>$bassAlter</bass-alter>" else ""}</bass>""")
         }
         sb.appendLine("""      </harmony>""")
     }
@@ -539,7 +671,7 @@ object MusicXmlCodec {
     private fun parseHarmonyXml(block: String): String? {
         val rootStep = Regex("""<root-step>\s*([A-G])\s*</root-step>""").find(block)?.groupValues?.get(1) ?: return null
         val rootAlter = Regex("""<root-alter>\s*(-?\d+)\s*</root-alter>""").find(block)?.groupValues?.get(1)?.toIntOrNull() ?: 0
-        val rootAcc = when (rootAlter) { 1 -> "#"; -1 -> "b"; else -> "" }
+        val rootAcc = when (rootAlter) { 2 -> "##"; 1 -> "#"; -1 -> "b"; -2 -> "bb"; else -> "" }
         val kindTag = Regex("""<kind\b([^>]*)>([\s\S]*?)</kind>""").find(block)
         val kindText = kindTag?.groupValues?.get(1)
             ?.let { Regex("""text\s*=\s*["']([^"']*)["']""").find(it)?.groupValues?.get(1) }
@@ -548,15 +680,19 @@ object MusicXmlCodec {
             "minor" -> "m"
             "minor-seventh" -> "m7"
             "major-seventh" -> "maj7"
+            "half-diminished" -> "m7b5"
+            "diminished-seventh" -> "dim7"
+            "augmented" -> "aug"
             "dominant" -> "7"
             "diminished" -> "dim"
             "suspended-fourth" -> "sus4"
             "suspended-second" -> "sus2"
+            "major-sixth" -> "6"
             else -> ""
         }
         val bassStep = Regex("""<bass-step>\s*([A-G])\s*</bass-step>""").find(block)?.groupValues?.get(1)
         val bassAlter = Regex("""<bass-alter>\s*(-?\d+)\s*</bass-alter>""").find(block)?.groupValues?.get(1)?.toIntOrNull() ?: 0
-        val bassAcc = when (bassAlter) { 1 -> "#"; -1 -> "b"; else -> "" }
+        val bassAcc = when (bassAlter) { 2 -> "##"; 1 -> "#"; -1 -> "b"; -2 -> "bb"; else -> "" }
         val bass = if (bassStep != null) "/$bassStep$bassAcc" else ""
         return "$rootStep$rootAcc$suffix$bass"
     }

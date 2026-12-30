@@ -6,15 +6,19 @@
 	<array>
 		<dict>
 			<key>CFBundleTypeName</key>
-			<string>Score file (MusicXML, MXL, MIDI, ABC)</string>
+			<string>Score file (MusicXML, MXL, MIDI, ABC, WAV, M4A)</string>
 			<key>LSHandlerRank</key>
 			<string>Alternate</string>
 			<key>LSItemContentTypes</key>
 			<array>
 				<string>com.recordare.musicxml</string>
+				<string>com.recordare.musicxml.uncompressed</string>
 				<string>public.midi-audio</string>
 				<string>public.xml</string>
 				<string>public.plain-text</string>
+				<string>com.microsoft.waveform-audio</string>
+				<string>public.mpeg-4-audio</string>
+				<string>public.audio</string>
 			</array>
 		</dict>
 	</array>

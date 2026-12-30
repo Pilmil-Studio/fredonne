@@ -17,6 +17,8 @@ import platform.Foundation.writeToFile
 import platform.UIKit.UIActivityViewController
 import platform.UIKit.UIDocumentPickerDelegateProtocol
 import platform.UIKit.UIDocumentPickerViewController
+import platform.UIKit.UIPrintInfo
+import platform.UIKit.UIPrintInteractionController
 import platform.UIKit.popoverPresentationController
 import platform.darwin.NSObject
 
@@ -101,6 +103,32 @@ class IosScoreExporter : ScoreExporter {
         activeDelegate = delegate
         picker.delegate = delegate
         rootVc.presentViewController(picker, animated = true, completion = null)
+    }
+
+    override fun printPdf(jobName: String, pdfBytes: ByteArray, onResult: (ExportResult) -> Unit) {
+        val data = pdfBytes.usePinned { pinned ->
+            NSData.create(bytes = pinned.addressOf(0), length = pdfBytes.size.toULong())
+        }
+        val controller = UIPrintInteractionController.sharedPrintController()
+        if (data == null || !UIPrintInteractionController.canPrintData(data)) {
+            onResult(ExportResult.Failed)
+            return
+        }
+        val info = UIPrintInfo.printInfo().apply {
+            this.jobName = jobName
+        }
+        controller.printInfo = info
+        controller.printingItem = data
+        val presented = controller.presentAnimated(true) { _, completed, error ->
+            onResult(
+                when {
+                    error != null -> ExportResult.Failed
+                    completed -> ExportResult.Done()
+                    else -> ExportResult.Cancelled
+                },
+            )
+        }
+        if (!presented) onResult(ExportResult.Failed)
     }
 
     private fun writeTemporaryFiles(files: List<ExportFile>): List<NSURL> {

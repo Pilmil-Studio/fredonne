@@ -6,7 +6,15 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.os.Build
+import android.os.Bundle
+import android.os.CancellationSignal
 import android.os.Environment
+import android.os.ParcelFileDescriptor
+import android.print.PageRange
+import android.print.PrintAttributes
+import android.print.PrintDocumentAdapter
+import android.print.PrintDocumentInfo
+import android.print.PrintManager
 import android.provider.MediaStore
 import android.widget.Toast
 import androidx.activity.compose.LocalActivityResultRegistryOwner
@@ -21,6 +29,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import androidx.core.content.FileProvider
 import java.io.File
+import java.io.FileOutputStream
 
 private data class CreateDocumentRequest(
     val fileName: String,
@@ -150,6 +159,57 @@ class AndroidScoreExporter(
             }
         }
         onLaunchCreateDocument(fileName, mimeType, bytes, onResult)
+    }
+
+    override fun printPdf(jobName: String, pdfBytes: ByteArray, onResult: (ExportResult) -> Unit) {
+        val started = runCatching {
+            val printManager = context.getSystemService(Context.PRINT_SERVICE) as? PrintManager
+                ?: return@runCatching false
+            val adapter = object : PrintDocumentAdapter() {
+                override fun onLayout(
+                    oldAttributes: PrintAttributes?,
+                    newAttributes: PrintAttributes?,
+                    cancellationSignal: CancellationSignal?,
+                    callback: LayoutResultCallback?,
+                    extras: Bundle?,
+                ) {
+                    if (cancellationSignal?.isCanceled == true) {
+                        callback?.onLayoutCancelled()
+                        return
+                    }
+                    val info = PrintDocumentInfo.Builder("$jobName.pdf")
+                        .setContentType(PrintDocumentInfo.CONTENT_TYPE_DOCUMENT)
+                        .setPageCount(PrintDocumentInfo.PAGE_COUNT_UNKNOWN)
+                        .build()
+                    callback?.onLayoutFinished(info, true)
+                }
+
+                override fun onWrite(
+                    pages: Array<out PageRange>?,
+                    destination: ParcelFileDescriptor?,
+                    cancellationSignal: CancellationSignal?,
+                    callback: WriteResultCallback?,
+                ) {
+                    if (destination == null) {
+                        callback?.onWriteFailed(tr("Destination d’impression indisponible.", "Print destination unavailable."))
+                        return
+                    }
+                    runCatching {
+                        FileOutputStream(destination.fileDescriptor).use { out ->
+                            out.write(pdfBytes)
+                            out.flush()
+                        }
+                    }.onSuccess {
+                        callback?.onWriteFinished(arrayOf(PageRange.ALL_PAGES))
+                    }.onFailure { err ->
+                        callback?.onWriteFailed(err.message)
+                    }
+                }
+            }
+            printManager.print(jobName, adapter, PrintAttributes.Builder().build())
+            true
+        }.getOrDefault(false)
+        onResult(if (started) ExportResult.Opened else ExportResult.Failed)
     }
 }
 

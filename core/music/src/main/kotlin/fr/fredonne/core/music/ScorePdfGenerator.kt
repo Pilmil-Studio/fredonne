@@ -41,8 +41,9 @@ object ScorePdfGenerator {
         lowerVoice: Melody? = null,
         options: PdfOptions = PdfOptions(),
         languageCode: String = "fr",
+        capoFret: Int = 0,
     ): ByteArray {
-        val pages = renderPartPages(melody, instrument, tempoBpm, title, lowerVoice, options, languageCode)
+        val pages = renderPartPages(melody, instrument, tempoBpm, title, lowerVoice, options, languageCode, capoFret)
         return buildPdf(pages, options.paperSize)
     }
 
@@ -56,6 +57,7 @@ object ScorePdfGenerator {
         lowerVoice: Melody? = null,
         options: PdfOptions = PdfOptions(),
         languageCode: String = "fr",
+        capoFret: Int = 0,
     ): ByteArray {
         val allPages = mutableListOf<String>()
         for ((part, partMelody) in parts) {
@@ -72,6 +74,7 @@ object ScorePdfGenerator {
                 lowerVoice = shiftedLower,
                 options = options,
                 languageCode = languageCode,
+                capoFret = capoFret,
             )
         }
         return buildPdf(
@@ -84,6 +87,7 @@ object ScorePdfGenerator {
                     null,
                     options,
                     languageCode,
+                    capoFret,
                 )
             },
             options.paperSize,
@@ -98,6 +102,7 @@ object ScorePdfGenerator {
         lowerVoice: Melody?,
         options: PdfOptions,
         languageCode: String = "fr",
+        capoFret: Int = 0,
     ): List<String> {
         val isEnglish = !languageCode.lowercase().startsWith("fr")
         val PAGE_WIDTH = options.paperSize.widthPt
@@ -179,10 +184,15 @@ object ScorePdfGenerator {
         } else {
             ""
         }
-        val metaLine = if (isEnglish) {
-            "Written key: $keyLabel   ·   Time: ${written.time.beats}/${written.time.unit}   ·   Tempo: $tempoBpm BPM$pedalSuffix"
+        val capoSuffix = if (capoFret > 0) {
+            if (isEnglish) "   ·   Capo: fret $capoFret" else "   ·   Capo : case $capoFret"
         } else {
-            "Tonalité écrite : $keyLabel   ·   Mesure : ${written.time.beats}/${written.time.unit}   ·   Tempo : $tempoBpm BPM$pedalSuffix"
+            ""
+        }
+        val metaLine = if (isEnglish) {
+            "Written key: $keyLabel   ·   Time: ${written.time.beats}/${written.time.unit}   ·   Tempo: $tempoBpm BPM$capoSuffix$pedalSuffix"
+        } else {
+            "Tonalité écrite : $keyLabel   ·   Mesure : ${written.time.beats}/${written.time.unit}   ·   Tempo : $tempoBpm BPM$capoSuffix$pedalSuffix"
         }
         drawText(
             sb = content,
@@ -232,7 +242,7 @@ object ScorePdfGenerator {
         val lineSpacing = options.staffScale.lineSpacingPt
         val clef = Clef.resolveFor(written, instrument)
         val staffHeader = StaffHeader(clef, written.key.fifths)
-        val lowerClef = lowerWritten?.let { Clef.resolveFor(it, instrument) }
+        val lowerClef = lowerWritten?.let { Clef.resolveForLowerVoice(it, instrument) }
         val lowerStaffHeader = lowerClef?.let { StaffHeader(it, written.key.fifths) }
         val lowerBottomLineDiatonic = lowerClef?.bottomLinePitch?.diatonic ?: 0
         val bottomLineDiatonic = clef.bottomLinePitch.diatonic
@@ -245,6 +255,7 @@ object ScorePdfGenerator {
         val systems = layoutPrintedSystems(
             measures, clef, lineSpacing, staffUsableWidth - (timeX - MARGIN_X) - 20f, headerBottomY,
             lowerMeasures = lowerWritten?.measures, lowerClef = lowerClef ?: clef,
+            capoFret = capoFret,
         )
         systems.forEachIndexed { sysIdx, system ->
             if (system.startsPage) {
@@ -279,8 +290,13 @@ object ScorePdfGenerator {
                     val y = lowerTopY - line * lineSpacing
                     drawLine(content, MARGIN_X, y, PAGE_WIDTH - MARGIN_X, y, 0.72f, 0.20f, 0.19f, 0.17f)
                 }
-                // Ligne verticale de début de système reliant les deux portées
+                // Ligne verticale de début de système et accolade piano reliant les deux portées
                 drawLine(content, MARGIN_X, systemTopY + 1f, MARGIN_X, lowerBottomLineY - 1f, 1.8f, 0.157f, 0.365f, 0.302f)
+                val midBraceY = (systemTopY + lowerBottomLineY) / 2f
+                val bx = MARGIN_X - 5f
+                content.appendLine("0.157 0.365 0.302 RG 1.2 w")
+                content.appendLine("${fmt(MARGIN_X - 1f)} ${fmt(systemTopY)} m ${fmt(bx - 4f)} ${fmt(systemTopY - 12f)} ${fmt(bx + 1f)} ${fmt(midBraceY + 10f)} ${fmt(bx - 4f)} ${fmt(midBraceY)} c S")
+                content.appendLine("${fmt(bx - 4f)} ${fmt(midBraceY)} m ${fmt(bx + 1f)} ${fmt(midBraceY - 10f)} ${fmt(bx - 4f)} ${fmt(lowerBottomLineY + 12f)} ${fmt(MARGIN_X - 1f)} ${fmt(lowerBottomLineY)} c S")
                 for (mark in lowerStaffHeader.symbols) {
                     drawSymbol(content, mark.symbol, clefX + mark.x * lineSpacing, lowerBottomLineY + mark.y * lineSpacing, lineSpacing)
                 }
@@ -320,9 +336,30 @@ object ScorePdfGenerator {
                 val upperScale = stretch * spec.fill
                 drawVoiceMeasure(
                     content, written, globalMeasureIdx, measure, bottomLineDiatonic, bottomLineY, lineSpacing,
-                    measureStartX, 6f * stretch, upperScale, spec.slots, system.numberY - 3f, system.labelY,
+                    measureStartX, 6f * stretch, upperScale, spec.slots, system.breathY, system.labelY,
+                    chordY = system.chordY, dynamicY = system.dynamicY, capoFret = capoFret,
                     isEnglish = isEnglish,
                 )
+
+                measure.metricModulation?.let { mod ->
+                    drawText(
+                        content,
+                        measureStartX + 22f,
+                        system.numberY,
+                        7.5f,
+                        mod.asciiLabel(),
+                        Font.HELVETICA_BOLD,
+                        0.157f,
+                        0.365f,
+                        0.302f,
+                    )
+                }
+                val changeTime = if (globalMeasureIdx > 0) {
+                    measure.metricModulation?.newTimeSignature ?: measure.timeSignatureOverride
+                } else null
+                if (changeTime != null) {
+                    drawTimeSignature(content, changeTime, measureStartX + 4f, systemTopY, lineSpacing)
+                }
 
                 if (lowerWritten != null && lowerBottomLineY != null) {
                     drawVoiceMeasure(
@@ -330,13 +367,19 @@ object ScorePdfGenerator {
                         lowerBottomLineDiatonic, lowerBottomLineY, lineSpacing,
                         measureStartX, 6f * stretch, stretch * spec.lowerFill, spec.lowerSlots,
                         lowerBottomLineY + 4f * lineSpacing + 8f, null,
+                        chordY = lowerBottomLineY + 4f * lineSpacing + 12f,
+                        dynamicY = lowerBottomLineY - 12f,
+                        capoFret = 0,
                         isEnglish = isEnglish,
                     )
                 }
 
-                // Barre de mesure (reprise, double barre finale ou barre simple) sur chaque portée
+                // Barre de mesure reliant les deux portées (reprise, double barre finale ou barre simple)
                 val isVeryLast = globalMeasureIdx == measures.lastIndex
                 val staves = listOfNotNull(systemTopY to bottomLineY, lowerBottomLineY?.let { (it + 4f * lineSpacing) to it })
+                if (lowerBottomLineY != null && !isVeryLast && !measure.repeatEnd) {
+                    drawLine(content, measureEndX, systemTopY, measureEndX, lowerBottomLineY, 0.9f, 0.12f, 0.11f, 0.10f)
+                }
                 for ((staffTopY, staffBottomY) in staves) {
                     if (measure.repeatStart) {
                         drawLine(content, measureStartX + 1f, staffTopY, measureStartX + 1f, staffBottomY, 2.0f, 0.12f, 0.11f, 0.10f)
@@ -352,7 +395,7 @@ object ScorePdfGenerator {
                     } else if (isVeryLast) {
                         drawLine(content, measureEndX - 3.2f, staffTopY, measureEndX - 3.2f, staffBottomY, 0.8f, 0.12f, 0.11f, 0.10f)
                         drawLine(content, measureEndX, staffTopY, measureEndX, staffBottomY, 2.2f, 0.12f, 0.11f, 0.10f)
-                    } else {
+                    } else if (lowerBottomLineY == null) {
                         drawLine(content, measureEndX, staffTopY, measureEndX, staffBottomY, 0.9f, 0.12f, 0.11f, 0.10f)
                     }
                 }
@@ -466,6 +509,23 @@ object ScorePdfGenerator {
         }
 
         pages.add(content.toString())
+        if (pages.size > 1) {
+            return pages.mapIndexed { idx, pageStream ->
+                val numSb = StringBuilder(pageStream)
+                drawText(
+                    sb = numSb,
+                    x = PAGE_WIDTH - MARGIN_X - 48f,
+                    y = 28f,
+                    size = 7.5f,
+                    text = "Page ${idx + 1} / ${pages.size}",
+                    font = Font.HELVETICA,
+                    r = 0.45f,
+                    g = 0.43f,
+                    b = 0.39f,
+                )
+                numSb.toString()
+            }
+        }
         return pages
     }
 
@@ -484,6 +544,9 @@ object ScorePdfGenerator {
         slots: List<Float>,
         breathY: Float,
         labelY: Float?,
+        chordY: Float = breathY + 2f,
+        dynamicY: Float = (labelY ?: (bottomLineY - 12f)) - (if (labelY != null) 20f else 0f),
+        capoFret: Int = 0,
         isEnglish: Boolean = false,
     ) {
         val stepHalf = lineSpacing / 2f
@@ -608,19 +671,21 @@ object ScorePdfGenerator {
                         }
                     }
 
-                    // Chiffrage d'accord au-dessus de la portée
-                    event.chordSymbol?.takeIf { it.isNotBlank() }?.let { chord ->
-                        drawText(content, cx - 6f, breathY + 2f, 8.5f, chord, Font.HELVETICA_BOLD, 0.157f, 0.365f, 0.302f)
+                    // Chiffrage d'accord au-dessus de la portée (couloir dédié sans collision)
+                    event.chordSymbol?.takeIf { it.isNotBlank() }?.let { rawChord ->
+                        val chord = applyCapoToChordSymbol(rawChord, capoFret)
+                        val w = chordWidth(chord)
+                        drawText(content, (cx - w / 2f).coerceAtLeast(measureStartX + 2f), chordY, 8.5f, chord, Font.HELVETICA_BOLD, 0.157f, 0.365f, 0.302f)
                     }
 
-                    // Nuance (pp..ff) sous la portée
+                    // Nuance (pp..ff) sous les paroles ou la portée
                     event.dynamic?.let { dyn ->
-                        drawText(content, cx - 5f, (labelY ?: (bottomLineY - 12f)) - (if (labelY != null) 20f else 0f), 8.5f, dyn.label, Font.TIMES_ITALIC, 0.12f, 0.11f, 0.10f)
+                        drawText(content, cx - 5f, dynamicY, 8.5f, dyn.label, Font.TIMES_ITALIC, 0.12f, 0.11f, 0.10f)
                     }
 
-                    // Marque de triolet
+                    // Marque de triolet / tuplet imbriqué
                     event.tuplet?.let { tup ->
-                        drawText(content, cx - 2f, bottomLineY + 4f * lineSpacing + 10f, 7.5f, "${tup.actual}", Font.TIMES_ITALIC, 0.12f, 0.11f, 0.10f)
+                        drawText(content, cx - 2f, bottomLineY + 4f * lineSpacing + 10f, 7.5f, tup.displayLabel, Font.TIMES_ITALIC, 0.12f, 0.11f, 0.10f)
                     }
 
                     // Repère de respiration (') au-dessus de la ligne supérieure à droite de la note

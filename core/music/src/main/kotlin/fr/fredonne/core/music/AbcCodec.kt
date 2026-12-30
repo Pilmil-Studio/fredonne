@@ -154,8 +154,10 @@ object AbcCodec {
                 } else {
                     ""
                 }
+                val chordPrefix = event.chordSymbol?.trim()?.takeIf { it.isNotEmpty() }
+                    ?.replace("\"", "")?.let { "\"$it\"" }.orEmpty()
                 val notePitch = encodeAbcPitch(p.step, p.octave)
-                "$accPrefix$notePitch$durSuffix"
+                "$chordPrefix$accPrefix$notePitch$durSuffix"
             }
         }
     }
@@ -236,6 +238,7 @@ object AbcCodec {
         var totalEvents = 0
         var pendingTuplet: Tuplet? = null
         var tupletRemaining = 0
+        var pendingChord: String? = null
 
         fun flushMeasure(forceEmpty: Boolean = false) {
             if ((currentEvents.isNotEmpty() || forceEmpty) && measures.size < MAX_MEASURES) {
@@ -247,12 +250,23 @@ object AbcCodec {
             activeAccidentals = mutableMapOf()
             pendingTuplet = null
             tupletRemaining = 0
+            pendingChord = null
         }
 
         while (pos < body.length && measures.size < MAX_MEASURES && totalEvents < MAX_TOTAL_EVENTS) {
             val ch = body[pos]
             when {
                 ch.isWhitespace() || ch == '-' || ch == ')' -> pos++
+                ch == '"' -> {
+                    val endQuote = body.indexOf('"', pos + 1)
+                    if (endQuote > pos + 1) {
+                        val sym = body.substring(pos + 1, endQuote).trim()
+                        if (isValidChordSymbol(sym)) pendingChord = sym
+                        pos = endQuote + 1
+                    } else {
+                        pos++
+                    }
+                }
                 ch == '|' -> {
                     // Consomme ||, |], |:, :|
                     while (pos < body.length && (body[pos] == '|' || body[pos] == ']' || body[pos] == ':')) {
@@ -350,7 +364,8 @@ object AbcCodec {
                             tupletRemaining--
                             pendingTuplet
                         } else null
-                        currentEvents += Note(Pitch(step, octave, alter), dur, tup)
+                        currentEvents += Note(Pitch(step, octave, alter), dur, tup, chordSymbol = pendingChord)
+                        pendingChord = null
                         totalEvents++
                     } else {
                         pos++
