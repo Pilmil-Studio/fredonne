@@ -8,6 +8,7 @@ import fr.fredonne.core.music.Instruments
 import fr.fredonne.core.music.Key
 import fr.fredonne.core.music.Measure
 import fr.fredonne.core.music.Melody
+import fr.fredonne.core.music.MetricModulation
 import fr.fredonne.core.music.Mode
 import fr.fredonne.core.music.Note
 import fr.fredonne.core.music.Pitch
@@ -67,6 +68,9 @@ object EditorSessionCodec {
         }
         line("key", melody.key.tonicStep.name, melody.key.tonicAlter, if (melody.key.mode == Mode.MAJOR) "M" else "m")
         line("time", melody.time.beats, melody.time.unit)
+        if (melody.time.grouping.isNotEmpty()) {
+            line("time_group", melody.time.grouping.joinToString(","))
+        }
         line("tempo", state.tempoBpm)
         line("instrument", state.instrument?.id ?: "-")
         line("duration", state.selectedDuration.numerator, state.selectedDuration.denominator, if (state.dotted) 1 else 0)
@@ -82,6 +86,7 @@ object EditorSessionCodec {
         }
         if (!state.scaleCheckEnabled) line("scale_check", 0)
         if (state.capoFret > 0) line("capo", state.capoFret)
+        if (state.accompanimentEnabled) line("accomp", 1)
         if (state.reverbLevel != ToneSynthesizer.DEFAULT_REVERB_MIX) line("reverb", state.reverbLevel)
         if (state.humanizePlayback) line("humanize", 1)
         val lower = state.lowerVoice
@@ -98,14 +103,38 @@ object EditorSessionCodec {
                         escape(measure.rehearsalMark.orEmpty()),
                     )
                 }
+                measure.metricModulation?.let { mod ->
+                    line(
+                        if (measureTag == "measure") "mmod" else "mmod2",
+                        mod.previousValue.numerator,
+                        mod.previousValue.denominator,
+                        mod.nextValue.numerator,
+                        mod.nextValue.denominator,
+                        mod.newTimeSignature?.beats ?: 0,
+                        mod.newTimeSignature?.unit ?: 0,
+                        mod.newTimeSignature?.grouping?.joinToString(",").orEmpty(),
+                    )
+                }
+                measure.timeSignatureOverride?.let { ov ->
+                    line(
+                        if (measureTag == "measure") "mtime" else "mtime2",
+                        ov.beats,
+                        ov.unit,
+                        ov.grouping.joinToString(","),
+                    )
+                }
                 for (event in measure.events) {
                     val tuplet = event.tuplet
                     val tupA = tuplet?.actual ?: 0
                     val tupN = tuplet?.normal ?: 0
+                    val tupChain = if (tuplet?.parent != null) {
+                        tuplet.chainOuterToInner().joinToString(";") { "${it.actual}/${it.normal}" }
+                    } else ""
                     when (event) {
                         is Note -> {
                             val hasExtra = event.keepAccidental || event.tieStart || event.slurStart || event.slurEnd ||
-                                event.articulation != Articulation.NONE || event.dynamic != null || !event.chordSymbol.isNullOrEmpty()
+                                event.articulation != Articulation.NONE || event.dynamic != null ||
+                                !event.chordSymbol.isNullOrEmpty() || tupChain.isNotEmpty()
                             if (hasExtra) {
                                 line(
                                     noteTag, event.pitch.step.name, event.pitch.octave, event.pitch.alter,
@@ -118,6 +147,7 @@ object EditorSessionCodec {
                                     event.articulation.name,
                                     event.dynamic?.label.orEmpty(),
                                     escape(event.chordSymbol.orEmpty()),
+                                    tupChain,
                                 )
                             } else {
                                 line(
@@ -127,7 +157,11 @@ object EditorSessionCodec {
                                 )
                             }
                         }
-                        is Rest -> line(restTag, event.written.numerator, event.written.denominator, tupA, tupN)
+                        is Rest -> if (tupChain.isNotEmpty()) {
+                            line(restTag, event.written.numerator, event.written.denominator, tupA, tupN, tupChain)
+                        } else {
+                            line(restTag, event.written.numerator, event.written.denominator, tupA, tupN)
+                        }
                     }
                 }
             }
@@ -154,6 +188,7 @@ object EditorSessionCodec {
 
         var key: Key? = null
         var time: TimeSignature? = null
+        var timeGrouping: List<Int> = emptyList()
         var state = EditorState()
         val measures = mutableListOf<MutableList<Event>>()
         val measureMeta = mutableListOf<Measure>()
@@ -161,10 +196,24 @@ object EditorSessionCodec {
         val lowerMeta = mutableListOf<Measure>()
         var lowerActive = false
 
+        fun parseTupletChain(raw: String?, actual: String, normal: String): Tuplet? {
+            if (!raw.isNullOrBlank()) {
+                var acc: Tuplet? = null
+                for (part in raw.split(';')) {
+                    val nums = part.split('/')
+                    val a = nums.getOrNull(0)?.toIntOrNull()?.takeIf { it > 0 } ?: continue
+                    val n = nums.getOrNull(1)?.toIntOrNull()?.takeIf { it > 0 } ?: continue
+                    acc = Tuplet(a, n, parent = acc)
+                }
+                if (acc != null) return acc
+            }
+            return tuplet(actual, normal)
+        }
+
         fun note(f: List<String>) = Note(
             pitch = Pitch(Step.valueOf(f[1]), f[2].toInt(), f[3].toInt()),
             written = fraction(f[4], f[5]),
-            tuplet = tuplet(f[6], f[7]),
+            tuplet = parseTupletChain(f.getOrNull(17), f[6], f[7]),
             lyric = unescape(f.getOrElse(9) { "" }).ifEmpty { null },
             breathMark = f[8] == "1",
             keepAccidental = f.getOrNull(10) == "1",
@@ -175,6 +224,21 @@ object EditorSessionCodec {
             dynamic = f.getOrNull(15)?.let { DynamicMark.fromLabel(it) },
             chordSymbol = f.getOrNull(16)?.let { unescape(it).ifEmpty { null } },
         )
+
+        fun parseGrouping(raw: String?): List<Int> =
+            raw.orEmpty().split(',').mapNotNull { it.toIntOrNull()?.takeIf { g -> g > 0 } }
+
+        fun parseModLine(f: List<String>): MetricModulation? {
+            val pn = f.getOrNull(1)?.toLongOrNull() ?: return null
+            val pd = f.getOrNull(2)?.toLongOrNull()?.takeIf { it > 0 } ?: return null
+            val nn = f.getOrNull(3)?.toLongOrNull() ?: return null
+            val nd = f.getOrNull(4)?.toLongOrNull()?.takeIf { it > 0 } ?: return null
+            val nb = f.getOrNull(5)?.toIntOrNull() ?: 0
+            val nu = f.getOrNull(6)?.toIntOrNull() ?: 0
+            val ng = parseGrouping(f.getOrNull(7)).takeIf { it.sum() == nb }.orEmpty()
+            val nextTime = if (nb > 0 && nu in setOf(1, 2, 4, 8, 16, 32, 64)) TimeSignature(nb, nu, ng) else null
+            return if (pn > 0 && nn > 0) MetricModulation(Fraction.of(pn, pd), Fraction.of(nn, nd), nextTime) else null
+        }
 
         for (raw in lines.drop(1)) {
             val f = raw.split('\t')
@@ -190,6 +254,7 @@ object EditorSessionCodec {
                     },
                 )
                 "time" -> time = TimeSignature(f[1].toInt(), f[2].toInt())
+                "time_group" -> timeGrouping = parseGrouping(f.getOrNull(1))
                 "tempo" -> state = state.copy(tempoBpm = f[1].toInt().coerceIn(20, 400))
                 "instrument" -> state = state.copy(instrument = if (f[1] == "-") null else Instruments.byId(f[1]))
                 "duration" -> state = state.copy(
@@ -215,6 +280,7 @@ object EditorSessionCodec {
                 )
                 "scale_check" -> state = state.copy(scaleCheckEnabled = f.getOrNull(1) != "0")
                 "capo" -> state = state.copy(capoFret = f.getOrNull(1)?.toIntOrNull()?.coerceIn(0, 12) ?: 0)
+                "accomp" -> state = state.copy(accompanimentEnabled = f.getOrNull(1) == "1")
                 "reverb" -> state = state.copy(reverbLevel = f.getOrNull(1)?.toFloatOrNull()?.coerceIn(0f, 0.35f) ?: ToneSynthesizer.DEFAULT_REVERB_MIX)
                 "humanize" -> state = state.copy(humanizePlayback = f.getOrNull(1) == "1")
                 "voice" -> lowerActive = f.getOrNull(1) == "1"
@@ -234,13 +300,26 @@ object EditorSessionCodec {
                         )
                     }
                 }
+                "mmod" -> if (measureMeta.isNotEmpty()) {
+                    val last = measureMeta.lastIndex
+                    measureMeta[last] = measureMeta[last].copy(metricModulation = parseModLine(f))
+                }
+                "mtime" -> if (measureMeta.isNotEmpty()) {
+                    val b = f.getOrNull(1)?.toIntOrNull() ?: 0
+                    val u = f.getOrNull(2)?.toIntOrNull() ?: 0
+                    val g = parseGrouping(f.getOrNull(3)).takeIf { it.sum() == b }.orEmpty()
+                    if (b > 0 && u in setOf(1, 2, 4, 8, 16, 32, 64)) {
+                        val last = measureMeta.lastIndex
+                        measureMeta[last] = measureMeta[last].copy(timeSignatureOverride = TimeSignature(b, u, g))
+                    }
+                }
                 "N" -> {
                     val target = requireNotNull(measures.lastOrNull()) { "Note hors mesure" }
                     target += note(f)
                 }
                 "R" -> {
                     val target = requireNotNull(measures.lastOrNull()) { "Silence hors mesure" }
-                    target += Rest(fraction(f[1], f[2]), tuplet(f[3], f[4]))
+                    target += Rest(fraction(f[1], f[2]), parseTupletChain(f.getOrNull(5), f[3], f[4]))
                 }
                 "measure2" -> {
                     lowerMeasures.add(mutableListOf())
@@ -255,19 +334,33 @@ object EditorSessionCodec {
                         rehearsalMark = f.getOrNull(4)?.let { unescape(it).ifEmpty { null } },
                     )
                 }
+                "mmod2" -> if (lowerMeta.isNotEmpty()) {
+                    val last = lowerMeta.lastIndex
+                    lowerMeta[last] = lowerMeta[last].copy(metricModulation = parseModLine(f))
+                }
+                "mtime2" -> if (lowerMeta.isNotEmpty()) {
+                    val b = f.getOrNull(1)?.toIntOrNull() ?: 0
+                    val u = f.getOrNull(2)?.toIntOrNull() ?: 0
+                    val g = parseGrouping(f.getOrNull(3)).takeIf { it.sum() == b }.orEmpty()
+                    if (b > 0 && u in setOf(1, 2, 4, 8, 16, 32, 64)) {
+                        val last = lowerMeta.lastIndex
+                        lowerMeta[last] = lowerMeta[last].copy(timeSignatureOverride = TimeSignature(b, u, g))
+                    }
+                }
                 "N2" -> {
                     val target = requireNotNull(lowerMeasures.lastOrNull()) { "Note de la voix 2 hors mesure" }
                     target += note(f)
                 }
                 "R2" -> {
                     val target = requireNotNull(lowerMeasures.lastOrNull()) { "Silence de la voix 2 hors mesure" }
-                    target += Rest(fraction(f[1], f[2]), tuplet(f[3], f[4]))
+                    target += Rest(fraction(f[1], f[2]), parseTupletChain(f.getOrNull(5), f[3], f[4]))
                 }
             }
         }
 
         val finalKey = requireNotNull(key) { "Tonalité absente" }
-        val finalTime = requireNotNull(time) { "Chiffrage absent" }
+        val rawTime = requireNotNull(time) { "Chiffrage absent" }
+        val finalTime = if (timeGrouping.sum() == rawTime.beats) rawTime.copy(grouping = timeGrouping) else rawTime
         val finalMeasures = measures.mapIndexed { i, list ->
             val meta = measureMeta.getOrNull(i)
             Measure(
@@ -276,6 +369,8 @@ object EditorSessionCodec {
                 repeatEnd = meta?.repeatEnd ?: false,
                 voltaEnding = meta?.voltaEnding,
                 rehearsalMark = meta?.rehearsalMark,
+                metricModulation = meta?.metricModulation,
+                timeSignatureOverride = meta?.timeSignatureOverride,
             )
         }.ifEmpty { listOf(Measure(emptyList())) }
         val lastMeasure = finalMeasures.lastIndex
@@ -295,6 +390,8 @@ object EditorSessionCodec {
                             repeatEnd = meta?.repeatEnd ?: false,
                             voltaEnding = meta?.voltaEnding,
                             rehearsalMark = meta?.rehearsalMark,
+                            metricModulation = meta?.metricModulation,
+                            timeSignatureOverride = meta?.timeSignatureOverride,
                         )
                     } ?: silentMeasure(finalTime)
                 },

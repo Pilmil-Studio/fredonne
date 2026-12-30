@@ -119,7 +119,6 @@ object Verifier {
         checkScale: Boolean = false,
         ignoredPitchClasses: Set<Int> = emptySet(),
     ): List<Issue> {
-        val full = melody.time.measureLength
         val issues = mutableListOf<Issue>()
         val pedalState = if (instrument?.pedalHarp == true) {
             Step.entries.associateWith { melody.key.diatonicAlter(it) }.toMutableMap()
@@ -128,6 +127,7 @@ object Verifier {
         }
 
         melody.measures.forEachIndexed { index, measure ->
+            val full = melody.effectiveTimeAt(index).measureLength
             val total = measure.events.fold(Fraction.ZERO) { acc, event -> acc + event.length }
             val allowedPickup = pickup && index == 0 && !total.isZero
             when {

@@ -32,8 +32,10 @@ import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 import fr.fredonne.core.music.Direction
 import fr.fredonne.core.music.Instrument
@@ -42,6 +44,7 @@ import fr.fredonne.core.music.Key
 import fr.fredonne.core.music.Mode
 import fr.fredonne.core.music.Note
 import fr.fredonne.core.music.Step
+import fr.fredonne.core.music.capoWrittenKey
 
 internal class TranspositionTrial(
     val original: EditorState,
@@ -49,7 +52,7 @@ internal class TranspositionTrial(
 ) {
     fun update(change: EditorState.() -> EditorState): TranspositionTrial {
         val next = preview.change()
-        if (next.melody == original.melody && next.lowerVoice == original.lowerVoice) {
+        if (next.melody == original.melody && next.lowerVoice == original.lowerVoice && next.capoFret == original.capoFret) {
             return TranspositionTrial(original)
         }
         return TranspositionTrial(original, if (preview === original) next else next.copy(undoStack = preview.undoStack))
@@ -67,7 +70,9 @@ internal fun KeyAndTransposeDialog(
     var trial by remember(original) { mutableStateOf(TranspositionTrial(original)) }
     val state = trial.preview
     fun edit(change: EditorState.() -> EditorState) { trial = trial.update(change) }
-    val changed = state !== trial.original
+    val changed = state.melody != trial.original.melody ||
+        state.lowerVoice != trial.original.lowerVoice ||
+        state.capoFret != trial.original.capoFret
     var selectedDirection by remember { mutableStateOf(Direction.NEAREST) }
     val keys = listOf(
         Triple(Step.C, 0, tr("Do majeur", "C major")),
@@ -78,7 +83,10 @@ internal fun KeyAndTransposeDialog(
         Triple(Step.B, -1, tr("Si♭ majeur (2♭)", "B♭ major (2♭)")),
         Triple(Step.E, -1, tr("Mi♭ majeur (3♭)", "E♭ major (3♭)")),
     )
-    val signatures = listOf(4 to 4, 3 to 4, 2 to 4, 6 to 8, 5 to 4, 7 to 8, 12 to 8)
+    val signatures = listOf(
+        2 to 4, 3 to 4, 4 to 4, 3 to 8, 6 to 8, 9 to 8, 12 to 8,
+        5 to 4, 5 to 8, 7 to 8, 7 to 4, 11 to 8,
+    )
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -106,7 +114,7 @@ internal fun KeyAndTransposeDialog(
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .background(palette.paperTint, RoundedCornerShape(12.dp))
+                        .background(palette.paperTint, RoundedCornerShape(4.dp))
                         .padding(12.dp)
                         .semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite },
                     verticalArrangement = Arrangement.spacedBy(4.dp),
@@ -199,25 +207,88 @@ internal fun KeyAndTransposeDialog(
                             selected = state.melody.time.beats == b && state.melody.time.unit == u,
                             onClick = { edit { setTimeSignature(b, u) } },
                             label = { Text("$b/$u") },
+                            shape = RoundedCornerShape(4.dp),
                             modifier = Modifier.heightIn(min = 48.dp),
                         )
                     }
                 }
-                if (state.instrument?.id == "guitar" || state.capoFret > 0) {
-                    HorizontalDivider(color = palette.divider)
-                    Text(trf("Capodastre (indicatif) : case {0}", "Capo (reference): fret {0}", state.capoFret), fontWeight = FontWeight.Medium, fontSize = 13.sp)
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        OutlinedButton(
-                            enabled = state.capoFret > 0,
-                            onClick = { edit { copy(capoFret = (capoFret - 1).coerceAtLeast(0)) } },
-                            modifier = Modifier.weight(1f).heightIn(min = 48.dp),
-                        ) { Text("−1") }
-                        OutlinedButton(
-                            enabled = state.capoFret < 12,
-                            onClick = { edit { copy(capoFret = (capoFret + 1).coerceAtMost(12)) } },
-                            modifier = Modifier.weight(1f).heightIn(min = 48.dp),
-                        ) { Text("+1") }
+                val curTime = state.melody.time
+                if (curTime.beats == 5 && curTime.unit == 8) {
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        listOf(listOf(2, 3) to "2+3", listOf(3, 2) to "3+2").forEach { (grp, lbl) ->
+                            FilterChip(
+                                selected = curTime.effectiveGrouping == grp,
+                                onClick = { edit { setTimeSignature(5, 8, grp) } },
+                                label = { Text(lbl) },
+                                shape = RoundedCornerShape(4.dp),
+                                modifier = Modifier.heightIn(min = 48.dp),
+                            )
+                        }
                     }
+                } else if (curTime.beats == 7 && curTime.unit == 8) {
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        listOf(listOf(2, 2, 3) to "2+2+3", listOf(3, 2, 2) to "3+2+2", listOf(2, 3, 2) to "2+3+2").forEach { (grp, lbl) ->
+                            FilterChip(
+                                selected = curTime.effectiveGrouping == grp,
+                                onClick = { edit { setTimeSignature(7, 8, grp) } },
+                                label = { Text(lbl) },
+                                shape = RoundedCornerShape(4.dp),
+                                modifier = Modifier.heightIn(min = 48.dp),
+                            )
+                        }
+                    }
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
+                    OutlinedButton(
+                        enabled = curTime.beats > 1,
+                        onClick = { edit { setTimeSignature((curTime.beats - 1).coerceAtLeast(1), curTime.unit) } },
+                        shape = RoundedCornerShape(4.dp),
+                        modifier = Modifier.weight(1f).heightIn(min = 48.dp),
+                    ) { Text("−1 temps", fontSize = 12.sp) }
+                    OutlinedButton(
+                        enabled = curTime.beats < 16,
+                        onClick = { edit { setTimeSignature((curTime.beats + 1).coerceAtMost(16), curTime.unit) } },
+                        shape = RoundedCornerShape(4.dp),
+                        modifier = Modifier.weight(1f).heightIn(min = 48.dp),
+                    ) { Text("+1 temps", fontSize = 12.sp) }
+                }
+                HorizontalDivider(color = palette.divider)
+                Text(
+                    tr("CAPODASTRE", "CAPO"),
+                    fontFamily = FontFamily.Monospace,
+                    fontSize = 11.sp,
+                    letterSpacing = 0.08.em,
+                    color = palette.muted,
+                )
+                val capoShapesKey = capoWrittenKey(state.soundingKey, state.capoFret)
+                Text(
+                    if (state.capoFret > 0) {
+                        trf(
+                            "Case {0} · positions {1}",
+                            "Fret {0} · shapes {1}",
+                            state.capoFret,
+                            formatKeyDisplay(capoShapesKey),
+                        )
+                    } else {
+                        tr("Sans capodastre", "No capo")
+                    },
+                    fontFamily = FontFamily.Monospace,
+                    fontSize = 12.sp,
+                    color = if (state.capoFret > 0) palette.sage else palette.muted,
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(
+                        enabled = state.capoFret > 0,
+                        onClick = { edit { setCapoFret(capoFret - 1) } },
+                        shape = RoundedCornerShape(4.dp),
+                        modifier = Modifier.weight(1f).heightIn(min = 48.dp),
+                    ) { Text("−1") }
+                    OutlinedButton(
+                        enabled = state.capoFret < 12,
+                        onClick = { edit { setCapoFret(capoFret + 1) } },
+                        shape = RoundedCornerShape(4.dp),
+                        modifier = Modifier.weight(1f).heightIn(min = 48.dp),
+                    ) { Text("+1") }
                 }
             }
         },

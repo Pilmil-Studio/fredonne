@@ -14,6 +14,7 @@ import fr.fredonne.core.music.Key
 import fr.fredonne.core.music.Measure
 import fr.fredonne.core.music.MeasureTooShort
 import fr.fredonne.core.music.Melody
+import fr.fredonne.core.music.MetricModulation
 import fr.fredonne.core.music.MidiCodec
 import fr.fredonne.core.music.Mode
 import fr.fredonne.core.music.MusicTheory
@@ -33,6 +34,7 @@ import fr.fredonne.core.music.Verifier
 import fr.fredonne.core.music.enharmonicSwap
 import fr.fredonne.core.music.measureCompletion
 import fr.fredonne.core.music.respellPractical
+import fr.fredonne.core.music.suggestAutoHarmonization
 import fr.fredonne.core.music.transpose
 import fr.fredonne.core.music.transposed
 
@@ -96,6 +98,8 @@ data class EditorState(
     val scaleCheckEnabled: Boolean = true,
     /** Capodastre indicatif pour guitare/instruments frettés (0 = aucun). */
     val capoFret: Int = 0,
+    /** Accompagnement harmonique automatique à la lecture et à l'export WAV. */
+    val accompanimentEnabled: Boolean = false,
     /** Niveau de réverbération audio (0f..0.35f). */
     val reverbLevel: Float = ToneSynthesizer.DEFAULT_REVERB_MIX,
     /** Variation humaine de dynamique à la lecture (désactivée par défaut pour un travail régulier). */
@@ -173,6 +177,58 @@ data class EditorState(
         return base.copy(
             lowerVoice = Melody(melody.key, melody.time, melody.measures.map { silentMeasure(melody.time) }),
         )
+    }
+
+    /** Active la double portée piano (voix 1 + voix 2 en clé de Fa). */
+    fun enablePianoGrandStaff(): EditorState = enableLowerVoice()
+
+    fun toggleAccompaniment(): EditorState = copy(accompanimentEnabled = !accompanimentEnabled)
+
+    fun setCapoFret(fret: Int): EditorState = copy(capoFret = fret.coerceIn(0, 12))
+
+    fun insertMidiNote(midi: Int): EditorState {
+        val safeMidi = midi.coerceIn(24, 108)
+        val spelled = MusicTheory.spellPitch(safeMidi, activeMelody.key, prevMidi = previousNoteMidi())
+        return insertNote(spelled)
+    }
+
+    /** Baisse d'une octave la voix 2 sur la mesure [measure] pour résoudre un croisement de voix. */
+    fun resolveVoiceCrossing(measure: Int): EditorState {
+        val lower = lowerVoice ?: return this
+        val m = lower.measures.getOrNull(measure) ?: return this
+        if (m.events.none { it is Note }) return this
+        val base = pushUndo()
+        val updatedMeasures = lower.measures.toMutableList()
+        updatedMeasures[measure] = m.copy(
+            events = m.events.map { e ->
+                if (e is Note && e.pitch.midi >= 36) e.copy(pitch = e.pitch.transpose(-Interval.OCTAVE)) else e
+            },
+        )
+        return base.copy(lowerVoice = lower.copy(measures = updatedMeasures))
+    }
+
+    /** Remplit les mesures sans chiffrage d'accord avec une harmonisation diatonique automatique. */
+    fun applyAutoHarmonization(): EditorState {
+        val suggestions = suggestAutoHarmonization(melody)
+        if (suggestions.isEmpty()) return this
+        val suggestionMap = suggestions.toMap()
+        val hasAnyExisting = melody.measures.any { m -> m.events.any { it is Note && !it.chordSymbol.isNullOrBlank() } }
+        var changed = false
+        val newMeasures = melody.measures.mapIndexed { idx, m ->
+            val chord = suggestionMap[idx] ?: return@mapIndexed m
+            val alreadyHasChord = m.events.any { it is Note && !it.chordSymbol.isNullOrBlank() }
+            if (hasAnyExisting && alreadyHasChord) return@mapIndexed m
+            val firstNoteIdx = m.events.indexOfFirst { it is Note }
+            if (firstNoteIdx < 0) return@mapIndexed m
+            val events = m.events.toMutableList()
+            val note = events[firstNoteIdx] as Note
+            if (note.chordSymbol == chord) return@mapIndexed m
+            events[firstNoteIdx] = note.copy(chordSymbol = chord)
+            changed = true
+            m.copy(events = events)
+        }
+        if (!changed) return this
+        return pushUndo().copy(melody = melody.copy(measures = newMeasures))
     }
 
     fun disableLowerVoice(): EditorState {
@@ -488,6 +544,27 @@ data class EditorState(
         }
     }
 
+    fun setTupletAtCursor(tuplet: Tuplet?): EditorState {
+        val (m, e) = targetNoteIndex() ?: return this
+        return updateNoteAt(m, e) { note -> note.copy(tuplet = tuplet) }
+    }
+
+    fun nestTupletAtCursor(outer: Tuplet): EditorState {
+        val (m, e) = targetNoteIndex() ?: return this
+        return updateNoteAt(m, e) { note ->
+            val inner = note.tuplet ?: Tuplet(3, 2)
+            if (inner.depth >= Tuplet.MAX_NESTING_DEPTH) note else note.copy(tuplet = Tuplet.nested(outer, inner))
+        }
+    }
+
+    fun setMeasureMetricModulation(measure: Int, modulation: MetricModulation?): EditorState {
+        val m = melody.measures.getOrNull(measure) ?: return this
+        val base = pushUndo()
+        val measures = base.melody.measures.toMutableList()
+        measures[measure] = m.copy(metricModulation = modulation)
+        return base.copy(melody = base.melody.copy(measures = measures))
+    }
+
     fun toggleRepeatStart(measure: Int): EditorState {
         val m = melody.measures.getOrNull(measure) ?: return this
         val base = pushUndo()
@@ -775,9 +852,10 @@ data class EditorState(
 
     fun toggleDotted(): EditorState = copy(dotted = !dotted)
 
-    fun setTimeSignature(beats: Int, unit: Int): EditorState {
+    fun setTimeSignature(beats: Int, unit: Int, grouping: List<Int> = emptyList()): EditorState {
         val base = pushUndo()
-        return base.mapVoices { it.copy(time = TimeSignature(beats, unit)) }
+        val next = TimeSignature(beats, unit, grouping)
+        return base.mapVoices { it.copy(time = next) }
     }
 
     fun setKey(key: Key): EditorState {
@@ -1079,6 +1157,7 @@ data class EditorState(
             lowerVoice = lowerVoice,
             options = options,
             languageCode = languageCode,
+            capoFret = capoFret,
         )
 
     fun exportAbc(title: String = this.title.trim().ifBlank { "Partition Fredonne" }): String =

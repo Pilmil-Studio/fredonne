@@ -2,14 +2,13 @@ package fr.fredonne.app
 
 import fr.fredonne.core.music.Articulation
 import fr.fredonne.core.music.DynamicMark
+import fr.fredonne.core.music.Fraction
 import fr.fredonne.core.music.Instrument
 import fr.fredonne.core.music.Melody
-import fr.fredonne.core.music.Mode
 import fr.fredonne.core.music.Note
-import fr.fredonne.core.music.Pitch
 import fr.fredonne.core.music.Rest
-import fr.fredonne.core.music.Step
-import fr.fredonne.core.music.chordSymbolToMidiTriad
+import fr.fredonne.core.music.chordSymbolToMidiVoicing
+import fr.fredonne.core.music.suggestAutoHarmonization
 import kotlin.math.PI
 import kotlin.math.ceil
 import kotlin.math.exp
@@ -375,7 +374,9 @@ object ToneSynthesizer {
         var idx = 0
         while (idx < flatRefs.size) {
             val (mIdx, eIdx, event) = flatRefs[idx]
-            val eventMs = (event.length.toDouble() * wholeMs).toInt().coerceAtLeast(60)
+            val localBpm = melody.effectiveTempoAt(mIdx, bpm).toDouble().coerceIn(20.0, 400.0)
+            val localWholeMs = (4.0 * 60_000.0) / localBpm
+            val eventMs = (event.length.toDouble() * localWholeMs).toInt().coerceAtLeast(60)
             val eventCount = (SAMPLE_RATE * eventMs) / 1000
             val startMs = (elapsedSamples * 1000L) / SAMPLE_RATE
             timings += MelodyEventTiming(mIdx, eIdx, startMs)
@@ -386,12 +387,14 @@ object ToneSynthesizer {
                 var lastNote: Note = event
                 var tieCount = 0
                 while (lastNote.tieStart && idx + 1 + tieCount < flatRefs.size) {
-                    val nextEvent = flatRefs[idx + 1 + tieCount].third
+                    val nextRef = flatRefs[idx + 1 + tieCount]
+                    val nextEvent = nextRef.third
                     if (nextEvent is Note && nextEvent.pitch.midi == event.pitch.midi) {
-                        val nextMs = (nextEvent.length.toDouble() * wholeMs).toInt().coerceAtLeast(60)
+                        val nextWholeMs = (4.0 * 60_000.0) / melody.effectiveTempoAt(nextRef.first, bpm).toDouble().coerceIn(20.0, 400.0)
+                        val nextMs = (nextEvent.length.toDouble() * nextWholeMs).toInt().coerceAtLeast(60)
                         timings += MelodyEventTiming(
-                            flatRefs[idx + 1 + tieCount].first,
-                            flatRefs[idx + 1 + tieCount].second,
+                            nextRef.first,
+                            nextRef.second,
                             startMs + soundMs,
                         )
                         soundMs += nextMs
@@ -471,31 +474,50 @@ object ToneSynthesizer {
         return mixClicks(total, timings, melody, bpm, click, (elapsedSamples * 1000L) / SAMPLE_RATE)
     }
 
-    /** Superpose un accompagnement discret en accords plaqués doux (chiffrages ou degrés I-IV-V). */
+    /** Superpose un accompagnement discret respectant les chiffrages exacts (ou harmonisation auto). */
     private fun mixAccompaniment(target: FloatArray, melody: Melody, bpm: Int, referenceA4Hz: Double) {
-        val wholeMs = (4.0 * 60_000.0) / bpm.coerceAtLeast(30)
+        val autoChords = suggestAutoHarmonization(melody).toMap()
         var offsetSamples = 0
-        val tonicMidi = Pitch(melody.key.tonicStep, 3, melody.key.tonicAlter).midi
-        val defaultThird = if (melody.key.mode == Mode.MINOR) 3 else 4
         melody.measures.forEachIndexed { mIdx, measure ->
-            val measureMs = (measure.events.sumOf { it.length.toDouble() } * wholeMs).toInt().coerceAtLeast(120)
+            val localBpm = melody.effectiveTempoAt(mIdx, bpm).toDouble().coerceIn(20.0, 400.0)
+            val wholeMs = (4.0 * 60_000.0) / localBpm
+            val measureEvents = measure.events
+            val measureDur = measureEvents.fold(Fraction.ZERO) { acc, e -> acc + e.length }
+            val measureMs = (measureDur.toDouble() * wholeMs).toInt().coerceAtLeast(120)
             val measureSamples = (SAMPLE_RATE.toLong() * measureMs / 1000L).toInt()
-            val explicitChord = measure.events.filterIsInstance<Note>().firstNotNullOfOrNull { it.chordSymbol }
-            val chordMidis = explicitChord?.let { chordSymbolToMidiTriad(it, rootOctave = 3) }
-                ?: when (mIdx % 4) {
-                    1 -> listOf(tonicMidi + 5, tonicMidi + 5 + defaultThird, tonicMidi + 12)
-                    2 -> listOf(tonicMidi + 7, tonicMidi + 11, tonicMidi + 14)
-                    else -> listOf(tonicMidi, tonicMidi + defaultThird, tonicMidi + 7)
-                }
-            val chordLenMs = measureMs.coerceAtMost(2400)
-            val chordVoices = chordMidis.map { midi ->
-                synthesizeNoteFloat(midiToFreq(midi, referenceA4Hz), chordLenMs, 140, InstrumentTimbre.WARM_KEYS)
+
+            data class ChordSpan(val symbol: String, val startMs: Int, val durationMs: Int)
+            val explicitMarkers = mutableListOf<Pair<Int, String>>()
+            var cursorMs = 0
+            for (ev in measureEvents) {
+                val evMs = (ev.length.toDouble() * wholeMs).toInt().coerceAtLeast(60)
+                val sym = (ev as? Note)?.chordSymbol?.trim()?.takeIf { it.isNotEmpty() }
+                if (sym != null) explicitMarkers += cursorMs to sym
+                cursorMs += evMs
             }
-            for (v in chordVoices) {
-                for (i in v.indices) {
-                    val dst = offsetSamples + i
-                    if (dst >= target.size) break
-                    target[dst] += v[i] * 0.22f
+
+            val spans = if (explicitMarkers.isNotEmpty()) {
+                explicitMarkers.mapIndexed { idx, (startMs, sym) ->
+                    val endMs = explicitMarkers.getOrNull(idx + 1)?.first ?: measureMs
+                    ChordSpan(sym, startMs, (endMs - startMs).coerceAtLeast(120))
+                }
+            } else {
+                val fallback = autoChords[mIdx]
+                if (fallback != null) listOf(ChordSpan(fallback, 0, measureMs)) else emptyList()
+            }
+
+            for (span in spans) {
+                val chordMidis = chordSymbolToMidiVoicing(span.symbol, rootOctave = 3) ?: continue
+                val chordLenMs = span.durationMs.coerceAtMost(2400)
+                val startSample = offsetSamples + ((SAMPLE_RATE.toLong() * span.startMs) / 1000L).toInt()
+                val voiceGain = (0.20f / kotlin.math.sqrt(chordMidis.size.toFloat() / 3f)).coerceIn(0.12f, 0.22f)
+                for (midi in chordMidis) {
+                    val voice = synthesizeNoteFloat(midiToFreq(midi, referenceA4Hz), chordLenMs, 140, InstrumentTimbre.WARM_KEYS)
+                    for (i in voice.indices) {
+                        val dst = startSample + i
+                        if (dst >= target.size) break
+                        target[dst] += voice[i] * voiceGain
+                    }
                 }
             }
             offsetSamples += measureSamples

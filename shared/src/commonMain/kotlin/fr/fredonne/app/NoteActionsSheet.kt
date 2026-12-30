@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
@@ -25,13 +26,20 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 import fr.fredonne.core.music.Articulation
 import fr.fredonne.core.music.DynamicMark
 import fr.fredonne.core.music.Interval
+import fr.fredonne.core.music.MetricModulation
 import fr.fredonne.core.music.Note
+import fr.fredonne.core.music.Tuplet
+import fr.fredonne.core.music.chordSymbolToMidiVoicing
+import fr.fredonne.core.music.diatonicChordsForKey
+import fr.fredonne.core.music.isValidChordSymbol
 
 /**
  * Feuille d'actions contextuelles sur la note/mesure sélectionnée :
@@ -43,13 +51,15 @@ internal fun NoteActionsDialog(
     state: EditorState,
     onUpdateState: (EditorState) -> Unit,
     onPreviewNote: (Note) -> Unit,
+    onPreviewChord: (List<Int>) -> Unit = {},
     onDismiss: () -> Unit,
 ) {
     val palette = LocalFredonnePalette.current
-    val mIdx = state.cursorMeasure.coerceIn(0, (state.melody.measures.size - 1).coerceAtLeast(0))
-    val measure = state.melody.measures.getOrNull(mIdx)
+    val mIdx = state.cursorMeasure.coerceIn(0, (state.activeMelody.measures.size - 1).coerceAtLeast(0))
+    val measure = state.activeMelody.measures.getOrNull(mIdx)
     val note = state.noteBeforeCursor
     var chordText by remember(note) { mutableStateOf(note?.chordSymbol.orEmpty()) }
+    val diatonicChords = remember(state.melody.key) { diatonicChordsForKey(state.melody.key) }
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -194,19 +204,103 @@ internal fun NoteActionsDialog(
                         }
                     }
 
+                    Text(
+                        tr("ACCORDS", "CHORDS"),
+                        fontFamily = FontFamily.Monospace,
+                        fontSize = 11.sp,
+                        letterSpacing = 0.08.em,
+                        color = palette.muted,
+                    )
+                    val chordChipScroll = rememberScrollState()
+                    Row(
+                        modifier = Modifier.fillMaxWidth().horizontalScroll(chordChipScroll),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        diatonicChords.forEach { ch ->
+                            FilterChip(
+                                selected = note.chordSymbol == ch,
+                                onClick = {
+                                    chordText = ch
+                                    onUpdateState(state.setChordSymbolAtCursor(ch))
+                                    chordSymbolToMidiVoicing(ch, rootOctave = 3)?.let(onPreviewChord)
+                                },
+                                label = { Text(ch) },
+                                shape = RoundedCornerShape(4.dp),
+                                modifier = Modifier.heightIn(min = 48.dp),
+                            )
+                        }
+                    }
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
                         OutlinedTextField(
                             value = chordText,
                             onValueChange = { chordText = it },
                             label = { Text(tr("Accord (ex. C, Am7, G7/B)", "Chord (e.g. C, Am7)")) },
                             singleLine = true,
+                            isError = chordText.isNotBlank() && !isValidChordSymbol(chordText),
+                            shape = RoundedCornerShape(4.dp),
                             modifier = Modifier.weight(1f),
                         )
                         OutlinedButton(
                             onClick = { onUpdateState(state.setChordSymbolAtCursor(chordText)) },
+                            enabled = chordText.isBlank() || isValidChordSymbol(chordText),
+                            shape = RoundedCornerShape(4.dp),
                             modifier = Modifier.heightIn(min = 48.dp),
                             contentPadding = PaddingValues(horizontal = 10.dp),
                         ) { Text(tr("Poser", "Set")) }
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
+                        OutlinedButton(
+                            enabled = chordText.isNotBlank() && isValidChordSymbol(chordText),
+                            onClick = { chordSymbolToMidiVoicing(chordText, rootOctave = 3)?.let(onPreviewChord) },
+                            shape = RoundedCornerShape(4.dp),
+                            modifier = Modifier.weight(1f).heightIn(min = 48.dp),
+                        ) { Text(tr("Écouter", "Preview")) }
+                        OutlinedButton(
+                            enabled = !note.chordSymbol.isNullOrBlank() || chordText.isNotBlank(),
+                            onClick = {
+                                chordText = ""
+                                onUpdateState(state.setChordSymbolAtCursor(null))
+                            },
+                            shape = RoundedCornerShape(4.dp),
+                            modifier = Modifier.weight(1f).heightIn(min = 48.dp),
+                        ) { Text(tr("Effacer", "Clear")) }
+                    }
+
+                    Text(
+                        tr("TUPLETS", "TUPLETS"),
+                        fontFamily = FontFamily.Monospace,
+                        fontSize = 11.sp,
+                        letterSpacing = 0.08.em,
+                        color = palette.muted,
+                    )
+                    val tupletScroll = rememberScrollState()
+                    Row(
+                        modifier = Modifier.fillMaxWidth().horizontalScroll(tupletScroll),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        FilterChip(
+                            selected = note.tuplet == null,
+                            onClick = { onUpdateState(state.setTupletAtCursor(null)) },
+                            label = { Text(tr("Aucun", "None")) },
+                            shape = RoundedCornerShape(4.dp),
+                            modifier = Modifier.heightIn(min = 48.dp),
+                        )
+                        listOf(
+                            Tuplet(3, 2) to "3:2",
+                            Tuplet(5, 4) to "5:4",
+                            Tuplet(6, 4) to "6:4",
+                            Tuplet(7, 4) to "7:4",
+                            Tuplet.nested(Tuplet(5, 4), Tuplet(3, 2)) to "5:4→3:2",
+                            Tuplet.nested(Tuplet(3, 2), Tuplet(3, 2)) to "3:2→3:2",
+                        ).forEach { (tup, lbl) ->
+                            FilterChip(
+                                selected = note.tuplet == tup,
+                                onClick = { onUpdateState(state.setTupletAtCursor(tup)) },
+                                label = { Text(lbl) },
+                                shape = RoundedCornerShape(4.dp),
+                                modifier = Modifier.heightIn(min = 48.dp),
+                            )
+                        }
                     }
                 }
 
@@ -222,19 +316,67 @@ internal fun NoteActionsDialog(
                             selected = measure.repeatStart,
                             onClick = { onUpdateState(state.toggleRepeatStart(mIdx)) },
                             label = { Text("|:") },
+                            shape = RoundedCornerShape(4.dp),
                             modifier = Modifier.heightIn(min = 48.dp),
                         )
                         FilterChip(
                             selected = measure.repeatEnd,
                             onClick = { onUpdateState(state.toggleRepeatEnd(mIdx)) },
                             label = { Text(":|") },
+                            shape = RoundedCornerShape(4.dp),
                             modifier = Modifier.heightIn(min = 48.dp),
                         )
                         FilterChip(
                             selected = measure.voltaEnding != null,
                             onClick = { onUpdateState(state.cycleVoltaEnding(mIdx)) },
                             label = { Text(measure.voltaEnding?.let { trf("Boîte {0}.", "Volta {0}.", it) } ?: tr("Boîte 1./2.", "Volta 1./2.")) },
+                            shape = RoundedCornerShape(4.dp),
                             modifier = Modifier.heightIn(min = 48.dp),
+                        )
+                    }
+
+                    Text(
+                        tr("MODULATION MÉTRIQUE", "METRIC MODULATION"),
+                        fontFamily = FontFamily.Monospace,
+                        fontSize = 11.sp,
+                        letterSpacing = 0.08.em,
+                        color = palette.muted,
+                    )
+                    val modScroll = rememberScrollState()
+                    Row(
+                        modifier = Modifier.fillMaxWidth().horizontalScroll(modScroll),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        FilterChip(
+                            selected = measure.metricModulation == null,
+                            onClick = { onUpdateState(state.setMeasureMetricModulation(mIdx, null)) },
+                            label = { Text(tr("Aucune", "None")) },
+                            shape = RoundedCornerShape(4.dp),
+                            modifier = Modifier.heightIn(min = 48.dp),
+                        )
+                        listOf(
+                            MetricModulation.DOTTED_QUARTER_TO_QUARTER,
+                            MetricModulation.QUARTER_TO_DOTTED_QUARTER,
+                            MetricModulation.TRIPLET_EIGHTH_TO_EIGHTH,
+                            MetricModulation.HALF_TO_QUARTER,
+                        ).forEach { preset ->
+                            FilterChip(
+                                selected = measure.metricModulation?.previousValue == preset.previousValue &&
+                                    measure.metricModulation?.nextValue == preset.nextValue,
+                                onClick = { onUpdateState(state.setMeasureMetricModulation(mIdx, preset)) },
+                                label = { Text(preset.label()) },
+                                shape = RoundedCornerShape(4.dp),
+                                modifier = Modifier.heightIn(min = 48.dp),
+                            )
+                        }
+                    }
+                    measure.metricModulation?.let { mod ->
+                        val nextTempo = state.melody.effectiveTempoAt(mIdx, state.tempoBpm)
+                        Text(
+                            trf("Tempo exact : {0} BPM", "Exact tempo: {0} BPM", "$nextTempo"),
+                            fontFamily = FontFamily.Monospace,
+                            fontSize = 11.sp,
+                            color = palette.sage,
                         )
                     }
 
