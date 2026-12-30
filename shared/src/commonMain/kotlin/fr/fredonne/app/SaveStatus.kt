@@ -31,6 +31,17 @@ internal fun EditorState.withoutTransientState(): EditorState = copy(
  * Détermine l'état de sauvegarde à partir des faits observables, sans jamais annoncer
  * un faux « Enregistré » lorsqu'une écriture est en attente ou en échec.
  */
+/**
+ * Ce qu'il faut garder hors du disque quand il a refusé la dernière version. Un brouillon sans
+ * contenu n'est pas gardé : il masquerait une session seulement illisible au démarrage.
+ */
+internal fun unsavedSession(current: CurrentScore, lastWriteFailed: Boolean): String? =
+    if (lastWriteFailed && (current.id != null || current.state.isWorthKeeping())) {
+        EditorSessionCodec.encode(current.state, current.id)
+    } else {
+        null
+    }
+
 internal fun resolveSaveStatus(
     persistenceEnabled: Boolean,
     hasScoreId: Boolean,
