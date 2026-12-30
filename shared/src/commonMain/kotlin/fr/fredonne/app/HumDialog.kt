@@ -47,9 +47,12 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
+import fr.fredonne.core.music.HumSegmentation
 import fr.fredonne.core.music.HumSensitivity
 import fr.fredonne.core.music.Key
 import fr.fredonne.core.music.Melody
@@ -73,6 +76,8 @@ import kotlin.math.roundToInt
 internal fun HumDialog(
     state: EditorState,
     player: TonePlayer,
+    autoStartRecording: Boolean = false,
+    initialAudioFile: ImportedFile? = null,
     onReplaceMelody: (Melody, Int, Key?) -> Unit,
     onAppendMelody: (Melody, Int) -> Unit,
     onCreateNewFromMelody: (Melody, Int, Key?) -> Unit,
@@ -88,17 +93,20 @@ internal fun HumDialog(
     var elapsedSec by remember { mutableIntStateOf(0) }
     var grid by remember { mutableStateOf(HumGrid.EIGHTH) }
     var sensitivity by remember { mutableStateOf(HumSensitivity.NORMAL) }
+    var segmentation by remember { mutableStateOf(HumSegmentation.STANDARD) }
     var minNote by remember { mutableStateOf(HumMinNote.NORMAL) }
     var targetBpm by remember { mutableIntStateOf(state.tempoBpm.coerceIn(30, 240)) }
     var analysis by remember { mutableStateOf<HumAnalysis?>(null) }
     var rawSamples by remember { mutableStateOf<FloatArray?>(null) }
     var outcome by remember { mutableStateOf<HumTranscriptionOutcome?>(null) }
     var activeKey by remember { mutableStateOf(state.melody.key) }
+    var captureNotice by remember { mutableStateOf<String?>(null) }
+    var didAutoStart by remember { mutableStateOf(false) }
     var statusText by remember {
         mutableStateOf(
             tr(
-                "Fredonnez ou jouez une mélodie jusqu’à 60 secondes. Traitement local uniquement.",
-                "Hum or play a melody for up to 60 seconds. Local processing only.",
+                "Fredonnez ou importez un audio (WAV/M4A) jusqu’à 60 s.",
+                "Hum or import audio (WAV/M4A) up to 60 s.",
             ),
         )
     }
@@ -125,13 +133,48 @@ internal fun HumDialog(
         onDispose { stopAll() }
     }
 
-    fun recompute(a: HumAnalysis? = analysis) {
-        if (a == null) return
-        val next = a.transcribe(grid, targetBpm, sensitivity, minNote.frames)
-        outcome = next
-        statusText = humOutcomeMessage(next)
-        showUnreliableCandidate = false
+    fun analyzeSamples(samples: FloatArray, noticePrefix: String? = null) {
+        captureNotice = noticePrefix
+        rawSamples = samples
+        analyzing = true
+        statusText = tr("Analyse de la mélodie…", "Analyzing melody…")
+        scope.launch {
+            val a = withContext(Dispatchers.Default) {
+                analyzeHumSamples(samples, targetBpm, state.melody.time, activeKey)
+            }
+            analysis = a
+            val res = withContext(Dispatchers.Default) {
+                a.transcribe(grid, targetBpm, sensitivity, minNote.frames, activeKey, segmentation)
+            }
+            outcome = res
+            analyzing = false
+            val baseMsg = humOutcomeMessage(res)
+            statusText = listOfNotNull(captureNotice, baseMsg).joinToString(" · ")
+        }
     }
+
+    fun importAudioFile(file: ImportedFile) {
+        stopAll()
+        analyzing = true
+        statusText = tr("Lecture du fichier audio…", "Reading audio file…")
+        scope.launch {
+            val decoded = decodeAudioFileToMono16k(file, maxSeconds = HUM_MAX_SECONDS)
+            if (decoded == null || decoded.samples.isEmpty()) {
+                analyzing = false
+                statusText = tr("Audio illisible. Utilisez un WAV ou M4A valide.", "Unreadable audio. Use a valid WAV or M4A file.")
+                return@launch
+            }
+            val notice = if (decoded.truncatedAtLimit) {
+                tr("Prise limitée à 60 s.", "Trimmed to 60 s.")
+            } else null
+            analyzeSamples(decoded.samples, noticePrefix = notice)
+        }
+    }
+
+    val audioPicker = rememberScoreImporter(
+        onFileLoaded = ::importAudioFile,
+        onError = { err -> statusText = err },
+    )
 
     fun finishCapture() {
         if (!recording) return
@@ -146,17 +189,7 @@ internal fun HumDialog(
         statusText = tr("Analyse de la mélodie…", "Analyzing melody…")
         scope.launch {
             val samples = cap?.finish() ?: FloatArray(0)
-            rawSamples = samples
-            val a = withContext(Dispatchers.Default) {
-                analyzeHumSamples(samples, targetBpm, state.melody.time, activeKey)
-            }
-            analysis = a
-            val res = withContext(Dispatchers.Default) {
-                a.transcribe(grid, targetBpm, sensitivity, minNote.frames)
-            }
-            outcome = res
-            analyzing = false
-            statusText = humOutcomeMessage(res)
+            analyzeSamples(samples)
         }
     }
 
@@ -181,6 +214,7 @@ internal fun HumDialog(
         elapsedSec = 0
         outcome = null
         analysis = null
+        captureNotice = null
         statusText = tr("Écoute en cours… chantez ou jouez puis appuyez sur Arrêter.", "Listening… sing or play then tap Stop.")
         timerJob = scope.launch {
             while (elapsedSec < HUM_MAX_SECONDS) {
@@ -195,8 +229,26 @@ internal fun HumDialog(
         if (recording) finishCapture()
     }
 
-    LaunchedEffect(grid, sensitivity, minNote, targetBpm) {
-        if (analysis != null) recompute()
+    LaunchedEffect(initialAudioFile) {
+        val incoming = initialAudioFile ?: return@LaunchedEffect
+        importAudioFile(incoming)
+    }
+
+    LaunchedEffect(autoStartRecording) {
+        if (autoStartRecording && !didAutoStart && initialAudioFile == null) {
+            didAutoStart = true
+            startCapture()
+        }
+    }
+
+    LaunchedEffect(analysis, grid, sensitivity, minNote, targetBpm, activeKey, segmentation) {
+        val a = analysis ?: return@LaunchedEffect
+        val next = withContext(Dispatchers.Default) {
+            a.transcribe(grid, targetBpm, sensitivity, minNote.frames, activeKey, segmentation)
+        }
+        outcome = next
+        statusText = listOfNotNull(captureNotice, humOutcomeMessage(next)).joinToString(" · ")
+        showUnreliableCandidate = false
     }
 
     val currentOutcome = outcome
@@ -246,7 +298,7 @@ internal fun HumDialog(
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clip(RoundedCornerShape(10.dp))
+                            .clip(RoundedCornerShape(4.dp))
                             .background(palette.sageContainer)
                             .padding(10.dp),
                         horizontalArrangement = Arrangement.SpaceBetween,
@@ -273,6 +325,7 @@ internal fun HumDialog(
                 Button(
                     enabled = !analyzing,
                     onClick = { if (recording) finishCapture() else startCapture() },
+                    shape = RoundedCornerShape(4.dp),
                     modifier = Modifier.fillMaxWidth().heightIn(min = 50.dp),
                     colors = ButtonDefaults.buttonColors(
                         containerColor = if (recording) palette.warnRed else palette.sage,
@@ -288,6 +341,18 @@ internal fun HumDialog(
                             else -> tr("Capturer", "Record")
                         },
                     )
+                }
+
+                if (!recording) {
+                    OutlinedButton(
+                        enabled = !analyzing,
+                        onClick = { audioPicker.pickFile() },
+                        shape = RoundedCornerShape(4.dp),
+                        border = BorderStroke(1.dp, palette.borderStrong),
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+                    ) {
+                        Text(tr("Importer audio", "Import audio"), color = palette.ink)
+                    }
                 }
 
                 if (analyzing) {
@@ -335,6 +400,7 @@ internal fun HumDialog(
                                 selected = sensitivity == s,
                                 onClick = { sensitivity = s },
                                 label = { Text(lbl) },
+                                shape = RoundedCornerShape(4.dp),
                                 modifier = Modifier.heightIn(min = 48.dp),
                             )
                         }
@@ -343,6 +409,31 @@ internal fun HumDialog(
                                 selected = minNote == mn,
                                 onClick = { minNote = mn },
                                 label = { Text(mn.label) },
+                                shape = RoundedCornerShape(4.dp),
+                                modifier = Modifier.heightIn(min = 48.dp),
+                            )
+                        }
+                    }
+
+                    Text(
+                        tr("DÉCOUPAGE", "SEGMENTATION"),
+                        fontFamily = FontFamily.Monospace,
+                        fontSize = 11.sp,
+                        letterSpacing = 0.08.em,
+                        color = palette.muted,
+                    )
+                    val segScroll = rememberScrollState()
+                    Row(modifier = Modifier.fillMaxWidth().horizontalScroll(segScroll), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        listOf(
+                            HumSegmentation.PRECISE to tr("Précis", "Precise"),
+                            HumSegmentation.STANDARD to tr("Standard", "Standard"),
+                            HumSegmentation.LEGATO to tr("Legato", "Legato"),
+                        ).forEach { (seg, lbl) ->
+                            FilterChip(
+                                selected = segmentation == seg,
+                                onClick = { segmentation = seg },
+                                label = { Text(lbl) },
+                                shape = RoundedCornerShape(4.dp),
                                 modifier = Modifier.heightIn(min = 48.dp),
                             )
                         }
@@ -376,9 +467,9 @@ internal fun HumDialog(
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clip(RoundedCornerShape(10.dp))
+                            .clip(RoundedCornerShape(4.dp))
                             .background(palette.surfaceVariant)
-                            .border(1.dp, palette.borderStrong, RoundedCornerShape(10.dp))
+                            .border(1.dp, palette.borderStrong, RoundedCornerShape(4.dp))
                             .padding(10.dp),
                         verticalArrangement = Arrangement.spacedBy(4.dp),
                     ) {

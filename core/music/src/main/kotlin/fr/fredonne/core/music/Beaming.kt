@@ -23,15 +23,16 @@ fun flagCount(written: Fraction): Int = when {
  */
 fun Melody.beamGroups(measureIndex: Int): List<List<BeamedNote>> {
     val events = measures.getOrNull(measureIndex)?.events ?: return emptyList()
+    val measureTime = effectiveTimeAt(measureIndex)
     val total = events.fold(Fraction.ZERO) { sum, event -> sum + event.length }
     // Une levée se cale sur la fin de la mesure.
-    val isPickup = measureIndex == 0 && total < time.measureLength &&
+    val isPickup = measureIndex == 0 && total < measureTime.measureLength &&
         measures.getOrNull(1)?.events?.isNotEmpty() == true
-    var onset = if (isPickup) time.measureLength - total else Fraction.ZERO
+    var onset = if (isPickup) measureTime.measureLength - total else Fraction.ZERO
 
     val groups = mutableListOf<List<BeamedNote>>()
     var current = mutableListOf<BeamedNote>()
-    var currentBeat = -1L
+    var currentBeat = -1
     fun flush() {
         if (current.size > 1) groups += current
         current = mutableListOf()
@@ -42,8 +43,8 @@ fun Melody.beamGroups(measureIndex: Int): List<List<BeamedNote>> {
         val end = start + event.length
         onset = end
         val beams = flagCount(event.written)
-        val beat = time.beamBeat(start)
-        if (event !is Note || beams == 0 || end > time.beamBeatEnd(beat)) {
+        val beat = measureTime.beamBeat(start)
+        if (event !is Note || beams == 0 || end > measureTime.beamBeatEnd(beat)) {
             flush()
         } else {
             if (beat != currentBeat) flush()
@@ -124,26 +125,29 @@ fun layoutBeam(
     return BeamLayout(stemXs.map(::edgeY), segments, thickness)
 }
 
-/** Longueur d'un temps de ligature : ternaire, par deux en mètre irrégulier, sinon l'unité. */
-private val TimeSignature.beamSpan: Fraction
-    get() = when {
-        unit >= 8 -> Fraction.of(if (beats % 3 == 0) 3 else 2, unit)
-        else -> Fraction.of(1, maxOf(unit, 2))
+/** Frontières cumulées des sous-groupes rythmiques (ex. 5/8 -> [2/8, 5/8]). */
+private fun TimeSignature.groupBoundaries(): List<Fraction> {
+    if (unit < 8 && grouping.isEmpty()) {
+        val span = Fraction.of(1, maxOf(unit, 2))
+        val count = maxOf(1, (measureLength / span).let { (it.numerator / it.denominator).toInt() })
+        return List(count) { idx -> span * Fraction.of(idx + 1, 1) }
     }
-
-/** En 5/8 ou 7/8, l'unité restante rejoint le dernier groupe de deux. */
-private val TimeSignature.mergesLastUnit: Boolean
-    get() = unit >= 8 && beats % 3 != 0 && beats % 2 == 1 && beats > 1
-
-private fun TimeSignature.beamBeat(onset: Fraction): Long {
-    val ratio = onset / beamSpan
-    val beat = ratio.numerator / ratio.denominator
-    return if (mergesLastUnit && onset < measureLength && beat == (beats / 2).toLong()) beat - 1 else beat
+    val boundaries = mutableListOf<Fraction>()
+    var acc = Fraction.ZERO
+    for (g in effectiveGrouping) {
+        acc += Fraction.of(g, unit)
+        boundaries += acc
+    }
+    return boundaries
 }
 
-private fun TimeSignature.beamBeatEnd(beat: Long): Fraction =
-    if (mergesLastUnit && beat == (beats / 2 - 1).toLong()) {
-        measureLength
-    } else {
-        beamSpan * Fraction.of(beat + 1, 1L)
-    }
+private fun TimeSignature.beamBeat(onset: Fraction): Int {
+    val bounds = groupBoundaries()
+    val idx = bounds.indexOfFirst { onset < it }
+    return if (idx >= 0) idx else bounds.size
+}
+
+private fun TimeSignature.beamBeatEnd(beat: Int): Fraction {
+    val bounds = groupBoundaries()
+    return bounds.getOrNull(beat) ?: measureLength
+}

@@ -2,7 +2,17 @@ package fr.fredonne.app
 
 import app.cash.paparazzi.DeviceConfig
 import app.cash.paparazzi.Paparazzi
+import fr.fredonne.core.music.Durations
 import fr.fredonne.core.music.Instruments
+import fr.fredonne.core.music.Key
+import fr.fredonne.core.music.Measure
+import fr.fredonne.core.music.Melody
+import fr.fredonne.core.music.Mode
+import fr.fredonne.core.music.Note
+import fr.fredonne.core.music.PdfOptions
+import fr.fredonne.core.music.Pitch
+import fr.fredonne.core.music.Step
+import fr.fredonne.core.music.TimeSignature
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
@@ -140,6 +150,155 @@ class ScreenshotsTest {
                     ),
                 )
             }
+        }
+    }
+
+    private fun twoVoiceChordCapoState(): EditorState {
+        val upper = Melody(
+            Key(Step.D, 0, Mode.MAJOR),
+            TimeSignature(4, 4),
+            listOf(
+                Measure(
+                    listOf(
+                        Note(Pitch(Step.D, 4), Durations.QUARTER, chordSymbol = "Dmaj7"),
+                        Note(Pitch(Step.F, 4, 1), Durations.QUARTER),
+                        Note(Pitch(Step.A, 4), Durations.HALF, chordSymbol = "A7"),
+                    ),
+                ),
+                Measure(
+                    listOf(
+                        Note(Pitch(Step.G, 4), Durations.HALF, chordSymbol = "G"),
+                        Note(Pitch(Step.F, 4, 1), Durations.HALF, chordSymbol = "D"),
+                    ),
+                ),
+            ),
+        )
+        val lower = Melody(
+            Key(Step.D, 0, Mode.MAJOR),
+            TimeSignature(4, 4),
+            listOf(
+                Measure(
+                    listOf(
+                        Note(Pitch(Step.D, 3), Durations.HALF),
+                        Note(Pitch(Step.A, 2), Durations.HALF),
+                    ),
+                ),
+                Measure(
+                    listOf(
+                        Note(Pitch(Step.G, 2), Durations.HALF),
+                        Note(Pitch(Step.D, 3), Durations.HALF),
+                    ),
+                ),
+            ),
+        )
+        return EditorState(
+            title = "Duo en Ré",
+            melody = upper,
+            lowerVoice = lower,
+            capoFret = 2,
+            accompanimentEnabled = true,
+            cursorMeasure = 0,
+            cursorEventIndex = 1,
+        )
+    }
+
+    @Test
+    fun editeur_deux_voix_accords_capo_clair() {
+        paparazzi.snapshot {
+            FredonneTheme {
+                FredonneApp(initialOnboarded = true, initialEditorState = twoVoiceChordCapoState())
+            }
+        }
+    }
+
+    @Test
+    fun editeur_deux_voix_accords_capo_sombre() {
+        paparazzi.snapshot {
+            FredonneTheme(darkTheme = true) {
+                FredonneApp(initialOnboarded = true, initialEditorState = twoVoiceChordCapoState())
+            }
+        }
+    }
+
+    @Test
+    fun editeur_deux_voix_accords_capo_de_font2x() {
+        Locale.setDefault(Locale.GERMAN)
+        Strings.language = AppLanguage.DE
+        try {
+            paparazzi.unsafeUpdateConfig(deviceConfig = DeviceConfig.PIXEL_5.copy(locale = "de", fontScale = 2f))
+            paparazzi.snapshot {
+                FredonneTheme {
+                    FredonneApp(initialOnboarded = true, initialEditorState = twoVoiceChordCapoState())
+                }
+            }
+        } finally {
+            Locale.setDefault(Locale.FRENCH)
+            Strings.language = AppLanguage.FR
+        }
+    }
+
+    @Test
+    fun apercu_pdf_clair() {
+        paparazzi.snapshot {
+            FredonneTheme {
+                PdfPrintPreviewContent(
+                    state = twoVoiceChordCapoState(),
+                    options = PdfOptions(),
+                    pageIndex = 0,
+                    onOptionsChange = {},
+                    onPageIndexChange = {},
+                    onPrint = {},
+                    onSave = {},
+                    onShare = {},
+                    onDismiss = {},
+                )
+            }
+        }
+    }
+
+    @Test
+    fun apercu_pdf_sombre() {
+        paparazzi.snapshot {
+            FredonneTheme(darkTheme = true) {
+                PdfPrintPreviewContent(
+                    state = twoVoiceChordCapoState(),
+                    options = PdfOptions(),
+                    pageIndex = 0,
+                    onOptionsChange = {},
+                    onPageIndexChange = {},
+                    onPrint = {},
+                    onSave = {},
+                    onShare = {},
+                    onDismiss = {},
+                )
+            }
+        }
+    }
+
+    @Test
+    fun apercu_pdf_de_font2x() {
+        Locale.setDefault(Locale.GERMAN)
+        Strings.language = AppLanguage.DE
+        try {
+            paparazzi.unsafeUpdateConfig(deviceConfig = DeviceConfig.PIXEL_5.copy(locale = "de", fontScale = 2f))
+            paparazzi.snapshot {
+                FredonneTheme {
+                    PdfPrintPreviewContent(
+                        state = twoVoiceChordCapoState(),
+                        options = PdfOptions(),
+                        pageIndex = 0,
+                        onOptionsChange = {},
+                        onPageIndexChange = {},
+                        onPrint = {},
+                        onSave = {},
+                        onShare = {},
+                        onDismiss = {},
+                    )
+                }
+            }
+        } finally {
+            Locale.setDefault(Locale.FRENCH)
+            Strings.language = AppLanguage.FR
         }
     }
 }

@@ -21,6 +21,7 @@ internal fun renderMelodyWav(state: EditorState): ByteArray = renderMelodyWav(
     lowerVoice = state.lowerVoice,
     reverbLevel = state.reverbLevel,
     humanize = state.humanizePlayback,
+    withAccompaniment = state.accompanimentEnabled,
 )
 
 /**
@@ -35,6 +36,7 @@ internal fun renderMelodyWav(
     lowerVoice: Melody? = null,
     reverbLevel: Float = ToneSynthesizer.DEFAULT_REVERB_MIX,
     humanize: Boolean = false,
+    withAccompaniment: Boolean = false,
 ): ByteArray {
     val upperEvents = melody.measures.flatMap { it.events }
     val lowerEvents = lowerVoice?.measures?.flatMap { it.events }.orEmpty()
@@ -61,6 +63,7 @@ internal fun renderMelodyWav(
             referenceA4Hz = referenceA4Hz,
             reverbMix = reverbLevel,
             humanize = humanize,
+            withAccompaniment = withAccompaniment,
         )
     } else {
         ToneSynthesizer.synthesizeMelody(
@@ -70,6 +73,7 @@ internal fun renderMelodyWav(
             referenceA4Hz = referenceA4Hz,
             reverbMix = reverbLevel,
             humanize = humanize,
+            withAccompaniment = withAccompaniment,
         )
     }
     val limit = (AUDIO_PEAK_LIMIT * Short.MAX_VALUE).toInt()

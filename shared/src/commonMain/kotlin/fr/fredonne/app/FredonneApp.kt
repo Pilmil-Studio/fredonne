@@ -96,9 +96,17 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.input.key.isAltPressed
+import androidx.compose.ui.input.key.isCtrlPressed
+import androidx.compose.ui.input.key.isMetaPressed
+import androidx.compose.ui.input.key.isShiftPressed
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.type
 import fr.fredonne.core.music.Instruments
+import fr.fredonne.core.music.MidiInputEvent
 import fr.fredonne.core.music.Note
 import fr.fredonne.core.music.PracticeLoop
+import fr.fredonne.core.music.chordSymbolToMidiVoicing
 import fr.fredonne.core.music.suggestRangeAdaptation
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -126,6 +134,8 @@ fun FredonneApp(
     initialPupitreNightMode: Boolean? = null,
     initialIncomingImport: ImportedFile? = null,
     onIncomingImportConsumed: (ImportedFile) -> Unit = {},
+    initialQuickHumTrigger: Int = 0,
+    onQuickHumConsumed: () -> Unit = {},
 ) {
     val palette = LocalFredonnePalette.current
     val prefs = rememberFredonnePrefs()
@@ -404,7 +414,7 @@ fun FredonneApp(
             lowerVoice = current.playbackLowerVoice,
             reverbMix = current.reverbLevel,
             humanize = current.humanizePlayback,
-            withAccompaniment = pupitreAccompaniment,
+            withAccompaniment = current.accompanimentEnabled,
         )
     }
 
@@ -434,10 +444,45 @@ fun FredonneApp(
         }
     }
 
+    var pendingHumAudioFile by remember { mutableStateOf<ImportedFile?>(null) }
+    var humAutoStart by remember { mutableStateOf(false) }
+    var lastMidiNoteLabel by remember { mutableStateOf<String?>(null) }
+
+    // Déclenchement rapide en 1 appui depuis le widget Android « Fredonner »
+    LaunchedEffect(initialQuickHumTrigger) {
+        if (initialQuickHumTrigger <= 0) return@LaunchedEffect
+        snapshotFlow { isRestoring }.first { !it }
+        prefs.onboarded = true
+        onboarded = true
+        showLibraryScreen = false
+        readingMode = false
+        pendingHumAudioFile = null
+        if (micPermission.granted) {
+            humAutoStart = true
+            showHumDialog = true
+        } else {
+            humAutoStart = true
+            pendingMicTool = MIC_TOOL_HUM
+            micPermission.request()
+        }
+        onQuickHumConsumed()
+    }
+
     // Ouverture d'un fichier reçu depuis une autre application (ACTION_VIEW / ACTION_SEND)
     LaunchedEffect(initialIncomingImport) {
         val incoming = initialIncomingImport ?: return@LaunchedEffect
         snapshotFlow { isRestoring }.first { !it }
+        if (isAudioFileName(incoming.fileName)) {
+            prefs.onboarded = true
+            onboarded = true
+            showLibraryScreen = false
+            readingMode = false
+            humAutoStart = false
+            pendingHumAudioFile = incoming
+            showHumDialog = true
+            onIncomingImportConsumed(incoming)
+            return@LaunchedEffect
+        }
         val parsed = withContext(Dispatchers.Default) {
             runCatching { parseImportedScore(state, incoming) }
         }
@@ -528,6 +573,20 @@ fun FredonneApp(
         showKeyDialog || showInstrumentDialog || showFormatsDialog || showRehearsalDialog ||
         showNoteActionsDialog || showAboutDialog || showConfirmClearDialog || showOverflowMenu
 
+    val midiStatus = rememberMidiInputBridge(enabled = onboarded && !isRestoring) { event ->
+        if (event is MidiInputEvent.NoteOn) {
+            lastMidiNoteLabel = humLiveNoteLabel(event.midiNote)
+            player.playSingleNote(
+                midi = event.midiNote,
+                timbre = ToneSynthesizer.timbreForInstrument(state.instrument),
+                referenceA4Hz = state.tunerReferenceA4Hz,
+            )
+            if (!readingMode && !showLibraryScreen && !hasModalOverlay && !showSettingsDialog) {
+                state = state.insertMidiNote(event.midiNote)
+            }
+        }
+    }
+
     SystemBackHandler(enabled = readingMode) {
         readingMode = false
         activeSetlist = null
@@ -549,16 +608,90 @@ fun FredonneApp(
                 false
             } else {
                 val allowArrows = readingMode || (!lyricsInputMode && !showSettingsDialog)
-                val action = pedalActionForEvent(event, allowArrows = allowArrows, config = pedalConfig)
-                if (action != null) {
-                    if (!showSettingsDialog) {
-                        handlePedalAction(action, pedalKeyDisplayName(event.key))
-                    } else {
-                        lastPedalDiagnostic = PedalDiagnostic(pedalKeyDisplayName(event.key), action, epochMillis())
+                val allowEditorShortcuts = activeScreen == ActiveScreen.EDITOR && !readingMode && !showLibraryScreen && !lyricsInputMode && !showSettingsDialog
+                when (
+                    val res = resolveEditorOrPedalKey(
+                        key = event.key,
+                        type = event.type,
+                        ctrl = event.isCtrlPressed,
+                        shift = event.isShiftPressed,
+                        alt = event.isAltPressed,
+                        meta = event.isMetaPressed,
+                        allowArrows = allowArrows,
+                        allowEditorShortcuts = allowEditorShortcuts,
+                        pedalConfig = pedalConfig,
+                    )
+                ) {
+                    is KeyResolution.Pedal -> {
+                        if (!showSettingsDialog) {
+                            handlePedalAction(res.action, pedalKeyDisplayName(event.key))
+                        } else {
+                            lastPedalDiagnostic = PedalDiagnostic(pedalKeyDisplayName(event.key), res.action, epochMillis())
+                        }
+                        true
                     }
-                    true
-                } else {
-                    false
+                    is KeyResolution.Shortcut -> {
+                        when (val shortcut = res.shortcut) {
+                            EditorShortcut.TogglePlayPause -> togglePlayback()
+                            EditorShortcut.Undo -> if (!isPlaying) state = state.undo()
+                            EditorShortcut.Redo -> if (!isPlaying) state = state.redo()
+                            is EditorShortcut.InsertStep -> {
+                                val pitch = fr.fredonne.core.music.Pitch(shortcut.step, baseOctave, displayedMelody.key.diatonicAlter(shortcut.step))
+                                player.playSingleNote(
+                                    midi = state.soundingPitchFor(pitch).midi,
+                                    timbre = ToneSynthesizer.timbreForInstrument(state.instrument),
+                                    referenceA4Hz = state.tunerReferenceA4Hz,
+                                )
+                                state = state.insertDisplayedNote(pitch)
+                            }
+                            EditorShortcut.InsertRest -> state = state.insertRest()
+                            is EditorShortcut.SelectDuration -> state = state.setDuration(shortcut.duration)
+                            EditorShortcut.ToggleDotted -> state = state.toggleDotted()
+                            EditorShortcut.ToggleTuplet -> state = state.toggleTupletAtCursor()
+                            EditorShortcut.CursorLeft -> state = state.moveCursorLeft()
+                            EditorShortcut.CursorRight -> state = state.moveCursorRight()
+                            is EditorShortcut.ShiftStep -> {
+                                val idx = state.cursorEventIndex - 1
+                                if (idx >= 0) {
+                                    val next = state.movePitchByDegrees(state.cursorMeasure, idx, shortcut.delta)
+                                    state = next
+                                    next.noteBeforeCursor?.let { n ->
+                                        player.playSingleNote(n.pitch.midi, timbre = ToneSynthesizer.timbreForInstrument(next.instrument), referenceA4Hz = next.tunerReferenceA4Hz)
+                                    }
+                                }
+                            }
+                            is EditorShortcut.ShiftSemitone -> {
+                                val next = state.shiftPitchBySemitones(shortcut.delta)
+                                state = next
+                                next.noteBeforeCursor?.let { n ->
+                                    player.playSingleNote(n.pitch.midi, timbre = ToneSynthesizer.timbreForInstrument(next.instrument), referenceA4Hz = next.tunerReferenceA4Hz)
+                                }
+                            }
+                            is EditorShortcut.ShiftOctave -> {
+                                val next = state.shiftPitchBySemitones(shortcut.delta * 12)
+                                state = next
+                                next.noteBeforeCursor?.let { n ->
+                                    player.playSingleNote(n.pitch.midi, timbre = ToneSynthesizer.timbreForInstrument(next.instrument), referenceA4Hz = next.tunerReferenceA4Hz)
+                                }
+                            }
+                            EditorShortcut.Delete -> state = state.deleteAtCursor()
+                            EditorShortcut.AddMeasure -> state = state.addMeasure()
+                            EditorShortcut.ToggleVoice -> {
+                                val next = if (state.lowerVoice == null) state.enableLowerVoice().selectVoice(1)
+                                else state.selectVoice(if (state.activeVoice == 0) 1 else 0)
+                                state = next
+                                baseOctave = if (next.activeVoice == 1) 3 else 4
+                            }
+                            EditorShortcut.CopyMeasures -> state = state.copySelectedMeasures()
+                            EditorShortcut.PasteMeasures -> state = state.pasteMeasuresAtCursor()
+                            EditorShortcut.OpenExport -> {
+                                formatsInitialTab = 0
+                                showFormatsDialog = true
+                            }
+                        }
+                        true
+                    }
+                    null -> false
                 }
             }
         }
@@ -754,8 +887,8 @@ fun FredonneApp(
                             pupitreNightMode = !pupitreNightMode
                             prefs.pupitreNightMode = pupitreNightMode
                         },
-                        withAccompaniment = pupitreAccompaniment,
-                        onToggleAccompaniment = { pupitreAccompaniment = !pupitreAccompaniment },
+                        withAccompaniment = state.accompanimentEnabled,
+                        onToggleAccompaniment = { state = state.toggleAccompaniment() },
                         autoScrollSpeed = autoScrollSpeed,
                         onCycleAutoScroll = { autoScrollSpeed = when (autoScrollSpeed) { 0 -> 2; 2 -> 4; 4 -> 6; else -> 0 } },
                         saveStatus = saveStatus,
@@ -871,6 +1004,8 @@ fun FredonneApp(
                                                     append(formatKeyDisplay(displayedMelody.key))
                                                 }
                                                 append(" · ${state.melody.time.beats}/${state.melody.time.unit}")
+                                                if (state.capoFret > 0) append(" · CAPO ${state.capoFret}")
+                                                if (midiStatus.connectedDevices.isNotEmpty()) append(" · MIDI")
                                             }
                                         }
                                         Text(
@@ -998,11 +1133,7 @@ fun FredonneApp(
                         Column(
                             modifier = Modifier
                                 .fillMaxSize()
-                                .background(
-                                    Brush.verticalGradient(
-                                        listOf(palette.sage.copy(alpha = 0.06f), palette.paper, palette.paperTint),
-                                    ),
-                                )
+                                .background(palette.paper)
                                 .padding(padding)
                                 .padding(horizontal = 10.dp, vertical = 4.dp),
                             verticalArrangement = Arrangement.spacedBy(if (compactLyrics) 4.dp else 6.dp),
@@ -1096,26 +1227,51 @@ fun FredonneApp(
                                     if (state.lowerVoice != null) {
                                         FilterChip(
                                             selected = state.activeVoice == 0,
-                                            onClick = { state = state.selectVoice(0) },
+                                            onClick = {
+                                                state = state.selectVoice(0)
+                                                baseOctave = 4
+                                            },
                                             label = { Text("V1") },
+                                            shape = RoundedCornerShape(4.dp),
                                             modifier = Modifier.heightIn(min = 48.dp),
                                         )
                                         FilterChip(
                                             selected = state.activeVoice == 1,
-                                            onClick = { state = state.selectVoice(1) },
+                                            onClick = {
+                                                state = state.selectVoice(1)
+                                                baseOctave = 3
+                                            },
                                             label = { Text("V2") },
+                                            shape = RoundedCornerShape(4.dp),
                                             modifier = Modifier.heightIn(min = 48.dp),
                                         )
                                     }
+                                    FilterChip(
+                                        selected = state.accompanimentEnabled,
+                                        onClick = { state = state.toggleAccompaniment() },
+                                        label = { Text(tr("Accomp.", "Accomp.")) },
+                                        shape = RoundedCornerShape(4.dp),
+                                        modifier = Modifier.heightIn(min = 48.dp),
+                                    )
+                                    AssistChip(
+                                        onClick = {
+                                            state = state.applyAutoHarmonization()
+                                            notify(tr("Accords proposés sur les mesures vides.", "Chords added to empty bars."))
+                                        },
+                                        label = { Text(tr("Harmoniser", "Harmonize")) },
+                                        shape = RoundedCornerShape(4.dp),
+                                        modifier = Modifier.heightIn(min = 48.dp),
+                                    )
                                 }
                             }
 
                             val scorePanel: @Composable (Modifier) -> Unit = { panelModifier ->
                                 Surface(
                                     modifier = panelModifier,
-                                    shape = RoundedCornerShape(14.dp),
+                                    shape = RoundedCornerShape(4.dp),
                                     color = palette.card,
-                                    shadowElevation = 2.dp,
+                                    shadowElevation = 0.dp,
+                                    tonalElevation = 0.dp,
                                     border = BorderStroke(1.dp, palette.border),
                                 ) {
                                     Column(modifier = Modifier.fillMaxSize()) {
@@ -1203,6 +1359,7 @@ fun FredonneApp(
                                                     state = state.ignoreOutOfScalePitchClass(pc)
                                                 },
                                                 onChangeKey = { k -> state = state.setKey(k) },
+                                                onResolveVoiceCrossing = { m -> state = state.resolveVoiceCrossing(m) },
                                                 onStopPreview = { player.stop() },
                                                 onShowMessage = ::notify,
                                             )
@@ -1446,6 +1603,12 @@ fun FredonneApp(
                 openContent(updated)
                 showFormatsDialog = false
             },
+            onImportAudioFile = { audioFile ->
+                showFormatsDialog = false
+                humAutoStart = false
+                pendingHumAudioFile = audioFile
+                showHumDialog = true
+            },
             onNotify = ::notify,
             onDismiss = { showFormatsDialog = false },
         )
@@ -1488,6 +1651,13 @@ fun FredonneApp(
             onPreviewNote = { n ->
                 player.playSingleNote(n.pitch.midi, timbre = ToneSynthesizer.timbreForInstrument(state.instrument), referenceA4Hz = state.tunerReferenceA4Hz)
             },
+            onPreviewChord = { midis ->
+                val pcm = ToneSynthesizer.synthesizeChord(
+                    midis = midis.take(5),
+                    referenceA4Hz = state.tunerReferenceA4Hz,
+                )
+                if (pcm.isNotEmpty()) player.playPcm16(pcm)
+            },
             onDismiss = { showNoteActionsDialog = false },
         )
     }
@@ -1510,28 +1680,40 @@ fun FredonneApp(
         )
     }
 
-    if (showHumDialog && micPermission.granted) {
+    if (showHumDialog && (micPermission.granted || pendingHumAudioFile != null)) {
         HumDialog(
             state = state,
             player = player,
+            autoStartRecording = humAutoStart && micPermission.granted,
+            initialAudioFile = pendingHumAudioFile,
             onReplaceMelody = { melody, bpm, detectedKey ->
                 var next = state.applyTranscribedMelody(melody, bpm)
                 if (detectedKey != null && detectedKey != next.melody.key) {
                     next = next.copy(melody = next.melody.copy(key = detectedKey))
                 }
                 state = next
+                pendingHumAudioFile = null
+                humAutoStart = false
                 showHumDialog = false
             },
             onAppendMelody = { melody, bpm ->
                 state = state.appendTranscribedMelody(melody, bpm)
+                pendingHumAudioFile = null
+                humAutoStart = false
                 showHumDialog = false
             },
             onCreateNewFromMelody = { melody, bpm, detectedKey ->
                 val target = detectedKey?.let { melody.copy(key = it) } ?: melody
                 openContent(EditorState(melody = target, instrument = state.instrument, tempoBpm = bpm))
+                pendingHumAudioFile = null
+                humAutoStart = false
                 showHumDialog = false
             },
-            onDismiss = { showHumDialog = false },
+            onDismiss = {
+                pendingHumAudioFile = null
+                humAutoStart = false
+                showHumDialog = false
+            },
         )
     }
 
@@ -1604,6 +1786,8 @@ fun FredonneApp(
                     false
                 }
             },
+            midiStatus = midiStatus,
+            lastMidiNoteLabel = lastMidiNoteLabel,
             onUpdateState = { next ->
                 state = next
                 prefs.scaleCheckEnabled = next.scaleCheckEnabled

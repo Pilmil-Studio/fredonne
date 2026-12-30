@@ -97,11 +97,58 @@ object MidiCodec {
         val wholeTicks = 4L * TICKS_PER_QUARTER
         var pendingRestTicks = 0
         var activeDynamic = DynamicMark.MF
-        val flatEvents = melody.measures.flatMap { it.events }
-        var idx = 0
+        var activeTempo = Fraction.of(bpm.coerceIn(20, 300))
 
-        while (idx < flatEvents.size) {
-            val event = flatEvents[idx]
+        data class FlatRef(val measureIndex: Int, val eventIndex: Int, val event: Event)
+        val flatRefs = mutableListOf<FlatRef>()
+        melody.measures.forEachIndexed { mIdx, measure ->
+            measure.events.forEachIndexed { eIdx, event ->
+                flatRefs += FlatRef(mIdx, eIdx, event)
+            }
+        }
+        var lastMeasureIdx = -1
+        fun emitMeasureMetaIfNeeded(targetMeasureIdx: Int) {
+            if (!withMeta || targetMeasureIdx <= lastMeasureIdx) return
+            for (measureIdx in (lastMeasureIdx + 1)..targetMeasureIdx) {
+                lastMeasureIdx = measureIdx
+                val measure = melody.measures.getOrNull(measureIdx) ?: continue
+                val mod = measure.metricModulation
+                if (mod != null) {
+                    activeTempo = mod.modulatedBpm(activeTempo)
+                    val bpmDouble = activeTempo.toDouble().coerceIn(20.0, 400.0)
+                    val micros = (60_000_000.0 / bpmDouble).toInt().coerceAtLeast(1)
+                    writeVarLen(pendingRestTicks)
+                    pendingRestTicks = 0
+                    track += 0xFF.toByte()
+                    track += 0x51.toByte()
+                    track += 0x03.toByte()
+                    track += ((micros ushr 16) and 0xFF).toByte()
+                    track += ((micros ushr 8) and 0xFF).toByte()
+                    track += (micros and 0xFF).toByte()
+                }
+                val nextTime = if (measureIdx > 0) mod?.newTimeSignature ?: measure.timeSignatureOverride else null
+                if (nextTime != null) {
+                    val nextDd = when (nextTime.unit) {
+                        1 -> 0; 2 -> 1; 4 -> 2; 8 -> 3; 16 -> 4; 32 -> 5; 64 -> 6; else -> 2
+                    }
+                    writeVarLen(pendingRestTicks)
+                    pendingRestTicks = 0
+                    track += 0xFF.toByte()
+                    track += 0x58.toByte()
+                    track += 0x04.toByte()
+                    track += nextTime.beats.toByte()
+                    track += nextDd.toByte()
+                    track += 24.toByte()
+                    track += 8.toByte()
+                }
+            }
+        }
+
+        var idx = 0
+        while (idx < flatRefs.size) {
+            val ref = flatRefs[idx]
+            emitMeasureMetaIfNeeded(ref.measureIndex)
+            val event = ref.event
             val eventTicks = ((event.length.numerator * wholeTicks) / event.length.denominator)
                 .toInt()
                 .coerceAtLeast(1)
@@ -113,8 +160,8 @@ object MidiCodec {
                     var lastArticulation = event.articulation
                     var cur: Note = event
                     var nextIdx = idx + 1
-                    while (cur.tieStart && nextIdx < flatEvents.size) {
-                        val nextEv = flatEvents[nextIdx]
+                    while (cur.tieStart && nextIdx < flatRefs.size) {
+                        val nextEv = flatRefs[nextIdx].event
                         if (nextEv is Note && nextEv.pitch.midi == midi) {
                             totalTicks += ((nextEv.length.numerator * wholeTicks) / nextEv.length.denominator)
                                 .toInt()

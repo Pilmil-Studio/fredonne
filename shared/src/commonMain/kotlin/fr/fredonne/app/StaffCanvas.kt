@@ -65,6 +65,7 @@ import fr.fredonne.core.music.Articulation
 import fr.fredonne.core.music.Clef
 import fr.fredonne.core.music.DoubleAlterationOnHarp
 import fr.fredonne.core.music.Durations
+import fr.fredonne.core.music.Fraction
 import fr.fredonne.core.music.HighRoughnessInterval
 import fr.fredonne.core.music.Issue
 import fr.fredonne.core.music.LeverChangeRequired
@@ -86,6 +87,7 @@ import fr.fredonne.core.music.StaffHeader
 import fr.fredonne.core.music.StaffOutline
 import fr.fredonne.core.music.StaffSymbol
 import fr.fredonne.core.music.VoiceCrossing
+import fr.fredonne.core.music.applyCapoToChordSymbol
 import fr.fredonne.core.music.beamGroups
 import fr.fredonne.core.music.beamStemUp
 import fr.fredonne.core.music.flagCount
@@ -99,6 +101,7 @@ import kotlin.math.roundToInt
 
 private data class StaffMetrics(
     val spaceAbove: Float,
+    val chordOffsetFromTop: Float,
     val lyricOffset: Float,
     val pedalOffset: Float,
     val textBottomOffset: Float,
@@ -157,7 +160,7 @@ internal fun StaffCanvas(
     val clef = remember(melody, state.instrument) { Clef.resolveFor(melody, state.instrument) }
     val header = remember(clef, melody.key.fifths) { StaffHeader(clef, melody.key.fifths) }
     val lowerClef = remember(lowerMelody, state.instrument) {
-        lowerMelody?.let { Clef.resolveFor(it, state.instrument) }
+        lowerMelody?.let { Clef.resolveForLowerVoice(it, state.instrument) }
     }
     val lowerHeader = remember(lowerClef, lowerMelody?.key?.fifths) {
         val f = lowerMelody?.key?.fifths
@@ -259,14 +262,15 @@ internal fun StaffCanvas(
 
     val numberHeight = remember(textCache) { cachedText("123", numberStyle, 3).size.height }
     val lyricLineH = remember(textCache) { cachedText("Ag", lyricStyle, 4).size.height }
+    val chordLineH = remember(textCache) { cachedText("Dmaj7", chordStyle, 6).size.height }
     val pedalLineH = remember(textCache) { cachedText("Ag", pedalStyle, 5).size.height }
 
-    val upperMetrics = remember(melody, clef, issues, lineSpacing, showNoteNames, numberHeight, lyricLineH, pedalLineH) {
-        computeStaffMetrics(melody, clef, issues, lineSpacing, numberHeight, lyricLineH, pedalLineH, withNumbers = true, showNoteNames = showNoteNames)
+    val upperMetrics = remember(melody, clef, issues, lineSpacing, showNoteNames, numberHeight, lyricLineH, chordLineH, pedalLineH) {
+        computeStaffMetrics(melody, clef, issues, lineSpacing, numberHeight, lyricLineH, chordLineH, pedalLineH, withNumbers = true, showNoteNames = showNoteNames)
     }
-    val lowerMetrics = remember(lowerMelody, lowerClef, lowerIssues, lineSpacing, showNoteNames, numberHeight, lyricLineH, pedalLineH) {
+    val lowerMetrics = remember(lowerMelody, lowerClef, lowerIssues, lineSpacing, showNoteNames, numberHeight, lyricLineH, chordLineH, pedalLineH) {
         if (lowerMelody != null && lowerClef != null) {
-            computeStaffMetrics(lowerMelody, lowerClef, lowerIssues, lineSpacing, numberHeight, lyricLineH, pedalLineH, withNumbers = false, showNoteNames = showNoteNames)
+            computeStaffMetrics(lowerMelody, lowerClef, lowerIssues, lineSpacing, numberHeight, lyricLineH, chordLineH, pedalLineH, withNumbers = false, showNoteNames = showNoteNames)
         } else null
     }
     val spaceAbove = upperMetrics.spaceAbove
@@ -326,12 +330,17 @@ internal fun StaffCanvas(
             fun stepsOf(staffMelody: Melody, mIdx: Int): Pair<List<Float>, Float> {
                 val measure = staffMelody.measures.getOrNull(mIdx) ?: Measure(emptyList())
                 val steps = measure.events.map { event ->
-                    val lyric = (event as? Note)?.lyric?.trim().orEmpty()
+                    val note = event as? Note
+                    val lyric = note?.lyric?.trim().orEmpty()
                     val lyricWidth = if (lyric.isEmpty()) 0f else cachedText(lyric, lyricStyle, 4).size.width.toFloat()
+                    val chord = note?.chordSymbol?.trim()?.takeIf { it.isNotEmpty() }
+                        ?.let { applyCapoToChordSymbol(it, state.capoFret) }.orEmpty()
+                    val chordW = if (chord.isEmpty()) 0f else cachedText(chord, chordStyle, 6).size.width.toFloat()
                     maxOf(
                         eventStepPx * MusicTheory.gourlaySpacingFactor(event.length),
                         lineSpacing * 3.1f,
                         lyricWidth + lineSpacing * 0.6f,
+                        chordW + lineSpacing * 0.6f,
                     )
                 }
                 return steps to maxOf(minMeasureWidthPx, steps.sum() + measurePadPx * 2f)
@@ -685,7 +694,13 @@ internal fun StaffCanvas(
                             val y = staffTop + line * lineSpacing
                             drawLine(palette.ink.copy(alpha = 0.78f), Offset(staffStartX, y), Offset(systemEndX, y), thinStroke)
                         }
-                        drawLine(palette.sage.copy(alpha = 0.85f), Offset(staffStartX, staffTop), Offset(staffStartX, bottomLineY), lineSpacing * 0.13f)
+                        val barAccent = if (lowerMelody != null && activeStaff == voice) palette.sage else palette.sage.copy(alpha = 0.55f)
+                        val barWidth = if (lowerMelody != null && activeStaff == voice) lineSpacing * 0.24f else lineSpacing * 0.13f
+                        drawLine(barAccent, Offset(staffStartX, staffTop), Offset(staffStartX, bottomLineY), barWidth)
+                        if (voice == 0 && state.capoFret > 0 && system.systemIndex == 0) {
+                            val capoText = cachedText("CAPO ${state.capoFret}", numberStyle.copy(color = palette.sage, fontWeight = FontWeight.Bold), 15)
+                            drawText(textLayoutResult = capoText, topLeft = Offset(staffStartX, sysTopOffset))
+                        }
 
                         for (mark in staffHeader.symbols) {
                             translate(clefX + mark.x * lineSpacing, bottomLineY - mark.y * lineSpacing) {
@@ -744,6 +759,10 @@ internal fun StaffCanvas(
 
                             if (voice == 0) {
                                 drawTextOnBaseline(cachedText("${layout.index + 1}", numberStyle, 3), layout.startX + lineSpacing * 0.3f, sysTopOffset + numberHeight)
+                                measure.metricModulation?.let { mod ->
+                                    val modLayout = cachedText(mod.label(), voltaStyle, 14)
+                                    drawText(textLayoutResult = modLayout, topLeft = Offset(layout.startX + lineSpacing * 2.2f, sysTopOffset + 1f))
+                                }
                                 measure.voltaEnding?.let { volta ->
                                     val vy = sysTopOffset + numberHeight * 0.5f
                                     drawLine(palette.sage, Offset(layout.startX + 2f, vy), Offset(layout.startX + 2f, vy + lineSpacing), thinStroke)
@@ -909,15 +928,17 @@ internal fun StaffCanvas(
                                             }
                                         }
 
-                                        // Accord au-dessus de la portée
-                                        event.chordSymbol?.takeIf { it.isNotBlank() }?.let { chord ->
+                                        // Accord au-dessus de la portée (couloir dédié sous les numéros, au-dessus des notes/liaisons)
+                                        event.chordSymbol?.takeIf { it.isNotBlank() }?.let { rawChord ->
+                                            val chord = applyCapoToChordSymbol(rawChord, state.capoFret)
                                             val layoutChord = cachedText(chord, chordStyle, 6)
-                                            drawText(textLayoutResult = layoutChord, topLeft = Offset(cx - layoutChord.size.width / 2f, sysTopOffset + lineSpacing * 0.1f))
+                                            val chordX = (cx - layoutChord.size.width / 2f).coerceAtLeast(layout.startX + lineSpacing * 0.25f)
+                                            drawText(textLayoutResult = layoutChord, topLeft = Offset(chordX, sysTopOffset + metrics.chordOffsetFromTop))
                                         }
 
-                                        // Triolet
+                                        // Triolet / tuplet imbriqué
                                         event.tuplet?.let { tup ->
-                                            val tupLayout = cachedText("${tup.actual}", tupletStyle, 7)
+                                            val tupLayout = cachedText(tup.displayLabel, tupletStyle, 7)
                                             drawText(textLayoutResult = tupLayout, topLeft = Offset(cx - tupLayout.size.width / 2f, staffTop - lineSpacing * 1.25f))
                                         }
 
@@ -974,11 +995,25 @@ internal fun StaffCanvas(
                             if (playingPosition != null) {
                                 if (voice == 1) {
                                     if (playingPosition.first == layout.index) {
+                                        val upperMeasure = melody.measures.getOrNull(layout.index)
+                                        val targetOnset = upperMeasure?.events?.take(playingPosition.second.coerceAtLeast(0))
+                                            ?.fold(Fraction.ZERO) { acc, ev -> acc + ev.length } ?: Fraction.ZERO
+                                        var acc = Fraction.ZERO
+                                        val lowerIdx = measure.events.indexOfFirst { ev ->
+                                            val next = acc + ev.length
+                                            val match = targetOnset >= acc && targetOnset < next
+                                            acc = next
+                                            match
+                                        }.takeIf { it >= 0 }
                                         drawRect(
-                                            color = palette.cursorTeal.copy(alpha = 0.10f),
+                                            color = palette.cursorTeal.copy(alpha = 0.08f),
                                             topLeft = Offset(layout.startX, staffTop - lineSpacing * 0.85f),
                                             size = Size(layout.endX - layout.startX, (bottomLineY - staffTop) + lineSpacing * 1.7f),
                                         )
+                                        if (lowerIdx != null && xsOf(layout).isNotEmpty()) {
+                                            val playX = xsOf(layout)[lowerIdx.coerceIn(0, xsOf(layout).lastIndex)]
+                                            drawLine(palette.cursorTeal, Offset(playX, staffTop - lineSpacing * 0.8f), Offset(playX, bottomLineY + lineSpacing * 0.8f), lineSpacing * 0.12f)
+                                        }
                                     }
                                 } else if (playingPosition.first == layout.index && xsOf(layout).isNotEmpty()) {
                                     val playIdx = playingPosition.second.coerceIn(0, xsOf(layout).lastIndex)
@@ -1010,7 +1045,58 @@ internal fun StaffCanvas(
                         if (lowerMelody != null && lowerClef != null && lowerHeader != null && lowerMetrics != null) {
                             val lowerTopOffset = sysTopOffset + lowerOffsetPx
                             drawStaff(1, lowerMelody, lowerClef, lowerHeader, lowerIssues, lowerMetrics, system, lowerTopOffset)
-                            drawLine(palette.sage.copy(alpha = 0.85f), Offset(staffStartX, sysTopOffset + spaceAbove + 4 * lineSpacing), Offset(staffStartX, lowerTopOffset + lowerMetrics.spaceAbove), lineSpacing * 0.13f)
+                            val upperBottom = sysTopOffset + spaceAbove + 4 * lineSpacing
+                            val lowerTop = lowerTopOffset + lowerMetrics.spaceAbove
+                            drawLine(palette.sage.copy(alpha = 0.85f), Offset(staffStartX, upperBottom), Offset(staffStartX, lowerTop), lineSpacing * 0.13f)
+                            // Accolade piano sobre à gauche du grand système
+                            val topY = sysTopOffset + spaceAbove
+                            val botY = lowerTop + 4 * lineSpacing
+                            val midY = (topY + botY) / 2f
+                            val bracePath = Path().apply {
+                                moveTo(staffStartX - lineSpacing * 0.15f, topY)
+                                cubicTo(
+                                    staffStartX - lineSpacing * 0.85f, topY + lineSpacing * 1.2f,
+                                    staffStartX - lineSpacing * 0.1f, midY - lineSpacing * 1.0f,
+                                    staffStartX - lineSpacing * 0.65f, midY,
+                                )
+                                cubicTo(
+                                    staffStartX - lineSpacing * 0.1f, midY + lineSpacing * 1.0f,
+                                    staffStartX - lineSpacing * 0.85f, botY - lineSpacing * 1.2f,
+                                    staffStartX - lineSpacing * 0.15f, botY,
+                                )
+                            }
+                            drawPath(bracePath, palette.sage, style = Stroke(width = lineSpacing * 0.14f))
+
+                            // Repères verticaux en direct pour Verifier.checkTwoVoices
+                            val markerY = (upperBottom + lowerTop) / 2f - lineSpacing * 0.5f
+                            system.measures.forEach { layout ->
+                                val verticalAlerts = issues.filter {
+                                    it.measure == layout.index && (
+                                        it is ParallelFifths || it is ParallelOctaves ||
+                                            it is VoiceCrossing || it is HighRoughnessInterval
+                                        )
+                                }
+                                verticalAlerts.forEach { alert ->
+                                    val (marker, beatOffset) = when (alert) {
+                                        is ParallelFifths -> "5∥" to alert.beatOffset
+                                        is ParallelOctaves -> "8∥" to alert.beatOffset
+                                        is VoiceCrossing -> "×" to alert.beatOffset
+                                        is HighRoughnessInterval -> "~" to alert.beatOffset
+                                        else -> return@forEach
+                                    }
+                                    val upperM = melody.measures.getOrNull(layout.index)
+                                    var acc = Fraction.ZERO
+                                    val evIdx = upperM?.events?.indexOfFirst { ev ->
+                                        val next = acc + ev.length
+                                        val hit = beatOffset >= acc && beatOffset < next
+                                        acc = next
+                                        hit
+                                    }?.takeIf { it >= 0 } ?: 0
+                                    val mx = layout.eventXs.getOrNull(evIdx) ?: (layout.startX + lineSpacing)
+                                    val badge = cachedText(marker, pedalStyle.copy(color = if (alert is VoiceCrossing) palette.warnRed else palette.warnAmber), 16)
+                                    drawText(textLayoutResult = badge, topLeft = Offset(mx - badge.size.width / 2f, markerY))
+                                }
+                            }
                         }
                     }
                 }
@@ -1022,9 +1108,9 @@ internal fun StaffCanvas(
                     modifier = Modifier
                         .align(Alignment.TopCenter)
                         .padding(top = 12.dp)
-                        .clip(RoundedCornerShape(16.dp))
+                        .clip(RoundedCornerShape(4.dp))
                         .background(palette.sage)
-                        .border(1.dp, palette.onSage.copy(alpha = 0.3f), RoundedCornerShape(16.dp))
+                        .border(1.dp, palette.onSage.copy(alpha = 0.3f), RoundedCornerShape(4.dp))
                         .padding(horizontal = 16.dp, vertical = 8.dp),
                 ) {
                     Text(label, fontSize = 18.sp, fontWeight = FontWeight.Bold, color = palette.onSage)
@@ -1041,6 +1127,7 @@ private fun computeStaffMetrics(
     lineSpacing: Float,
     numberHeight: Int,
     lyricLineH: Int,
+    chordLineH: Int,
     pedalLineH: Int,
     withNumbers: Boolean,
     showNoteNames: Boolean,
@@ -1049,11 +1136,13 @@ private fun computeStaffMetrics(
     val positions = notes.map { it.pitch.diatonic - staffClef.bottomLinePitch.diatonic }
     val highest = positions.maxOrNull() ?: 0
     val lowest = positions.minOrNull() ?: 0
-    val hasChords = notes.any { !it.chordSymbol.isNullOrBlank() } || staffMelody.measures.any { it.voltaEnding != null }
+    val hasChords = notes.any { !it.chordSymbol.isNullOrBlank() } ||
+        staffMelody.measures.any { it.voltaEnding != null || it.metricModulation != null }
     val hasDynamics = notes.any { it.dynamic != null }
+    val chordOffsetFromTop = (if (withNumbers) numberHeight.toFloat() else 0f) + lineSpacing * 0.25f
     val above = lineSpacing * maxOf(2.2f, (highest - 8) * 0.5f + 1.65f) +
         (if (withNumbers) numberHeight else 0) +
-        (if (hasChords) lyricLineH else 0)
+        (if (hasChords) chordLineH + lineSpacing * 0.45f else 0f)
     val baseLow = lineSpacing * maxOf(2.0f, -lowest * 0.5f + 1.6f)
     val lyric = baseLow + if (showNoteNames) lyricLineH * 0.9f else 0f
     val pedal = lyric + lyricLineH
@@ -1061,7 +1150,7 @@ private fun computeStaffMetrics(
         (if (voiceIssues.any { it is PedalChangeRequired }) pedalLineH else 0) +
         (if (hasDynamics) lyricLineH * 0.9f else 0f)
     val warning = textBottom + lineSpacing * 0.35f
-    return StaffMetrics(above, lyric, pedal, textBottom, warning, maxOf(lineSpacing * 3.1f, warning + lineSpacing * 0.5f))
+    return StaffMetrics(above, chordOffsetFromTop, lyric, pedal, textBottom, warning, maxOf(lineSpacing * 3.1f, warning + lineSpacing * 0.5f))
 }
 
 private fun DrawScope.drawTextOnBaseline(layout: TextLayoutResult, x: Float, baselineY: Float) {

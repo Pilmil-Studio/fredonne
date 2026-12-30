@@ -35,8 +35,10 @@ import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 import kotlin.math.roundToInt
 
@@ -53,6 +55,8 @@ internal fun SettingsDialog(
     onUpdatePedalConfig: (PedalConfig) -> Unit,
     lastPedalDiagnostic: PedalDiagnostic?,
     onPreviewPedalKey: (KeyEvent) -> Boolean = { false },
+    midiStatus: MidiInputStatus = MidiInputStatus(supported = false),
+    lastMidiNoteLabel: String? = null,
     onUpdateState: (EditorState) -> Unit,
     onDismiss: () -> Unit,
 ) {
@@ -177,9 +181,9 @@ internal fun SettingsDialog(
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clip(RoundedCornerShape(10.dp))
+                        .clip(RoundedCornerShape(4.dp))
                         .background(palette.scaleHintContainer)
-                        .border(1.dp, palette.scaleHint.copy(alpha = 0.35f), RoundedCornerShape(10.dp))
+                        .border(1.dp, palette.scaleHint.copy(alpha = 0.35f), RoundedCornerShape(4.dp))
                         .padding(10.dp)
                         .semantics { liveRegion = LiveRegionMode.Polite },
                     verticalArrangement = Arrangement.spacedBy(2.dp),
@@ -197,6 +201,59 @@ internal fun SettingsDialog(
                     }
                     Text(diagText, fontSize = 12.sp, color = palette.ink)
                 }
+
+                HorizontalDivider(color = palette.divider)
+
+                Text(
+                    tr("ENTRÉE MIDI", "MIDI INPUT"),
+                    fontFamily = FontFamily.Monospace,
+                    fontSize = 11.sp,
+                    letterSpacing = 0.08.em,
+                    color = palette.muted,
+                )
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(4.dp))
+                        .background(palette.surfaceVariant)
+                        .border(1.dp, palette.border, RoundedCornerShape(4.dp))
+                        .padding(10.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    val deviceSummary = when {
+                        !midiStatus.supported -> tr("Non disponible sur cet appareil", "Unavailable on this device")
+                        midiStatus.connectedDevices.isEmpty() -> tr("Aucun clavier MIDI connecté", "No MIDI keyboard connected")
+                        else -> midiStatus.connectedDevices.joinToString(", ")
+                    }
+                    Text(deviceSummary, fontSize = 12.sp, color = palette.ink)
+                    if (lastMidiNoteLabel != null) {
+                        Text(
+                            trf("Dernière note : {0}", "Last note: {0}", lastMidiNoteLabel),
+                            fontFamily = FontFamily.Monospace,
+                            fontSize = 11.sp,
+                            color = palette.sage,
+                        )
+                    }
+                }
+
+                HorizontalDivider(color = palette.divider)
+
+                Text(
+                    tr("RACCOURCIS CLAVIER", "KEYBOARD SHORTCUTS"),
+                    fontFamily = FontFamily.Monospace,
+                    fontSize = 11.sp,
+                    letterSpacing = 0.08.em,
+                    color = palette.muted,
+                )
+                Text(
+                    tr(
+                        "A-G : note · R/0 : silence · 1-5 : durée · . : point · T : triolet · V : voix · M : mesure · Espace : lecture · Ctrl/Cmd+Z/Y : annuler/rétablir",
+                        "A-G: note · R/0: rest · 1-5: duration · .: dot · T: triplet · V: voice · M: bar · Space: play · Ctrl/Cmd+Z/Y: undo/redo",
+                    ),
+                    fontFamily = FontFamily.Monospace,
+                    fontSize = 11.sp,
+                    color = palette.muted,
+                )
             }
         },
         confirmButton = {
@@ -219,7 +276,7 @@ internal fun AccessibleSwitchRow(
         modifier = Modifier
             .fillMaxWidth()
             .heightIn(min = 48.dp)
-            .clip(RoundedCornerShape(8.dp))
+            .clip(RoundedCornerShape(4.dp))
             .toggleable(
                 value = checked,
                 role = Role.Switch,

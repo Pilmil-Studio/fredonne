@@ -96,6 +96,7 @@ internal fun FormatsDialog(
     state: EditorState,
     initialTab: Int = 0,
     onUpdateState: (EditorState) -> Unit,
+    onImportAudioFile: (ImportedFile) -> Unit = {},
     onNotify: (String) -> Unit,
     onDismiss: () -> Unit,
 ) {
@@ -110,6 +111,10 @@ internal fun FormatsDialog(
 
     val scoreImporter = rememberScoreImporter(
         onFileLoaded = { file ->
+            if (isAudioFileName(file.fileName)) {
+                onImportAudioFile(file)
+                return@rememberScoreImporter
+            }
             scope.launch {
                 val res = withContext(Dispatchers.Default) {
                     runCatching { parseImportedScore(state, file) }
@@ -193,7 +198,7 @@ internal fun FormatsDialog(
                         color = palette.scaleHint,
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clip(RoundedCornerShape(8.dp))
+                            .clip(RoundedCornerShape(4.dp))
                             .background(palette.scaleHintContainer)
                             .padding(10.dp)
                             .semantics { liveRegion = LiveRegionMode.Polite },
@@ -298,6 +303,7 @@ private fun ExportFormatsSection(
     val displayTitle = remember(state.title) { state.title.trim().ifBlank { tr("Partition Fredonne", "Fredonne Score") } }
     var paperSize by remember { mutableStateOf(PdfPaperSize.A4) }
     var staffScale by remember { mutableStateOf(PdfStaffScale.NORMAL) }
+    var showPreview by remember { mutableStateOf(false) }
     val pdfOptions = PdfOptions(paperSize, staffScale)
 
     fun handleResult(res: ExportResult, fileName: String) {
@@ -329,13 +335,45 @@ private fun ExportFormatsSection(
         }
     }
 
-    Text(tr("Format PDF", "PDF options"), fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = palette.ink)
-    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
+    fun runPrint(opts: PdfOptions) {
+        scope.launch {
+            onBusy(true)
+            val bytes = withContext(Dispatchers.Default) { runCatching { state.exportPdf(displayTitle, opts) } }
+            onBusy(false)
+            bytes.onSuccess { data ->
+                exporter.printPdf(displayTitle, data) { res ->
+                    onStatus(
+                        when (res) {
+                            ExportResult.Failed -> tr("Impression indisponible.", "Printing unavailable.")
+                            ExportResult.Cancelled -> tr("Impression annulée.", "Printing cancelled.")
+                            else -> tr("Impression ouverte.", "Print sheet opened.")
+                        },
+                    )
+                }
+            }.onFailure { e ->
+                onStatus(e.message ?: tr("Impossible de générer ce PDF.", "Unable to generate this PDF."))
+            }
+        }
+    }
+
+    Text(
+        tr("FORMAT PDF", "PDF FORMAT"),
+        fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace,
+        fontSize = 11.sp,
+        letterSpacing = androidx.compose.ui.unit.TextUnit(0.08f, androidx.compose.ui.unit.TextUnitType.Em),
+        color = palette.muted,
+    )
+    val optScroll = rememberScrollState()
+    Row(
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        modifier = Modifier.fillMaxWidth().horizontalScroll(optScroll),
+    ) {
         PdfPaperSize.entries.forEach { size ->
             FilterChip(
                 selected = paperSize == size,
                 onClick = { paperSize = size },
                 label = { Text(if (size == PdfPaperSize.A4) "A4" else "Letter") },
+                shape = RoundedCornerShape(4.dp),
                 modifier = Modifier.heightIn(min = 48.dp),
             )
         }
@@ -349,9 +387,50 @@ private fun ExportFormatsSection(
                 selected = staffScale == scale,
                 onClick = { staffScale = scale },
                 label = { Text(lbl) },
+                shape = RoundedCornerShape(4.dp),
                 modifier = Modifier.heightIn(min = 48.dp),
             )
         }
+    }
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+        OutlinedButton(
+            onClick = { showPreview = true },
+            enabled = !busy,
+            shape = RoundedCornerShape(4.dp),
+            border = BorderStroke(1.dp, palette.borderStrong),
+            modifier = Modifier.weight(1f).heightIn(min = 48.dp),
+        ) { Text(tr("Aperçu", "Preview"), color = palette.ink, fontSize = 13.sp) }
+        Button(
+            onClick = { runPrint(pdfOptions) },
+            enabled = !busy,
+            shape = RoundedCornerShape(4.dp),
+            colors = ButtonDefaults.buttonColors(containerColor = palette.sage, contentColor = palette.onSage),
+            modifier = Modifier.weight(1f).heightIn(min = 48.dp),
+        ) { Text(tr("Imprimer", "Print"), fontSize = 13.sp) }
+    }
+
+    if (showPreview) {
+        PdfPrintPreviewDialog(
+            state = state,
+            initialOptions = pdfOptions,
+            onOptionsChange = { next ->
+                paperSize = next.paperSize
+                staffScale = next.staffScale
+            },
+            onPrint = { opts ->
+                showPreview = false
+                runPrint(opts)
+            },
+            onSave = { opts ->
+                showPreview = false
+                runExport("$baseName.pdf", "application/pdf", true) { state.exportPdf(displayTitle, opts) }
+            },
+            onShare = { opts ->
+                showPreview = false
+                runExport("$baseName.pdf", "application/pdf", false) { state.exportPdf(displayTitle, opts) }
+            },
+            onDismiss = { showPreview = false },
+        )
     }
 
     HorizontalDivider(color = palette.divider)
@@ -416,7 +495,7 @@ private fun FormatRow(
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(10.dp))
+            .clip(RoundedCornerShape(4.dp))
             .background(palette.surfaceVariant.copy(alpha = 0.6f))
             .padding(horizontal = 10.dp, vertical = 8.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp),
@@ -530,7 +609,7 @@ private fun EnsembleExportSection(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(8.dp))
+                .clip(RoundedCornerShape(4.dp))
                 .background(if (checked) palette.sageContainer.copy(alpha = 0.55f) else palette.surfaceVariant.copy(alpha = 0.4f)),
         ) {
             Row(
@@ -762,9 +841,9 @@ private fun QrExportSection(
                 matrix = matrix,
                 modifier = Modifier
                     .size(210.dp)
-                    .clip(RoundedCornerShape(12.dp))
+                    .clip(RoundedCornerShape(4.dp))
                     .background(Color.White)
-                    .border(1.dp, palette.borderStrong, RoundedCornerShape(12.dp))
+                    .border(1.dp, palette.borderStrong, RoundedCornerShape(4.dp))
                     .padding(10.dp)
                     .clickable(role = Role.Button) { fullscreenQr = true }
                     .semantics {
@@ -902,7 +981,7 @@ private fun ImportFormatsSection(
     ) {
         Icon(Icons.Default.UploadFile, contentDescription = null, modifier = Modifier.size(18.dp))
         Spacer(Modifier.size(6.dp))
-        Text(tr("Importer un fichier (.musicxml, .mxl, .mid, .abc)", "Import file (.musicxml, .mxl, .mid, .abc)"))
+        Text(tr("Importer un fichier (.musicxml, .mxl, .mid, .abc, .wav, .m4a)", "Import file (.musicxml, .mxl, .mid, .abc, .wav, .m4a)"))
     }
 
     OutlinedButton(

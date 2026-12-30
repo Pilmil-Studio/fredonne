@@ -25,6 +25,7 @@ interface ScoreExporter {
     fun shareBytes(fileName: String, mimeType: String, bytes: ByteArray, onResult: (ExportResult) -> Unit)
     fun shareMultipleBytes(files: List<ExportFile>, subject: String, onResult: (ExportResult) -> Unit)
     fun saveBytes(fileName: String, mimeType: String, bytes: ByteArray, onResult: (ExportResult) -> Unit)
+    fun printPdf(jobName: String, pdfBytes: ByteArray, onResult: (ExportResult) -> Unit)
 }
 
 @Composable

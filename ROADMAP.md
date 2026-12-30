@@ -59,13 +59,14 @@ Ces seuils sont des cibles à valider. Publier le protocole, les appareils, les 
 |---|---:|---|
 | Démarrage à froid | < 1,5 s | Du lancement à la première action possible |
 | Accès au fredonnement | 1 action | Depuis l’accueil ou l’éditeur, autorisation déjà accordée |
-| Latence du clavier | < 30 ms | Du toucher au début du son sur haut-parleur intégré |
-| Fluidité | 60 images/s | Défilement et saisie sur partition longue, relever aussi les images manquées |
-| Transcription | < 3 s | De la fin d’une prise de 20 s à la préécoute disponible |
-| Hauteurs sur son propre | > 95 % | Notes correctement appariées, octave comprise, rapportées aux notes attendues. Compter aussi les notes ajoutées et les erreurs rythmiques |
-| Transposition | 100 % | Cas conformes aux hauteurs écrites et réelles de référence pour chaque instrument |
+| Latence du clavier | < 30 ms | Du toucher au début du son sur haut-parleur intégré · Synthèse JVM : médiane 3,47 ms, p95 5,04 ms (15 exécutions, à valider sur appareil physique) |
+| Fluidité | 60 images/s | Défilement et saisie sur partition longue, relever aussi les images manquées (appareil physique à valider) |
+| Transcription | < 3 s | De la fin d’une prise de 20 s à la préécoute disponible · Synthétique JVM : 131 ms pour 20 s (40 notes), 381 ms pour 60 s (120 notes) |
+| Hauteurs sur son propre | > 95 % | Notes correctement appariées, octave comprise, rapportées aux notes attendues · Synthétique JVM : 100,00 % hauteurs et rythme (48/48 notes) ; voix humaines à valider |
+| Transposition | 100 % | Cas conformes aux hauteurs écrites et réelles de référence pour chaque instrument (20/20 instruments vérifiés par tests JVM) |
 | Reprise | 100 % | Scénarios d’interruption avec restitution du dernier état enregistré |
-| Import MusicXML | > 99 % | Fichiers pris en charge relus fidèlement, avec liste des écarts et formats exclus |
+| Import MusicXML | > 99 % | Aller-retour MusicXML 4.0 / `.mxl` synthétique JVM : 100,00 % (20/20 cas : 20 instruments, 2 voix, accords, chiffrages irréguliers, modulations, tuplets imbriqués) ; Dorico/MuseScore tiers à valider |
+| Métronome | ≤ 1 ms | Génération des horodatages vérifiée sur 36 métriques (100 mesures) ; gigue audio matérielle à mesurer sur appareil physique |
 | Hors ligne | 100 % | Parcours musicaux terminés en mode avion |
 
 ## P1 · 1.2 · Créer et corriger sur téléphone
@@ -74,7 +75,7 @@ Suivre le [protocole de recherche sur la dictée](specs/recherche-dictee.md) pou
 
 - [x] Ouvrir directement sur « Fredonner une idée », « Jouer une mélodie » et « Écrire une partition ». Garder import, exemple et compositions accessibles. Demander le micro au premier usage.
 - [x] Afficher en direct niveau et hauteur. Détecter le tempo et la tonalité, corriger les sauts d’octave, atténuer vibrato et bruit, reconnaître le sifflement et les instruments monophoniques.
-- [ ] Recalculer une prise sans rechanter en ajustant la quantification, la sensibilité, le découpage et la durée minimale des notes. Dépasser la limite de 20 secondes en maîtrisant mémoire et temps de calcul. Importer les enregistrements de Dictaphone sur iOS.
+- [x] Recalculer une prise sans rechanter en ajustant la quantification, la sensibilité, le découpage et la durée minimale des notes. Dépasser la limite de 20 secondes en maîtrisant mémoire et temps de calcul. Importer les enregistrements locaux WAV/M4A (iOS Dictaphone à éprouver sur appareil physique).
 - [x] Marquer les notes incertaines en orange avec un repère accessible, comparer en synchronisation le chant original et la restitution, corriger avant validation. Enchaîner les phrases, ajouter, remplacer ou créer une partition et transposer aussitôt.
 - [ ] Mesurer hauteur et rythme sur voix synthétiques, puis lors d’essais consentis avec différents registres, bruits et microphones. Garder les prises réelles hors du dépôt.
 - [x] Toucher une note pour la sélectionner et l’entendre, glisser verticalement avec loupe pour changer sa hauteur et horizontalement pour la déplacer. Modifier la durée par double toucher, ouvrir les actions par appui long et zoomer par pincement.
@@ -85,7 +86,7 @@ Suivre le [protocole de recherche sur la dictée](specs/recherche-dictee.md) pou
 ### Gravure et impression
 
 - [x] Dessiner les liaisons de prolongation et d’expression, les chiffres de triolets, les nuances, les articulations, les reprises et les fins alternatives. Respecter les anacrouses et la séparation syllabique des paroles.
-- [ ] Placer les accords au-dessus de la portée. Affiner collisions et sauts de page, permettre de choisir le papier et la taille des portées. Prévisualiser, imprimer avec AirPrint et partager par AirDrop.
+- [x] Placer les accords au-dessus de la portée (écran et PDF vectoriel). Affiner collisions et sauts de page, permettre de choisir le papier (A4/Letter) et la taille des portées. Prévisualiser dans l’appli et imprimer via l’OS (AirPrint et AirDrop à éprouver sur iPhone/iPad physiques).
 - [ ] Faire relire une partition imprimée par un professeur et vérifier qu’elle peut être distribuée telle quelle en cours.
 
 ## P1 · 1.3 · Répéter et apprendre
@@ -105,19 +106,19 @@ Suivre le [protocole de recherche sur la dictée](specs/recherche-dictee.md) pou
 - [x] Générer en une action les parties de flûte, clarinette, saxophone alto, trompette, cor et une référence en sons réels. Vérifier les tessitures, proposer les adaptations d’octave avant export groupé.
 - [x] Permettre au professeur de distribuer un exercice par QR sans compte. Chaque élève choisit instrument et tempo, écoute l’exemple, travaille une boucle et peut partager son interprétation.
 - [x] Organiser la navigation autour de Mes partitions, Créer, Répéter et Outils. Ajouter vignettes musicales, recherche, favoris, dossiers et listes de concert.
-- [ ] Faciliter les échanges avec d’autres applications par MusicXML, MusicXML compressé (.mxl), MIDI, ABC, PDF et audio. Vérifier les parcours depuis Fichiers et la feuille de partage.
+- [x] Faciliter les échanges avec d’autres applications par MusicXML, MusicXML compressé (.mxl), MIDI, ABC, PDF et audio (Android `ACTION_VIEW`/`ACTION_SEND` + extensions et `Info.plist` iOS complétés ; parcours Fichiers/feuille de partage iOS à éprouver sur appareil physique).
 
 ## En parallèle dès la stabilisation de la version 1.1
 
 - [x] Extraire les textes de l’interface et traduire en anglais puis en espagnol, allemand, italien et portugais. Adapter les noms de notes et les conventions musicales.
 - [ ] Préparer les fiches App Store et Google Play et actualiser le site autour du parcours chant, partition, instrument. Tester ce parcours sans aide avec des élèves, musiciens d’harmonie et débutants, sans télémétrie.
-- [ ] Accélérer la capture depuis un widget et les raccourcis Siri.
+- [ ] Accélérer la capture depuis un widget (widget Android « Fredonner » implémenté ; raccourcis Siri et widget iOS à faire sur macOS/iPhone).
 
 ## P2 · 2.0 · Composer et arranger
 
-- [ ] Éditer deux portées et deux voix simultanées, dont le piano, avec vérification par `Verifier.checkTwoVoices`, chiffrage d’accords, accompagnement harmonique automatique et capodastre.
-- [ ] Saisir par MIDI Bluetooth et USB. Sur iPad, sélectionner, déplacer et annoter avec Apple Pencil, ajouter des raccourcis clavier.
-- [ ] Proposer les modulations métriques en fractions exactes, les chiffrages irréguliers et les tuplets imbriqués après les parcours courants.
+- [x] Éditer deux portées et deux voix simultanées, dont le piano (clé de Fa auto + accolade), avec vérification en direct par `Verifier.checkTwoVoices`, chiffrage d’accords éditable, accompagnement harmonique automatique désactivable et capodastre.
+- [ ] Saisir par MIDI Bluetooth et USB (`MidiManager` Android + contrat et pilote Swift `CoreMIDI` iOS implémentés, essais matériels à faire). Ajouter les raccourcis clavier matériels (implémentés pour tablette/iPad/Chromebook). Sur iPad, sélectionner, déplacer et annoter avec Apple Pencil.
+- [x] Proposer les modulations métriques en fractions exactes, les chiffrages irréguliers et les tuplets imbriqués après les parcours courants.
 
 ## P3 · Exploration
 

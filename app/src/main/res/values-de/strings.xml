@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Fredonne</string>
+    <string name="widget_hum_label">Summen</string>
+    <string name="widget_hum_kicker">LOKALES DIKTAT</string>
+    <string name="widget_hum_description">Melodiediktat mit einem Tipp öffnen</string>
+</resources>

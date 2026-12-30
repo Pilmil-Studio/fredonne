@@ -87,6 +87,7 @@ internal fun VerifierBar(
     onIgnoreScaleNote: (measure: Int, eventIndex: Int) -> Unit,
     onIgnoreScalePitchClass: (Int) -> Unit,
     onChangeKey: (Key) -> Unit,
+    onResolveVoiceCrossing: (measure: Int) -> Unit = {},
     onStopPreview: () -> Unit,
     onShowMessage: (String) -> Unit,
 ) {
@@ -116,26 +117,16 @@ internal fun VerifierBar(
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = 12.dp, vertical = 2.dp)
-            .clip(RoundedCornerShape(10.dp))
+            .clip(RoundedCornerShape(4.dp))
             .background(bgColor)
-            .border(1.dp, if (isSoftScaleOnly) palette.scaleHint.copy(alpha = 0.35f) else palette.border, RoundedCornerShape(10.dp)),
+            .border(1.dp, if (isSoftScaleOnly) palette.scaleHint.copy(alpha = 0.35f) else palette.border, RoundedCornerShape(4.dp)),
     ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .heightIn(min = 48.dp)
                 .clickable(enabled = first != null, role = Role.Button) {
-                    first?.let { issue ->
-                        val ev = when (issue) {
-                            is OutOfScaleNote -> issue.eventIndex
-                            is OutOfRange -> issue.eventIndex
-                            is LeverChangeRequired -> issue.eventIndex
-                            is PedalChangeRequired -> issue.eventIndex
-                            is DoubleAlterationOnHarp -> issue.eventIndex
-                            else -> null
-                        }
-                        onJumpToIssue(issue.measure, ev)
-                    }
+                    first?.let { jumpTarget(it, state, onJumpToIssue) }
                 }
                 .padding(horizontal = 10.dp, vertical = 4.dp)
                 .semantics { liveRegion = LiveRegionMode.Polite },
@@ -169,11 +160,11 @@ internal fun VerifierBar(
                     Box(
                         modifier = Modifier
                             .size(48.dp)
-                            .clip(RoundedCornerShape(8.dp))
+                            .clip(RoundedCornerShape(4.dp))
                             .clickable(role = Role.Button) {
                                 val next = (safeIndex - 1).mod(issues.size)
                                 currentIndex = next
-                                issues[next].let { jumpTarget(it, onJumpToIssue) }
+                                issues[next].let { jumpTarget(it, state, onJumpToIssue) }
                             }
                             .semantics { contentDescription = tr("Alerte précédente", "Previous alert") },
                         contentAlignment = Alignment.Center,
@@ -184,11 +175,11 @@ internal fun VerifierBar(
                     Box(
                         modifier = Modifier
                             .size(48.dp)
-                            .clip(RoundedCornerShape(8.dp))
+                            .clip(RoundedCornerShape(4.dp))
                             .clickable(role = Role.Button) {
                                 val next = (safeIndex + 1) % issues.size
                                 currentIndex = next
-                                issues[next].let { jumpTarget(it, onJumpToIssue) }
+                                issues[next].let { jumpTarget(it, state, onJumpToIssue) }
                             }
                             .semantics { contentDescription = tr("Alerte suivante", "Next alert") },
                         contentAlignment = Alignment.Center,
@@ -211,6 +202,16 @@ internal fun VerifierBar(
                     modifier = Modifier.heightIn(min = 48.dp),
                     contentPadding = PaddingValues(horizontal = 8.dp),
                 ) { Text(tr("Octave", "Octave"), color = fgColor, fontWeight = FontWeight.SemiBold) }
+            }
+            if (first is VoiceCrossing && state.lowerVoice != null) {
+                TextButton(
+                    onClick = {
+                        onResolveVoiceCrossing(first.measure)
+                        onShowMessage(tr("Voix 2 baissée d’une octave", "Voice 2 lowered one octave"))
+                    },
+                    modifier = Modifier.heightIn(min = 48.dp),
+                    contentPadding = PaddingValues(horizontal = 8.dp),
+                ) { Text(tr("−1 oct V2", "−1 oct V2"), color = fgColor, fontWeight = FontWeight.SemiBold) }
             }
         }
 
@@ -394,13 +395,28 @@ internal fun VerifierBar(
     }
 }
 
-private fun jumpTarget(issue: Issue, onJump: (Int, Int?) -> Unit) {
+private fun eventIndexAtOffset(state: EditorState, measure: Int, offset: Fraction): Int? {
+    val events = state.activeMelody.measures.getOrNull(measure)?.events ?: return null
+    var cur = Fraction.ZERO
+    events.forEachIndexed { idx, ev ->
+        val next = cur + ev.length
+        if (offset >= cur && offset < next) return idx
+        cur = next
+    }
+    return events.lastIndex.takeIf { it >= 0 }
+}
+
+private fun jumpTarget(issue: Issue, state: EditorState, onJump: (Int, Int?) -> Unit) {
     val ev = when (issue) {
         is OutOfScaleNote -> issue.eventIndex
         is OutOfRange -> issue.eventIndex
         is LeverChangeRequired -> issue.eventIndex
         is PedalChangeRequired -> issue.eventIndex
         is DoubleAlterationOnHarp -> issue.eventIndex
+        is ParallelFifths -> eventIndexAtOffset(state, issue.measure, issue.beatOffset)
+        is ParallelOctaves -> eventIndexAtOffset(state, issue.measure, issue.beatOffset)
+        is VoiceCrossing -> eventIndexAtOffset(state, issue.measure, issue.beatOffset)
+        is HighRoughnessInterval -> eventIndexAtOffset(state, issue.measure, issue.beatOffset)
         else -> null
     }
     onJump(issue.measure, ev)

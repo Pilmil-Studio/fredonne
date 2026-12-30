@@ -6,6 +6,7 @@ import Shared
 struct FredonneApp: App {
     init() {
         IosOmrOnnxRegistry.shared.engine = OnnxOmrEngine()
+        IosMidiInputRegistry.shared.driver = CoreMidiDriver()
     }
 
     var body: some Scene {

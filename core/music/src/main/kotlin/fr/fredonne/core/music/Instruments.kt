@@ -37,6 +37,21 @@ enum class Clef(
             val medianDiatonic = sortedDiatonic[sortedDiatonic.size / 2]
             return if (medianDiatonic < Pitch(Step.G, 3).diatonic) BASS else TREBLE
         }
+
+        /**
+         * Clé de la seconde portée (piano / double portée) : clé de Fa par défaut si la voix 2
+         * est vide ou se situe sous Do4, sauf instrument imposant sa propre clé.
+         */
+        fun resolveForLowerVoice(writtenLower: Melody, instrument: Instrument?): Clef {
+            if (instrument != null && instrument.id != "harp_celtic" && instrument.id != "harp_pedal") {
+                return instrument.clef
+            }
+            val notes = writtenLower.measures.flatMap { it.events }.filterIsInstance<Note>()
+            if (notes.isEmpty()) return BASS
+            val sortedDiatonic = notes.map { it.pitch.diatonic }.sorted()
+            val medianDiatonic = sortedDiatonic[sortedDiatonic.size / 2]
+            return if (medianDiatonic < Pitch(Step.C, 4).diatonic) BASS else TREBLE
+        }
     }
 }
 
