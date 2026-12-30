@@ -25,7 +25,18 @@ class KeyboardLatencyBenchmarkTest {
         val sorted = timingsMs.sorted()
         val medianMs = sorted[sorted.size / 2]
         val p95Ms = sorted[((sorted.size - 1) * 0.95).toInt()]
-        println("BENCHMARK_METRIC suite=clavier_synthese median_ms=${"%.2f".format(medianMs)} p95_ms=${"%.2f".format(p95Ms)} runs=$runs")
+        println("BENCHMARK_METRIC suite=clavier_synthese median_ms=${formatFixed(medianMs, 2)} p95_ms=${formatFixed(p95Ms, 2)} runs=$runs")
         assertTrue(medianMs < 30.0, "Latence médiane de synthèse trop élevée : $medianMs ms")
+    }
+
+    private fun formatFixed(value: Double, decimals: Int): String {
+        var factor = 1L
+        repeat(decimals) { factor *= 10L }
+        val scaled = kotlin.math.round(value * factor).toLong()
+        val absScaled = kotlin.math.abs(scaled)
+        val whole = absScaled / factor
+        val frac = (absScaled % factor).toString().padStart(decimals, '0')
+        val sign = if (scaled < 0L) "-" else ""
+        return "$sign$whole.$frac"
     }
 }

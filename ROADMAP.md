@@ -66,7 +66,7 @@ Ces seuils sont des cibles à valider. Publier le protocole, les appareils, les 
 | Transposition | 100 % | Cas conformes aux hauteurs écrites et réelles de référence pour chaque instrument (20/20 instruments vérifiés par tests JVM) |
 | Reprise | 100 % | Scénarios d’interruption avec restitution du dernier état enregistré |
 | Import MusicXML | > 99 % | Aller-retour MusicXML 4.0 / `.mxl` synthétique JVM : 100,00 % (20/20 cas : 20 instruments, 2 voix, accords, chiffrages irréguliers, modulations, tuplets imbriqués) ; Dorico/MuseScore tiers à valider |
-| Métronome | ≤ 1 ms | Gigue maximale synthétique JVM : 0,333 ms sur 36 cas (100 mesures) ; audio matériel à valider |
+| Métronome | ≤ 1 ms | Génération des horodatages vérifiée sur 36 métriques (100 mesures) ; gigue audio matérielle à mesurer sur appareil physique |
 | Hors ligne | 100 % | Parcours musicaux terminés en mode avion |
 
 ## P1 · 1.2 · Créer et corriger sur téléphone

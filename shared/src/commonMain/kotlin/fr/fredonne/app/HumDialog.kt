@@ -100,6 +100,7 @@ internal fun HumDialog(
     var rawSamples by remember { mutableStateOf<FloatArray?>(null) }
     var outcome by remember { mutableStateOf<HumTranscriptionOutcome?>(null) }
     var activeKey by remember { mutableStateOf(state.melody.key) }
+    var captureNotice by remember { mutableStateOf<String?>(null) }
     var didAutoStart by remember { mutableStateOf(false) }
     var statusText by remember {
         mutableStateOf(
@@ -133,6 +134,7 @@ internal fun HumDialog(
     }
 
     fun analyzeSamples(samples: FloatArray, noticePrefix: String? = null) {
+        captureNotice = noticePrefix
         rawSamples = samples
         analyzing = true
         statusText = tr("Analyse de la mélodie…", "Analyzing melody…")
@@ -147,7 +149,7 @@ internal fun HumDialog(
             outcome = res
             analyzing = false
             val baseMsg = humOutcomeMessage(res)
-            statusText = if (noticePrefix != null) "$noticePrefix $baseMsg" else baseMsg
+            statusText = listOfNotNull(captureNotice, baseMsg).joinToString(" · ")
         }
     }
 
@@ -212,6 +214,7 @@ internal fun HumDialog(
         elapsedSec = 0
         outcome = null
         analysis = null
+        captureNotice = null
         statusText = tr("Écoute en cours… chantez ou jouez puis appuyez sur Arrêter.", "Listening… sing or play then tap Stop.")
         timerJob = scope.launch {
             while (elapsedSec < HUM_MAX_SECONDS) {
@@ -244,7 +247,7 @@ internal fun HumDialog(
             a.transcribe(grid, targetBpm, sensitivity, minNote.frames, activeKey, segmentation)
         }
         outcome = next
-        statusText = humOutcomeMessage(next)
+        statusText = listOfNotNull(captureNotice, humOutcomeMessage(next)).joinToString(" · ")
         showUnreliableCandidate = false
     }
 

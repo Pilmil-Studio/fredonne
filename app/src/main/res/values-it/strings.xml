@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Fredonne</string>
+    <string name="widget_hum_label">Canticchia</string>
+    <string name="widget_hum_kicker">DETTATO LOCALE</string>
+    <string name="widget_hum_description">Apri il dettato melodico con un tocco</string>
+</resources>

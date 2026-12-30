@@ -698,4 +698,6 @@ internal val TRANSLATIONS_ES: Map<String, String> = mapOf(
     "TUPLETS" to "GRUPOS IRREG.",
     "Tempo exact : {0} BPM" to "Tempo exacto: {0} BPM",
     "Voix 2 baissée d’une octave" to "Voz 2 bajada una octava",
+    "−1 temps" to "−1 tiempo",
+    "+1 temps" to "+1 tiempo",
 )

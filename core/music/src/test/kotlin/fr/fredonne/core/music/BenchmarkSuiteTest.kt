@@ -52,7 +52,7 @@ class BenchmarkSuiteTest {
 
         val pitchAcc = matchedNotes.toDouble() / totalNotes
         val rhythmAcc = matchedRhythm.toDouble() / totalEvents
-        println("BENCHMARK_METRIC suite=dictee_voix hauteurs_pct=${"%.2f".format(pitchAcc * 100)} rythme_pct=${"%.2f".format(rhythmAcc * 100)} notes=$matchedNotes/$totalNotes")
+        println("BENCHMARK_METRIC suite=dictee_voix hauteurs_pct=${formatFixed(pitchAcc * 100, 2)} rythme_pct=${formatFixed(rhythmAcc * 100, 2)} notes=$matchedNotes/$totalNotes")
         assertTrue(pitchAcc > 0.95, "Précision hauteurs trop basse : $pitchAcc")
         assertTrue(rhythmAcc >= 0.90, "Précision rythme trop basse : $rhythmAcc")
 
@@ -99,7 +99,7 @@ class BenchmarkSuiteTest {
                 }
             }
         }
-        println("BENCHMARK_METRIC suite=metronome_100m max_jitter_ms=${"%.3f".format(maxJitterMs)} cas=${signatures.size * tempos.size}")
+        println("BENCHMARK_METRIC suite=metronome_100m max_jitter_ms=${formatFixed(maxJitterMs, 3)} cas=${signatures.size * tempos.size}")
         assertTrue(maxJitterMs <= 1.0, "Gigue métronome trop élevée : $maxJitterMs ms")
     }
 
@@ -154,7 +154,7 @@ class BenchmarkSuiteTest {
             if (okNotes && okDurs && okChords && okLower && okTime && okMod && okTuplet) passed++
         }
         val pct = passed.toDouble() / total
-        println("BENCHMARK_METRIC suite=musicxml_mxl_roundtrip ok=$passed/$total pct=${"%.2f".format(pct * 100)}")
+        println("BENCHMARK_METRIC suite=musicxml_mxl_roundtrip ok=$passed/$total pct=${formatFixed(pct * 100, 2)}")
         assertTrue(pct > 0.99, "Fidélité aller-retour MusicXML/MXL insuffisante : $passed/$total")
     }
 
@@ -182,5 +182,16 @@ class BenchmarkSuiteTest {
             }
         }
         return out
+    }
+
+    private fun formatFixed(value: Double, decimals: Int): String {
+        var factor = 1L
+        repeat(decimals) { factor *= 10L }
+        val scaled = kotlin.math.round(value * factor).toLong()
+        val absScaled = kotlin.math.abs(scaled)
+        val whole = absScaled / factor
+        val frac = (absScaled % factor).toString().padStart(decimals, '0')
+        val sign = if (scaled < 0L) "-" else ""
+        return "$sign$whole.$frac"
     }
 }

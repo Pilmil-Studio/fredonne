@@ -15,10 +15,12 @@ import platform.Foundation.NSURL
 import platform.Foundation.create
 import platform.Foundation.writeToFile
 import platform.UIKit.UIActivityViewController
+import platform.UIKit.UIDevice
 import platform.UIKit.UIDocumentPickerDelegateProtocol
 import platform.UIKit.UIDocumentPickerViewController
 import platform.UIKit.UIPrintInfo
 import platform.UIKit.UIPrintInteractionController
+import platform.UIKit.UIUserInterfaceIdiomPad
 import platform.UIKit.popoverPresentationController
 import platform.darwin.NSObject
 
@@ -119,7 +121,7 @@ class IosScoreExporter : ScoreExporter {
         }
         controller.printInfo = info
         controller.printingItem = data
-        val presented = controller.presentAnimated(true) { _, completed, error ->
+        val completion: (UIPrintInteractionController?, Boolean, platform.Foundation.NSError?) -> Unit = { _, completed, error ->
             onResult(
                 when {
                     error != null -> ExportResult.Failed
@@ -127,6 +129,18 @@ class IosScoreExporter : ScoreExporter {
                     else -> ExportResult.Cancelled
                 },
             )
+        }
+        val rootVc = findTopViewController()
+        val presented = if (UIDevice.currentDevice.userInterfaceIdiom == UIUserInterfaceIdiomPad && rootVc != null) {
+            val (w, h) = rootVc.view.bounds.useContents { size.width to size.height }
+            controller.presentFromRect(
+                rect = CGRectMake(w / 2.0, h / 2.0, 1.0, 1.0),
+                inView = rootVc.view,
+                animated = true,
+                completionHandler = completion,
+            )
+        } else {
+            controller.presentAnimated(true, completionHandler = completion)
         }
         if (!presented) onResult(ExportResult.Failed)
     }

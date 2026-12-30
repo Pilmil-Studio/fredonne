@@ -107,38 +107,40 @@ object MidiCodec {
             }
         }
         var lastMeasureIdx = -1
-        fun emitMeasureMetaIfNeeded(measureIdx: Int) {
-            if (!withMeta || measureIdx == lastMeasureIdx) return
-            lastMeasureIdx = measureIdx
-            val measure = melody.measures.getOrNull(measureIdx) ?: return
-            val mod = measure.metricModulation
-            if (mod != null) {
-                activeTempo = mod.modulatedBpm(activeTempo)
-                val bpmDouble = activeTempo.toDouble().coerceIn(20.0, 400.0)
-                val micros = (60_000_000.0 / bpmDouble).toInt().coerceAtLeast(1)
-                writeVarLen(pendingRestTicks)
-                pendingRestTicks = 0
-                track += 0xFF.toByte()
-                track += 0x51.toByte()
-                track += 0x03.toByte()
-                track += ((micros ushr 16) and 0xFF).toByte()
-                track += ((micros ushr 8) and 0xFF).toByte()
-                track += (micros and 0xFF).toByte()
-            }
-            val nextTime = if (measureIdx > 0) mod?.newTimeSignature ?: measure.timeSignatureOverride else null
-            if (nextTime != null) {
-                val nextDd = when (nextTime.unit) {
-                    1 -> 0; 2 -> 1; 4 -> 2; 8 -> 3; 16 -> 4; 32 -> 5; 64 -> 6; else -> 2
+        fun emitMeasureMetaIfNeeded(targetMeasureIdx: Int) {
+            if (!withMeta || targetMeasureIdx <= lastMeasureIdx) return
+            for (measureIdx in (lastMeasureIdx + 1)..targetMeasureIdx) {
+                lastMeasureIdx = measureIdx
+                val measure = melody.measures.getOrNull(measureIdx) ?: continue
+                val mod = measure.metricModulation
+                if (mod != null) {
+                    activeTempo = mod.modulatedBpm(activeTempo)
+                    val bpmDouble = activeTempo.toDouble().coerceIn(20.0, 400.0)
+                    val micros = (60_000_000.0 / bpmDouble).toInt().coerceAtLeast(1)
+                    writeVarLen(pendingRestTicks)
+                    pendingRestTicks = 0
+                    track += 0xFF.toByte()
+                    track += 0x51.toByte()
+                    track += 0x03.toByte()
+                    track += ((micros ushr 16) and 0xFF).toByte()
+                    track += ((micros ushr 8) and 0xFF).toByte()
+                    track += (micros and 0xFF).toByte()
                 }
-                writeVarLen(pendingRestTicks)
-                pendingRestTicks = 0
-                track += 0xFF.toByte()
-                track += 0x58.toByte()
-                track += 0x04.toByte()
-                track += nextTime.beats.toByte()
-                track += nextDd.toByte()
-                track += 24.toByte()
-                track += 8.toByte()
+                val nextTime = if (measureIdx > 0) mod?.newTimeSignature ?: measure.timeSignatureOverride else null
+                if (nextTime != null) {
+                    val nextDd = when (nextTime.unit) {
+                        1 -> 0; 2 -> 1; 4 -> 2; 8 -> 3; 16 -> 4; 32 -> 5; 64 -> 6; else -> 2
+                    }
+                    writeVarLen(pendingRestTicks)
+                    pendingRestTicks = 0
+                    track += 0xFF.toByte()
+                    track += 0x58.toByte()
+                    track += 0x04.toByte()
+                    track += nextTime.beats.toByte()
+                    track += nextDd.toByte()
+                    track += 24.toByte()
+                    track += 8.toByte()
+                }
             }
         }
 

@@ -96,4 +96,61 @@ class MetricModulationAndNestedTupletTest {
         assertEquals(4, t4.depth)
         assertFailsWith<IllegalArgumentException> { Tuplet.nested(t4, Tuplet(3, 2)) }
     }
+
+    @Test
+    fun `export MusicXML ferme chaque tuplet start avec un stop par niveau`() {
+        val triplet = Tuplet(3, 2)
+        val simple = Melody(
+            Key(Step.C, 0, Mode.MAJOR),
+            TimeSignature(4, 4),
+            listOf(
+                Measure(
+                    List(3) { Note(Pitch(Step.C, 4), Durations.EIGHTH, triplet) } +
+                        List(3) { Note(Pitch(Step.D, 4), Durations.EIGHTH, triplet) },
+                ),
+            ),
+        )
+        val xmlSimple = MusicXmlCodec.export(simple, title = "Triolets")
+        val notes = Regex("""<note>[\s\S]*?</note>""").findAll(xmlSimple).map { it.value }.toList()
+        assertEquals(6, notes.size)
+        assertTrue(notes[0].contains("""<tuplet type="start" number="1">"""))
+        assertTrue(!notes[1].contains("<tuplet "))
+        assertTrue(notes[2].contains("""<tuplet type="stop" number="1"/>"""))
+        assertTrue(notes[3].contains("""<tuplet type="start" number="1">"""))
+        assertTrue(!notes[4].contains("<tuplet "))
+        assertTrue(notes[5].contains("""<tuplet type="stop" number="1"/>"""))
+
+        val outer = Tuplet(5, 4)
+        val nested = Tuplet.nested(outer, Tuplet(3, 2))
+        val nestedMelody = Melody(
+            Key(Step.C, 0, Mode.MAJOR),
+            TimeSignature(4, 4),
+            listOf(Measure(List(3) { Note(Pitch(Step.E, 4), Durations.QUARTER, nested) } + List(3) { Note(Pitch(Step.G, 4), Durations.QUARTER, outer) })),
+        )
+        val xmlNested = MusicXmlCodec.export(nestedMelody, title = "Imbrique")
+        assertEquals(1, Regex("""<tuplet type="start" number="1">""").findAll(xmlNested).count())
+        assertEquals(1, Regex("""<tuplet type="stop" number="1"/>""").findAll(xmlNested).count())
+        assertEquals(1, Regex("""<tuplet type="start" number="2">""").findAll(xmlNested).count())
+        assertEquals(1, Regex("""<tuplet type="stop" number="2"/>""").findAll(xmlNested).count())
+    }
+
+    @Test
+    fun `export MIDI emet la modulation metrique meme apres une mesure vide`() {
+        val melody = Melody(
+            Key(Step.C, 0, Mode.MAJOR),
+            TimeSignature(4, 4),
+            listOf(
+                Measure(listOf(Note(Pitch(Step.C, 4), Durations.WHOLE))),
+                Measure(emptyList(), metricModulation = MetricModulation.DOTTED_QUARTER_TO_QUARTER.copy(newTimeSignature = TimeSignature(3, 4))),
+                Measure(listOf(Note(Pitch(Step.D, 4), Durations.HALF))),
+            ),
+        )
+        val midi = MidiCodec.export(melody, bpm = 120)
+        val tempoMeta = byteArrayOf(0xFF.toByte(), 0x51.toByte(), 0x03.toByte())
+        val timeMeta = byteArrayOf(0xFF.toByte(), 0x58.toByte(), 0x04.toByte())
+        fun countPattern(hay: ByteArray, needle: ByteArray): Int =
+            (0..hay.size - needle.size).count { i -> needle.indices.all { j -> hay[i + j] == needle[j] } }
+        assertTrue(countPattern(midi, tempoMeta) >= 2, "Deux événements tempo attendus")
+        assertTrue(countPattern(midi, timeMeta) >= 2, "Deux événements chiffrage attendus")
+    }
 }

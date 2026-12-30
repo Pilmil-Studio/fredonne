@@ -244,13 +244,13 @@ internal fun KeyAndTransposeDialog(
                         onClick = { edit { setTimeSignature((curTime.beats - 1).coerceAtLeast(1), curTime.unit) } },
                         shape = RoundedCornerShape(4.dp),
                         modifier = Modifier.weight(1f).heightIn(min = 48.dp),
-                    ) { Text("−1 temps", fontSize = 12.sp) }
+                    ) { Text(tr("−1 temps", "−1 beat"), fontSize = 12.sp) }
                     OutlinedButton(
                         enabled = curTime.beats < 16,
                         onClick = { edit { setTimeSignature((curTime.beats + 1).coerceAtMost(16), curTime.unit) } },
                         shape = RoundedCornerShape(4.dp),
                         modifier = Modifier.weight(1f).heightIn(min = 48.dp),
-                    ) { Text("+1 temps", fontSize = 12.sp) }
+                    ) { Text(tr("+1 temps", "+1 beat"), fontSize = 12.sp) }
                 }
                 HorizontalDivider(color = palette.divider)
                 Text(

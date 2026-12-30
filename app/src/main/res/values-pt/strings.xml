@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Fredonne</string>
+    <string name="widget_hum_label">Trautear</string>
+    <string name="widget_hum_kicker">DITADO LOCAL</string>
+    <string name="widget_hum_description">Abrir o ditado melódico com um toque</string>
+</resources>

@@ -44,13 +44,18 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.rotate
+import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.dp
@@ -58,13 +63,30 @@ import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import fr.fredonne.core.music.AbcCodec
+import fr.fredonne.core.music.Clef
+import fr.fredonne.core.music.Durations
+import fr.fredonne.core.music.Measure
+import fr.fredonne.core.music.MeasureAccidentals
+import fr.fredonne.core.music.Melody
 import fr.fredonne.core.music.Note
 import fr.fredonne.core.music.PdfOptions
 import fr.fredonne.core.music.PdfPaperSize
 import fr.fredonne.core.music.PdfPreviewPage
 import fr.fredonne.core.music.PdfStaffScale
+import fr.fredonne.core.music.QrChunker
+import fr.fredonne.core.music.QrCodeEncoder
+import fr.fredonne.core.music.Rest
+import fr.fredonne.core.music.StaffHeader
+import fr.fredonne.core.music.StaffOutline
+import fr.fredonne.core.music.StaffSymbol
 import fr.fredonne.core.music.applyCapoToChordSymbol
+import fr.fredonne.core.music.beamGroups
+import fr.fredonne.core.music.beamStemUp
 import fr.fredonne.core.music.computePdfPreview
+import fr.fredonne.core.music.flagCount
+import fr.fredonne.core.music.layoutBeam
+import fr.fredonne.core.music.staffMark
 
 /**
  * Aperçu d'impression vectoriel multiplateforme partageant exactement la mise en page de `ScorePdfGenerator`.
@@ -267,10 +289,12 @@ fun PdfPrintPreviewContent(
                         PdfPagePreviewCanvas(
                             page = activePage,
                             title = displayTitle,
+                            state = state,
                             tempoBpm = state.tempoBpm,
                             capoFret = state.capoFret,
                             paperInk = paperInk,
                             accentColor = Color(0xFF285D4D),
+                            totalMeasures = state.melody.measures.size,
                             modifier = Modifier
                                 .fillMaxSize()
                                 .semantics {
@@ -357,13 +381,30 @@ private fun PreviewChoiceButton(
 private fun PdfPagePreviewCanvas(
     page: PdfPreviewPage,
     title: String,
+    state: EditorState,
     tempoBpm: Int,
     capoFret: Int,
     paperInk: Color,
     accentColor: Color,
+    totalMeasures: Int,
     modifier: Modifier = Modifier,
 ) {
     val textMeasurer = rememberTextMeasurer()
+    val qrMatrices = remember(page.showFooterQrZone, state.melody, state.instrument, tempoBpm, title) {
+        if (!page.showFooterQrZone) {
+            emptyList()
+        } else {
+            val payload = AbcCodec.encode(
+                melody = state.melody,
+                instrument = state.instrument,
+                tempoBpm = tempoBpm,
+                title = title,
+            )
+            val chunks = QrChunker.split(payload)
+            if (chunks.size <= 3) chunks.mapNotNull { QrCodeEncoder.encodeOrNull(it) }.takeIf { it.size == chunks.size }.orEmpty()
+            else emptyList()
+        }
+    }
 
     Canvas(modifier = modifier) {
         val sx = size.width / page.widthPt
@@ -371,11 +412,31 @@ private fun PdfPagePreviewCanvas(
         fun px(x: Float) = x * sx
         fun py(pdfY: Float) = (page.heightPt - pdfY) * sy
 
+        val lineStep = page.lineSpacingPt
+        val spx = lineStep * sx
+        val thinStroke = (0.75f * sx).coerceAtLeast(0.7f)
+        val symScale = spx / 250f
+        val paths = StaffSymbol.entries.associateWith { symbol ->
+            val path = Path()
+            symbol.draw(object : StaffOutline {
+                override fun moveTo(x: Int, y: Int) = path.moveTo(x * symScale, -y * symScale)
+                override fun lineTo(x: Int, y: Int) = path.lineTo(x * symScale, -y * symScale)
+                override fun curveTo(a: Int, b: Int, c: Int, d: Int, x: Int, y: Int) =
+                    path.cubicTo(a * symScale, -b * symScale, c * symScale, -d * symScale, x * symScale, -y * symScale)
+                override fun closePath() = path.close()
+            })
+            path
+        }
+
         // Tailles liées à l’échelle de la feuille PDF pour éviter tout chevauchement à fontScale=2.0
         val titleStyle = TextStyle(color = paperInk, fontFamily = FontFamily.Serif, fontWeight = FontWeight.Bold, fontSize = (18f * sx).toSp())
-        val metaStyle = TextStyle(color = Color(0xFF5D5950), fontFamily = FontFamily.Monospace, fontSize = (10f * sx).toSp())
-        val chordStyle = TextStyle(color = accentColor, fontFamily = FontFamily.SansSerif, fontWeight = FontWeight.Bold, fontSize = (11f * sx).toSp())
-        val numStyle = TextStyle(color = Color(0xFF6B665B), fontFamily = FontFamily.Monospace, fontSize = (9.5f * sx).toSp())
+        val metaStyle = TextStyle(color = Color(0xFF5D5950), fontFamily = FontFamily.Monospace, fontSize = (9.5f * sx).toSp())
+        val chordStyle = TextStyle(color = accentColor, fontFamily = FontFamily.SansSerif, fontWeight = FontWeight.Bold, fontSize = (9.5f * sx).toSp())
+        val numStyle = TextStyle(color = Color(0xFF6B665B), fontFamily = FontFamily.Monospace, fontSize = (8.5f * sx).toSp())
+        val timeStyle = TextStyle(color = paperInk, fontFamily = FontFamily.Serif, fontWeight = FontWeight.Bold, fontSize = (16f * sx).toSp())
+        val lyricStyle = TextStyle(color = paperInk, fontFamily = FontFamily.SansSerif, fontSize = (8.5f * sx).toSp())
+        val dynStyle = TextStyle(color = paperInk, fontFamily = FontFamily.Serif, fontStyle = FontStyle.Italic, fontWeight = FontWeight.Bold, fontSize = (9.5f * sx).toSp())
+        val tupStyle = TextStyle(color = paperInk, fontFamily = FontFamily.Serif, fontStyle = FontStyle.Italic, fontWeight = FontWeight.SemiBold, fontSize = (8f * sx).toSp())
 
         // Cadre de marge discret
         drawRect(
@@ -408,24 +469,234 @@ private fun PdfPagePreviewCanvas(
             maxLines = 1,
         )
 
+        fun DrawScope.drawStaffEvents(
+            measure: Measure,
+            measureIndex: Int,
+            eventXs: List<Float>,
+            clef: Clef,
+            bottomLinePdfY: Float,
+            topPdfY: Float,
+            chordPdfY: Float,
+            labelPdfY: Float,
+            dynamicPdfY: Float,
+            startXPt: Float,
+            isPrimaryVoice: Boolean,
+        ) {
+            val bottomD = clef.bottomLinePitch.diatonic
+            val bottomY = py(bottomLinePdfY)
+            val topY = py(topPdfY)
+            val rx = spx * 0.56f
+            val ry = spx * 0.39f
+            val stepHalf = spx / 2f
+            val wrapper = Melody(page.writtenKey, page.writtenTime, listOf(measure))
+
+            val beamedStems = mutableMapOf<Int, Pair<Boolean, Float>>()
+            val beamLayouts = wrapper.beamGroups(0).map { group ->
+                val notes = group.map { measure.events[it.eventIndex] as Note }
+                val stemUp = beamStemUp(notes.map { it.pitch.diatonic - bottomD - 4 })
+                val stemOffset = spx * 0.50f * if (stemUp) 1f else -1f
+                val beam = layoutBeam(
+                    notes = group,
+                    stemXs = group.map { px(eventXs[it.eventIndex]) + stemOffset },
+                    headYs = notes.map { -(bottomY - (it.pitch.diatonic - bottomD) * stepHalf) },
+                    stemUp = stemUp,
+                    spacing = spx,
+                    stemLength = spx * 2.65f,
+                    stemWidth = (spx * 0.11f).coerceAtLeast(0.8f),
+                )
+                group.forEachIndexed { i, n -> beamedStems[n.eventIndex] = stemUp to -beam.stemEndYs[i] }
+                beam
+            }
+
+            val accidentals = MeasureAccidentals(page.writtenKey)
+            measure.events.forEachIndexed { eIdx, ev ->
+                val xPt = eventXs.getOrNull(eIdx) ?: return@forEachIndexed
+                val cx = px(xPt)
+                when (ev) {
+                    is Note -> {
+                        val d = ev.pitch.diatonic
+                        val cy = bottomY - (d - bottomD) * stepHalf
+
+                        // Lignes supplémentaires
+                        val ledgerHalfW = rx * 1.5f
+                        if (d <= bottomD - 2) {
+                            var ld = bottomD - 2
+                            while (ld >= d) {
+                                val ly = bottomY - (ld - bottomD) * stepHalf
+                                drawLine(paperInk, Offset(cx - ledgerHalfW, ly), Offset(cx + ledgerHalfW, ly), thinStroke)
+                                ld -= 2
+                            }
+                        } else if (d >= bottomD + 10) {
+                            var ld = bottomD + 10
+                            while (ld <= d) {
+                                val ly = bottomY - (ld - bottomD) * stepHalf
+                                drawLine(paperInk, Offset(cx - ledgerHalfW, ly), Offset(cx + ledgerHalfW, ly), thinStroke)
+                                ld += 2
+                            }
+                        }
+
+                        // Altération
+                        accidentals.next(ev.pitch)?.let { sym ->
+                            val accOffset = if (sym == StaffSymbol.DOUBLE_FLAT) 2.2f else 1.65f
+                            translate(cx - spx * accOffset, cy) {
+                                drawPath(paths.getValue(sym), color = paperInk)
+                            }
+                        }
+
+                        // Tête de note (ronde / blanche creuses, noire et plus court pleines)
+                        val isWhole = ev.written >= Durations.WHOLE
+                        val isHalf = ev.written >= Durations.HALF && ev.written < Durations.WHOLE
+                        rotate(degrees = if (isWhole) 0f else -16f, pivot = Offset(cx, cy)) {
+                            if (isWhole || isHalf) {
+                                drawOval(paperInk, Offset(cx - rx, cy - ry), Size(rx * 2, ry * 2), style = Stroke((spx * 0.14f).coerceAtLeast(0.8f)))
+                            } else {
+                                drawOval(paperInk, Offset(cx - rx, cy - ry), Size(rx * 2, ry * 2))
+                            }
+                        }
+
+                        // Hampe & crochets
+                        if (!isWhole) {
+                            val beamed = beamedStems[eIdx]
+                            val stemUp = beamed?.first ?: (d < bottomD + 4)
+                            val stemX = if (stemUp) cx + rx * 0.88f else cx - rx * 0.88f
+                            val stemEndY = beamed?.second ?: if (stemUp) cy - spx * 2.65f else cy + spx * 2.65f
+                            drawLine(paperInk, Offset(stemX, cy), Offset(stemX, stemEndY), (spx * 0.11f).coerceAtLeast(0.8f))
+                            val flags = if (beamed == null) flagCount(ev.written) else 0
+                            repeat(flags) { f ->
+                                val fy = if (stemUp) stemEndY + f * spx * 0.42f else stemEndY - f * spx * 0.42f
+                                val dir = if (stemUp) spx else -spx
+                                val flagPath = Path().apply {
+                                    moveTo(stemX, fy)
+                                    quadraticTo(stemX + spx * 0.62f, fy + dir * 0.38f, stemX + spx * 0.38f, fy + dir * 0.88f)
+                                }
+                                drawPath(flagPath, paperInk, style = Stroke((spx * 0.10f).coerceAtLeast(0.75f)))
+                            }
+                        }
+
+                        // Point de prolongation
+                        if (ev.written.numerator == 3L && ev.written.denominator >= 2L) {
+                            drawCircle(paperInk, (spx * 0.15f).coerceAtLeast(1f), Offset(cx + rx + spx * 0.34f, cy - spx * 0.1f))
+                        }
+
+                        // Accord avec capodastre (voix 1)
+                        if (isPrimaryVoice) {
+                            ev.chordSymbol?.takeIf { it.isNotBlank() }?.let { raw ->
+                                val chord = applyCapoToChordSymbol(raw, capoFret)
+                                drawText(
+                                    textMeasurer = textMeasurer,
+                                    text = chord,
+                                    style = chordStyle,
+                                    topLeft = Offset(px((xPt - 6f).coerceAtLeast(startXPt + 2f)), py(chordPdfY + 9f)),
+                                    maxLines = 1,
+                                )
+                            }
+                        }
+
+                        // Tuplet
+                        ev.tuplet?.let { tup ->
+                            val tl = textMeasurer.measure(tup.displayLabel, style = tupStyle)
+                            drawText(tl, topLeft = Offset(cx - tl.size.width / 2f, topY - spx * 1.45f))
+                        }
+
+                        // Nuance
+                        ev.dynamic?.let { dyn ->
+                            val dl = textMeasurer.measure(dyn.label, style = dynStyle)
+                            drawText(dl, topLeft = Offset(cx - dl.size.width / 2f, py(dynamicPdfY + 6f)))
+                        }
+
+                        // Paroles
+                        ev.lyric?.trim()?.takeIf { it.isNotEmpty() }?.let { word ->
+                            val ll = textMeasurer.measure(word, style = lyricStyle)
+                            drawText(ll, topLeft = Offset(cx - ll.size.width / 2f, py(labelPdfY + 4f)))
+                        }
+                    }
+                    is Rest -> {
+                        val rest = ev.staffMark()
+                        translate(cx + rest.x * spx, bottomY - rest.y * spx) {
+                            drawPath(paths.getValue(rest.symbol), color = paperInk.copy(alpha = 0.85f))
+                        }
+                    }
+                }
+            }
+
+            // Ligatures
+            for (beamLayout in beamLayouts) {
+                val half = beamLayout.thickness / 2f
+                for (segment in beamLayout.segments) {
+                    val beamPath = Path().apply {
+                        moveTo(segment.startX, -segment.startY - half)
+                        lineTo(segment.endX, -segment.endY - half)
+                        lineTo(segment.endX, -segment.endY + half)
+                        lineTo(segment.startX, -segment.startY + half)
+                        close()
+                    }
+                    drawPath(beamPath, paperInk)
+                }
+            }
+
+            // Suppression de l'avertissement inutilisé sur measureIndex
+            if (measureIndex < 0) Unit
+        }
+
         // Systèmes & portées
-        val lineStep = page.lineSpacingPt
+        val upperHeader = StaffHeader(page.clef, page.writtenKey.fifths)
+        val lowerHeader = page.lowerClef?.let { StaffHeader(it, page.writtenKey.fifths) }
+
         page.systems.forEach { sys ->
             val endX = px(page.widthPt - page.marginX)
             val startX = px(page.marginX)
+            val upperTopY = py(sys.topY)
+            val upperBottomY = py(sys.bottomLineY)
+
             for (line in 0..4) {
                 val y = py(sys.topY - line * lineStep)
-                drawLine(paperInk.copy(alpha = 0.72f), Offset(startX, y), Offset(endX, y), strokeWidth = 0.8f)
+                drawLine(paperInk.copy(alpha = 0.78f), Offset(startX, y), Offset(endX, y), thinStroke)
             }
+            for (mark in upperHeader.symbols) {
+                translate(px(sys.clefX) + mark.x * spx, upperBottomY - mark.y * spx) {
+                    drawPath(paths.getValue(mark.symbol), color = paperInk)
+                }
+            }
+            if (sys.hasTimeSignature) {
+                val beatsL = textMeasurer.measure("${page.writtenTime.beats}", style = timeStyle)
+                val unitL = textMeasurer.measure("${page.writtenTime.unit}", style = timeStyle)
+                val tx = px(sys.timeX)
+                drawText(beatsL, topLeft = Offset(tx - beatsL.size.width / 2f, upperTopY - spx * 0.1f))
+                drawText(unitL, topLeft = Offset(tx - unitL.size.width / 2f, upperTopY + spx * 1.9f))
+            }
+
             val lowerTop = sys.lowerTopY
-            if (lowerTop != null) {
+            val lowerBottom = sys.lowerBottomLineY
+            if (lowerTop != null && lowerBottom != null && lowerHeader != null) {
+                val ltY = py(lowerTop)
+                val lbY = py(lowerBottom)
                 for (line in 0..4) {
                     val y = py(lowerTop - line * lineStep)
-                    drawLine(paperInk.copy(alpha = 0.72f), Offset(startX, y), Offset(endX, y), strokeWidth = 0.8f)
+                    drawLine(paperInk.copy(alpha = 0.78f), Offset(startX, y), Offset(endX, y), thinStroke)
                 }
-                drawLine(accentColor, Offset(startX, py(sys.topY)), Offset(startX, py(lowerTop - 4f * lineStep)), strokeWidth = 2f)
+                for (mark in lowerHeader.symbols) {
+                    translate(px(sys.clefX) + mark.x * spx, lbY - mark.y * spx) {
+                        drawPath(paths.getValue(mark.symbol), color = paperInk)
+                    }
+                }
+                if (sys.hasTimeSignature) {
+                    val beatsL = textMeasurer.measure("${page.writtenTime.beats}", style = timeStyle)
+                    val unitL = textMeasurer.measure("${page.writtenTime.unit}", style = timeStyle)
+                    val tx = px(sys.timeX)
+                    drawText(beatsL, topLeft = Offset(tx - beatsL.size.width / 2f, ltY - spx * 0.1f))
+                    drawText(unitL, topLeft = Offset(tx - unitL.size.width / 2f, ltY + spx * 1.9f))
+                }
+                // Barre de grand système + accolade piano
+                drawLine(paperInk, Offset(startX, upperTopY), Offset(startX, lbY), thinStroke * 1.4f)
+                val midY = (upperTopY + lbY) / 2f
+                val brace = Path().apply {
+                    moveTo(startX - spx * 0.12f, upperTopY)
+                    cubicTo(startX - spx * 0.85f, upperTopY + spx * 1.2f, startX - spx * 0.1f, midY - spx, startX - spx * 0.65f, midY)
+                    cubicTo(startX - spx * 0.1f, midY + spx, startX - spx * 0.85f, lbY - spx * 1.2f, startX - spx * 0.12f, lbY)
+                }
+                drawPath(brace, paperInk, style = Stroke(width = (spx * 0.18f).coerceAtLeast(1.1f)))
             } else {
-                drawLine(accentColor, Offset(startX, py(sys.topY)), Offset(startX, py(sys.bottomLineY)), strokeWidth = 1.6f)
+                drawLine(paperInk, Offset(startX, upperTopY), Offset(startX, upperBottomY), thinStroke * 1.3f)
             }
 
             sys.measures.forEach { m ->
@@ -433,66 +704,110 @@ private fun PdfPagePreviewCanvas(
                     textMeasurer = textMeasurer,
                     text = "${m.index + 1}",
                     style = numStyle,
-                    topLeft = Offset(px(m.startX + 2f), py(sys.numberY + 4f)),
+                    topLeft = Offset(px(m.startX + 2f), py(sys.numberY + 6f)),
                     maxLines = 1,
                 )
-                val barBottom = if (sys.lowerBottomLineY != null) py(sys.lowerBottomLineY!!) else py(sys.bottomLineY)
-                drawLine(paperInk, Offset(px(m.endX), py(sys.topY)), Offset(px(m.endX), barBottom), strokeWidth = 0.8f)
-
-                // Notes voix 1 et symboles d'accords
-                val bottomD = page.clef.bottomLinePitch.diatonic
-                m.measure.events.forEachIndexed { eIdx, ev ->
-                    val cx = m.eventXs.getOrNull(eIdx) ?: return@forEachIndexed
-                    if (ev is Note) {
-                        val ny = py(sys.bottomLineY + (ev.pitch.diatonic - bottomD) * lineStep / 2f)
-                        drawCircle(paperInk, radius = (lineStep * 0.42f * sx).coerceAtLeast(1.8f), center = Offset(px(cx), ny))
-                        ev.chordSymbol?.takeIf { it.isNotBlank() }?.let { raw ->
-                            val chord = applyCapoToChordSymbol(raw, capoFret)
-                            drawText(
-                                textMeasurer = textMeasurer,
-                                text = chord,
-                                style = chordStyle,
-                                topLeft = Offset(px((cx - 8f).coerceAtLeast(m.startX + 2f)), py(sys.chordY + 7f)),
-                                maxLines = 1,
-                            )
-                        }
-                    }
+                val barBottomY = if (lowerBottom != null) py(lowerBottom) else upperBottomY
+                val mxStart = px(m.startX)
+                val mxEnd = px(m.endX)
+                if (m.measure.repeatStart) {
+                    drawLine(paperInk, Offset(mxStart, upperTopY), Offset(mxStart, barBottomY), thinStroke * 2.2f)
+                    drawLine(paperInk, Offset(mxStart + spx * 0.35f, upperTopY), Offset(mxStart + spx * 0.35f, barBottomY), thinStroke)
+                    drawCircle(paperInk, (spx * 0.13f).coerceAtLeast(0.8f), Offset(mxStart + spx * 0.65f, upperTopY + spx * 1.5f))
+                    drawCircle(paperInk, (spx * 0.13f).coerceAtLeast(0.8f), Offset(mxStart + spx * 0.65f, upperTopY + spx * 2.5f))
                 }
-                // Notes voix 2
+                if (m.measure.repeatEnd) {
+                    drawCircle(paperInk, (spx * 0.13f).coerceAtLeast(0.8f), Offset(mxEnd - spx * 0.65f, upperTopY + spx * 1.5f))
+                    drawCircle(paperInk, (spx * 0.13f).coerceAtLeast(0.8f), Offset(mxEnd - spx * 0.65f, upperTopY + spx * 2.5f))
+                    drawLine(paperInk, Offset(mxEnd - spx * 0.35f, upperTopY), Offset(mxEnd - spx * 0.35f, barBottomY), thinStroke)
+                    drawLine(paperInk, Offset(mxEnd, upperTopY), Offset(mxEnd, barBottomY), thinStroke * 2.2f)
+                } else if (m.index == totalMeasures - 1) {
+                    drawLine(paperInk, Offset(mxEnd - spx * 0.35f, upperTopY), Offset(mxEnd - spx * 0.35f, barBottomY), thinStroke)
+                    drawLine(paperInk, Offset(mxEnd, upperTopY), Offset(mxEnd, barBottomY), thinStroke * 2.2f)
+                } else {
+                    drawLine(paperInk, Offset(mxEnd, upperTopY), Offset(mxEnd, barBottomY), thinStroke)
+                }
+
+                m.measure.voltaEnding?.let { volta ->
+                    val vy = py(sys.numberY + 12f)
+                    drawLine(accentColor, Offset(mxStart + 2f, vy), Offset(mxStart + 2f, vy + spx * 0.9f), thinStroke)
+                    drawLine(accentColor, Offset(mxStart + 2f, vy), Offset(mxEnd - 2f, vy), thinStroke)
+                    drawText(textMeasurer.measure("$volta.", style = numStyle.copy(color = accentColor)), topLeft = Offset(mxStart + spx * 0.35f, vy + 1f))
+                }
+                m.measure.metricModulation?.let { mod ->
+                    drawText(
+                        textMeasurer.measure(mod.asciiLabel(), style = metaStyle.copy(color = accentColor), maxLines = 1),
+                        topLeft = Offset(mxStart + spx * 1.6f, py(sys.numberY + 16f)),
+                    )
+                }
+                m.measure.rehearsalMark?.takeIf { it.isNotBlank() }?.let { mark ->
+                    val ml = textMeasurer.measure(mark, style = chordStyle.copy(color = paperInk))
+                    val bx = mxStart + 2f
+                    val by = py(sys.numberY + 20f)
+                    drawRect(paperInk, Offset(bx, by), Size(ml.size.width + 6f, ml.size.height + 2f), style = Stroke(thinStroke))
+                    drawText(ml, topLeft = Offset(bx + 3f, by + 1f))
+                }
+
+                drawStaffEvents(
+                    measure = m.measure,
+                    measureIndex = m.index,
+                    eventXs = m.eventXs,
+                    clef = page.clef,
+                    bottomLinePdfY = sys.bottomLineY,
+                    topPdfY = sys.topY,
+                    chordPdfY = sys.chordY,
+                    labelPdfY = sys.labelY,
+                    dynamicPdfY = sys.dynamicY,
+                    startXPt = m.startX,
+                    isPrimaryVoice = true,
+                )
+
                 val lowerClef = page.lowerClef
-                val lowerBottomY = sys.lowerBottomLineY
-                if (lowerClef != null && lowerBottomY != null && m.lowerMeasure != null) {
-                    val lbD = lowerClef.bottomLinePitch.diatonic
-                    m.lowerMeasure!!.events.forEachIndexed { eIdx, ev ->
-                        val cx = m.lowerEventXs.getOrNull(eIdx) ?: return@forEachIndexed
-                        if (ev is Note) {
-                            val ny = py(lowerBottomY + (ev.pitch.diatonic - lbD) * lineStep / 2f)
-                            drawCircle(paperInk, radius = (lineStep * 0.42f * sx).coerceAtLeast(1.8f), center = Offset(px(cx), ny))
-                        }
-                    }
+                if (lowerClef != null && lowerTop != null && lowerBottom != null && m.lowerMeasure != null) {
+                    drawStaffEvents(
+                        measure = m.lowerMeasure!!,
+                        measureIndex = m.index,
+                        eventXs = m.lowerEventXs,
+                        clef = lowerClef,
+                        bottomLinePdfY = lowerBottom,
+                        topPdfY = lowerTop,
+                        chordPdfY = sys.chordY,
+                        labelPdfY = sys.labelY,
+                        dynamicPdfY = sys.dynamicY,
+                        startXPt = m.startX,
+                        isPrimaryVoice = false,
+                    )
                 }
             }
         }
 
-        // Zone QR en pied de dernière page
-        if (page.showFooterQrZone) {
-            val qrSize = 74f
-            val qx = px(page.widthPt - page.marginX - qrSize)
-            val qy = py(34f + qrSize)
-            drawRect(
-                color = Color(0xFFDAD6CC),
-                topLeft = Offset(qx, qy),
-                size = Size(qrSize * sx, qrSize * sy),
-                style = Stroke(width = 1f),
-            )
-            val qrLabel = textMeasurer.measure("QR", style = numStyle)
-            drawText(
-                textLayoutResult = qrLabel,
-                topLeft = Offset(
-                    qx + (qrSize * sx - qrLabel.size.width) / 2f,
-                    qy + (qrSize * sy - qrLabel.size.height) / 2f,
-                ),
-            )
+        // Vrais QR codes vectoriels (uniquement quand la partition tient en <= 3 QR)
+        if (qrMatrices.isNotEmpty()) {
+            val qrSizePt = 74f
+            val qrGapPt = 8f
+            val totalQrPt = qrMatrices.size * qrSizePt + (qrMatrices.size - 1) * qrGapPt
+            val firstQrX = page.widthPt - page.marginX - totalQrPt
+            val qrY = 34f
+            qrMatrices.forEachIndexed { idx, matrix ->
+                val bx = px(firstQrX + idx * (qrSizePt + qrGapPt))
+                val by = py(qrY + qrSizePt)
+                val side = qrSizePt * sx
+                drawRect(Color.White, Offset(bx, by), Size(side, side))
+                drawRect(Color(0xFFDAD6CC), Offset(bx, by), Size(side, side), style = Stroke(thinStroke))
+                val pad = side * 0.06f
+                val cell = (side - 2f * pad) / matrix.size.toFloat()
+                for (r in 0 until matrix.size) {
+                    for (c in 0 until matrix.size) {
+                        if (matrix.get(c, r)) {
+                            drawRect(
+                                paperInk,
+                                Offset(bx + pad + c * cell, by + pad + r * cell),
+                                Size(cell + 0.25f, cell + 0.25f),
+                            )
+                        }
+                    }
+                }
+            }
         }
     }
 }

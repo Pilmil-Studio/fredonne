@@ -7,17 +7,12 @@ final class CoreMidiDriver: NSObject, IosMidiInputDriver {
     private var client = MIDIClientRef()
     private var inputPort = MIDIPortRef()
     private var connectedSources = Set<MIDIEndpointRef>()
-    private var onPacket: ((KotlinByteArray) -> Void)?
-    private var onDevicesChanged: (([String]) -> Void)?
+    private var listener: IosMidiPacketListener?
     private var active = false
 
-    func start(
-        onPacket: @escaping (KotlinByteArray) -> Void,
-        onDevicesChanged: @escaping ([String]) -> Void
-    ) -> Bool {
+    func start(listener: IosMidiPacketListener) -> Bool {
         stop()
-        self.onPacket = onPacket
-        self.onDevicesChanged = onDevicesChanged
+        self.listener = listener
 
         let clientStatus = MIDIClientCreateWithBlock("FredonneMIDI" as CFString, &client) { [weak self] _ in
             DispatchQueue.main.async {
@@ -36,7 +31,7 @@ final class CoreMidiDriver: NSObject, IosMidiInputDriver {
                     for (index, byte) in bytes.enumerated() {
                         kArray.set(index: Int32(index), value: Int8(bitPattern: byte))
                     }
-                    self.onPacket?(kArray)
+                    self.listener?.onPacket(bytes: kArray)
                 }
             }
         }
@@ -66,8 +61,7 @@ final class CoreMidiDriver: NSObject, IosMidiInputDriver {
             client = 0
         }
         active = false
-        onPacket = nil
-        onDevicesChanged = nil
+        listener = nil
     }
 
     private func refreshSources() {
@@ -90,7 +84,7 @@ final class CoreMidiDriver: NSObject, IosMidiInputDriver {
             MIDIPortDisconnectSource(inputPort, stale)
         }
         connectedSources = liveSources
-        onDevicesChanged?(names.sorted())
+        listener?.onDevicesChanged(names: names.sorted())
     }
 
     private static func endpointName(_ endpoint: MIDIEndpointRef) -> String? {

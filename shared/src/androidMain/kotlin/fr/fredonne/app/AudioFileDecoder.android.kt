@@ -56,16 +56,21 @@ actual suspend fun decodeAudioFileToMono16k(
         }
 
         val info = MediaCodec.BufferInfo()
-        val monoSamples = ArrayList<Float>(minOf(maxSourceFrames, sourceRate * 10))
+        var monoSamples = FloatArray(minOf(maxSourceFrames, sourceRate * 10).coerceAtLeast(1024))
+        var monoCount = 0
         var inputDone = false
         var outputDone = false
         var truncated = false
         var outputRate = sourceRate
+        var idleIterations = 0
+        val maxIdleIterations = 500
 
-        while (!outputDone && monoSamples.size < maxSourceFrames) {
+        while (!outputDone && monoCount < maxSourceFrames && idleIterations < maxIdleIterations) {
+            var progressed = false
             if (!inputDone) {
                 val inIdx = codec.dequeueInputBuffer(10_000L)
                 if (inIdx >= 0) {
+                    progressed = true
                     val inBuf = codec.getInputBuffer(inIdx)
                     if (inBuf != null) {
                         val size = extractor.readSampleData(inBuf, 0)
@@ -83,6 +88,7 @@ actual suspend fun decodeAudioFileToMono16k(
             val outIdx = codec.dequeueOutputBuffer(info, 10_000L)
             when {
                 outIdx == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED -> {
+                    progressed = true
                     val outFmt = codec.outputFormat
                     if (outFmt.containsKey(MediaFormat.KEY_SAMPLE_RATE)) {
                         outputRate = outFmt.getInteger(MediaFormat.KEY_SAMPLE_RATE).coerceAtLeast(8_000)
@@ -92,6 +98,7 @@ actual suspend fun decodeAudioFileToMono16k(
                     }
                 }
                 outIdx >= 0 -> {
+                    progressed = true
                     val outBuf = codec.getOutputBuffer(outIdx)
                     if (outBuf != null && info.size > 0) {
                         outBuf.position(info.offset)
@@ -100,8 +107,14 @@ actual suspend fun decodeAudioFileToMono16k(
                         val sampleCount = shortBuf.remaining()
                         val frameCount = sampleCount / channels
                         val invCh = 1f / channels.toFloat()
+                        val needed = minOf(monoCount + frameCount, maxSourceFrames)
+                        if (needed > monoSamples.size) {
+                            var newCap = monoSamples.size
+                            while (newCap < needed) newCap = minOf(maxSourceFrames, newCap * 2)
+                            monoSamples = monoSamples.copyOf(newCap)
+                        }
                         for (f in 0 until frameCount) {
-                            if (monoSamples.size >= maxSourceFrames) {
+                            if (monoCount >= maxSourceFrames) {
                                 truncated = true
                                 break
                             }
@@ -109,7 +122,7 @@ actual suspend fun decodeAudioFileToMono16k(
                             repeat(channels) {
                                 sum += shortBuf.get().toFloat() / 32768f
                             }
-                            monoSamples += (sum * invCh).coerceIn(-1f, 1f)
+                            monoSamples[monoCount++] = (sum * invCh).coerceIn(-1f, 1f)
                         }
                     }
                     codec.releaseOutputBuffer(outIdx, false)
@@ -118,9 +131,10 @@ actual suspend fun decodeAudioFileToMono16k(
                     }
                 }
             }
+            if (progressed) idleIterations = 0 else idleIterations++
         }
-        if (monoSamples.isEmpty()) return@withContext null
-        val src = FloatArray(monoSamples.size) { monoSamples[it] }
+        if (monoCount == 0) return@withContext null
+        val src = if (monoCount == monoSamples.size) monoSamples else monoSamples.copyOf(monoCount)
         val ratio = outputRate.toDouble() / HUM_SAMPLE_RATE.toDouble()
         val outLen = (src.size / ratio).roundToInt().coerceAtLeast(1)
         val resampled = if (outputRate == HUM_SAMPLE_RATE) src else FloatArray(outLen) { i ->
@@ -136,6 +150,8 @@ actual suspend fun decodeAudioFileToMono16k(
             originalDurationSeconds = measuredDuration,
             truncatedAtLimit = truncated || measuredDuration > maxSeconds.toDouble(),
         )
+    } catch (e: kotlinx.coroutines.CancellationException) {
+        throw e
     } catch (_: Throwable) {
         null
     } finally {

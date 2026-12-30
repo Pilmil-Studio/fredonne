@@ -188,7 +188,68 @@ object MusicXmlCodec {
                 sb.appendLine("""      </direction>""")
             }
 
-            measure.events.forEach { event ->
+            data class TupletMarks(
+                val starts: List<Pair<Int, Tuplet>> = emptyList(),
+                val stops: List<Int> = emptyList(),
+            )
+            val eventMarks = Array(measure.events.size) { TupletMarks() }
+            val startLists = Array(measure.events.size) { mutableListOf<Pair<Int, Tuplet>>() }
+            val stopLists = Array(measure.events.size) { mutableListOf<Int>() }
+            val chains = measure.events.map { it.tuplet?.chainOuterToInner().orEmpty() }
+            val maxDepth = chains.maxOfOrNull { it.size } ?: 0
+            for (levelIdx in 0 until maxDepth) {
+                var openStart = -1
+                var openTuplet: Tuplet? = null
+                var openWritten = Fraction.ZERO
+                var openMinWritten = Fraction.ZERO
+                var openHadNestedChild = false
+
+                fun closeGroup(endIdx: Int) {
+                    if (openStart >= 0 && openTuplet != null) {
+                        val number = levelIdx + 1
+                        startLists[openStart] += number to openTuplet!!
+                        stopLists[endIdx] += number
+                        openStart = -1
+                        openTuplet = null
+                        openWritten = Fraction.ZERO
+                        openMinWritten = Fraction.ZERO
+                        openHadNestedChild = false
+                    }
+                }
+
+                for (i in measure.events.indices) {
+                    val chain = chains[i]
+                    val cur = chain.getOrNull(levelIdx)
+                    if (cur == null) {
+                        closeGroup(i - 1)
+                        continue
+                    }
+                    val writtenAtLevel = measure.events[i].length / cur.factor
+                    val sameGroup = openStart >= 0 && openTuplet == cur
+                    if (!sameGroup) {
+                        closeGroup(i - 1)
+                        openStart = i
+                        openTuplet = cur
+                        openWritten = Fraction.ZERO
+                        openMinWritten = writtenAtLevel
+                        openHadNestedChild = false
+                    } else if (writtenAtLevel < openMinWritten) {
+                        openMinWritten = writtenAtLevel
+                    }
+                    if (chain.size > levelIdx + 1) openHadNestedChild = true
+                    openWritten += writtenAtLevel
+                    if (!openHadNestedChild && openWritten == openMinWritten * Fraction.of(cur.actual)) {
+                        closeGroup(i)
+                    }
+                }
+                closeGroup(measure.events.lastIndex)
+            }
+            for (i in measure.events.indices) {
+                eventMarks[i] = TupletMarks(startLists[i], stopLists[i])
+            }
+
+            measure.events.forEachIndexed { eventIdx, event ->
+                val marks = eventMarks[eventIdx]
                 // Durée en divisions de noire : 1 ronde = 4 * divisions
                 val durationUnits = ((event.length.numerator * 4L * divisions) / event.length.denominator)
                     .coerceAtLeast(1L)
@@ -239,7 +300,7 @@ object MusicXmlCodec {
                     sb.appendLine("""          <normal-notes>${totalFactor.numerator}</normal-notes>""")
                     sb.appendLine("""        </time-modification>""")
                 }
-                val hasTupletNotations = tuplet != null
+                val hasTupletNotations = marks.starts.isNotEmpty() || marks.stops.isNotEmpty()
                 if (event is Note || hasTupletNotations) {
                     val hasArticulations = event is Note && (event.breathMark || event.articulation != Articulation.NONE)
                     val hasNoteNotations = event is Note && (isTieStop || isTieStart || event.slurStart || event.slurEnd || hasArticulations)
@@ -262,13 +323,14 @@ object MusicXmlCodec {
                                 sb.appendLine("""          </articulations>""")
                             }
                         }
-                        if (tuplet != null) {
-                            tuplet.chainOuterToInner().forEachIndexed { levelIdx, level ->
-                                sb.appendLine("""          <tuplet type="start" number="${levelIdx + 1}">""")
-                                sb.appendLine("""            <tuplet-actual><tuplet-number>${level.actual}</tuplet-number></tuplet-actual>""")
-                                sb.appendLine("""            <tuplet-normal><tuplet-number>${level.normal}</tuplet-number></tuplet-normal>""")
-                                sb.appendLine("""          </tuplet>""")
-                            }
+                        for (number in marks.stops) {
+                            sb.appendLine("""          <tuplet type="stop" number="$number"/>""")
+                        }
+                        for ((number, level) in marks.starts) {
+                            sb.appendLine("""          <tuplet type="start" number="$number">""")
+                            sb.appendLine("""            <tuplet-actual><tuplet-number>${level.actual}</tuplet-number></tuplet-actual>""")
+                            sb.appendLine("""            <tuplet-normal><tuplet-number>${level.normal}</tuplet-number></tuplet-normal>""")
+                            sb.appendLine("""          </tuplet>""")
                         }
                         sb.appendLine("""        </notations>""")
                     }

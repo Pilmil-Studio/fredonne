@@ -96,6 +96,12 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.input.key.isAltPressed
+import androidx.compose.ui.input.key.isCtrlPressed
+import androidx.compose.ui.input.key.isMetaPressed
+import androidx.compose.ui.input.key.isShiftPressed
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.type
 import fr.fredonne.core.music.Instruments
 import fr.fredonne.core.music.MidiInputEvent
 import fr.fredonne.core.music.Note
@@ -569,7 +575,7 @@ fun FredonneApp(
                 timbre = ToneSynthesizer.timbreForInstrument(state.instrument),
                 referenceA4Hz = state.tunerReferenceA4Hz,
             )
-            if (!readingMode && !showLibraryScreen && !hasModalOverlay) {
+            if (!readingMode && !showLibraryScreen && !hasModalOverlay && !showSettingsDialog) {
                 state = state.insertMidiNote(event.midiNote)
             }
         }
@@ -594,87 +600,92 @@ fun FredonneApp(
         .onPreviewKeyEvent { event ->
             if (hasModalOverlay || (!readingMode && lyricsFieldFocused)) {
                 false
-            } else if (activeScreen == ActiveScreen.EDITOR && !lyricsInputMode && !showSettingsDialog) {
-                val shortcut = editorShortcutForEvent(event)
-                if (shortcut != null) {
-                    when (shortcut) {
-                        EditorShortcut.TogglePlayPause -> togglePlayback()
-                        EditorShortcut.Undo -> if (!isPlaying) state = state.undo()
-                        EditorShortcut.Redo -> if (!isPlaying) state = state.redo()
-                        is EditorShortcut.InsertStep -> {
-                            val pitch = fr.fredonne.core.music.Pitch(shortcut.step, baseOctave, displayedMelody.key.diatonicAlter(shortcut.step))
-                            player.playSingleNote(
-                                midi = state.soundingPitchFor(pitch).midi,
-                                timbre = ToneSynthesizer.timbreForInstrument(state.instrument),
-                                referenceA4Hz = state.tunerReferenceA4Hz,
-                            )
-                            state = state.insertDisplayedNote(pitch)
+            } else {
+                val allowArrows = readingMode || (!lyricsInputMode && !showSettingsDialog)
+                val allowEditorShortcuts = activeScreen == ActiveScreen.EDITOR && !readingMode && !showLibraryScreen && !lyricsInputMode && !showSettingsDialog
+                when (
+                    val res = resolveEditorOrPedalKey(
+                        key = event.key,
+                        type = event.type,
+                        ctrl = event.isCtrlPressed,
+                        shift = event.isShiftPressed,
+                        alt = event.isAltPressed,
+                        meta = event.isMetaPressed,
+                        allowArrows = allowArrows,
+                        allowEditorShortcuts = allowEditorShortcuts,
+                        pedalConfig = pedalConfig,
+                    )
+                ) {
+                    is KeyResolution.Pedal -> {
+                        if (!showSettingsDialog) {
+                            handlePedalAction(res.action, pedalKeyDisplayName(event.key))
+                        } else {
+                            lastPedalDiagnostic = PedalDiagnostic(pedalKeyDisplayName(event.key), res.action, epochMillis())
                         }
-                        EditorShortcut.InsertRest -> state = state.insertRest()
-                        is EditorShortcut.SelectDuration -> state = state.setDuration(shortcut.duration)
-                        EditorShortcut.ToggleDotted -> state = state.toggleDotted()
-                        EditorShortcut.ToggleTuplet -> state = state.toggleTupletAtCursor()
-                        EditorShortcut.CursorLeft -> state = state.moveCursorLeft()
-                        EditorShortcut.CursorRight -> state = state.moveCursorRight()
-                        is EditorShortcut.ShiftStep -> {
-                            val idx = state.cursorEventIndex - 1
-                            if (idx >= 0) {
-                                val next = state.movePitchByDegrees(state.cursorMeasure, idx, shortcut.delta)
+                        true
+                    }
+                    is KeyResolution.Shortcut -> {
+                        when (val shortcut = res.shortcut) {
+                            EditorShortcut.TogglePlayPause -> togglePlayback()
+                            EditorShortcut.Undo -> if (!isPlaying) state = state.undo()
+                            EditorShortcut.Redo -> if (!isPlaying) state = state.redo()
+                            is EditorShortcut.InsertStep -> {
+                                val pitch = fr.fredonne.core.music.Pitch(shortcut.step, baseOctave, displayedMelody.key.diatonicAlter(shortcut.step))
+                                player.playSingleNote(
+                                    midi = state.soundingPitchFor(pitch).midi,
+                                    timbre = ToneSynthesizer.timbreForInstrument(state.instrument),
+                                    referenceA4Hz = state.tunerReferenceA4Hz,
+                                )
+                                state = state.insertDisplayedNote(pitch)
+                            }
+                            EditorShortcut.InsertRest -> state = state.insertRest()
+                            is EditorShortcut.SelectDuration -> state = state.setDuration(shortcut.duration)
+                            EditorShortcut.ToggleDotted -> state = state.toggleDotted()
+                            EditorShortcut.ToggleTuplet -> state = state.toggleTupletAtCursor()
+                            EditorShortcut.CursorLeft -> state = state.moveCursorLeft()
+                            EditorShortcut.CursorRight -> state = state.moveCursorRight()
+                            is EditorShortcut.ShiftStep -> {
+                                val idx = state.cursorEventIndex - 1
+                                if (idx >= 0) {
+                                    val next = state.movePitchByDegrees(state.cursorMeasure, idx, shortcut.delta)
+                                    state = next
+                                    next.noteBeforeCursor?.let { n ->
+                                        player.playSingleNote(n.pitch.midi, timbre = ToneSynthesizer.timbreForInstrument(next.instrument), referenceA4Hz = next.tunerReferenceA4Hz)
+                                    }
+                                }
+                            }
+                            is EditorShortcut.ShiftSemitone -> {
+                                val next = state.shiftPitchBySemitones(shortcut.delta)
                                 state = next
                                 next.noteBeforeCursor?.let { n ->
                                     player.playSingleNote(n.pitch.midi, timbre = ToneSynthesizer.timbreForInstrument(next.instrument), referenceA4Hz = next.tunerReferenceA4Hz)
                                 }
                             }
-                        }
-                        is EditorShortcut.ShiftSemitone -> {
-                            val next = state.shiftPitchBySemitones(shortcut.delta)
-                            state = next
-                            next.noteBeforeCursor?.let { n ->
-                                player.playSingleNote(n.pitch.midi, timbre = ToneSynthesizer.timbreForInstrument(next.instrument), referenceA4Hz = next.tunerReferenceA4Hz)
+                            is EditorShortcut.ShiftOctave -> {
+                                val next = state.shiftPitchBySemitones(shortcut.delta * 12)
+                                state = next
+                                next.noteBeforeCursor?.let { n ->
+                                    player.playSingleNote(n.pitch.midi, timbre = ToneSynthesizer.timbreForInstrument(next.instrument), referenceA4Hz = next.tunerReferenceA4Hz)
+                                }
+                            }
+                            EditorShortcut.Delete -> state = state.deleteAtCursor()
+                            EditorShortcut.AddMeasure -> state = state.addMeasure()
+                            EditorShortcut.ToggleVoice -> {
+                                val next = if (state.lowerVoice == null) state.enableLowerVoice().selectVoice(1)
+                                else state.selectVoice(if (state.activeVoice == 0) 1 else 0)
+                                state = next
+                                baseOctave = if (next.activeVoice == 1) 3 else 4
+                            }
+                            EditorShortcut.CopyMeasures -> state = state.copySelectedMeasures()
+                            EditorShortcut.PasteMeasures -> state = state.pasteMeasuresAtCursor()
+                            EditorShortcut.OpenExport -> {
+                                formatsInitialTab = 0
+                                showFormatsDialog = true
                             }
                         }
-                        is EditorShortcut.ShiftOctave -> {
-                            val next = state.shiftPitchBySemitones(shortcut.delta * 12)
-                            state = next
-                            next.noteBeforeCursor?.let { n ->
-                                player.playSingleNote(n.pitch.midi, timbre = ToneSynthesizer.timbreForInstrument(next.instrument), referenceA4Hz = next.tunerReferenceA4Hz)
-                            }
-                        }
-                        EditorShortcut.Delete -> state = state.deleteAtCursor()
-                        EditorShortcut.AddMeasure -> state = state.addMeasure()
-                        EditorShortcut.ToggleVoice -> {
-                            val next = if (state.lowerVoice == null) state.enableLowerVoice().selectVoice(1)
-                            else state.selectVoice(if (state.activeVoice == 0) 1 else 0)
-                            state = next
-                            baseOctave = if (next.activeVoice == 1) 3 else 4
-                        }
-                        EditorShortcut.CopyMeasures -> state = state.copySelectedMeasures()
-                        EditorShortcut.PasteMeasures -> state = state.pasteMeasuresAtCursor()
-                        EditorShortcut.OpenExport -> {
-                            formatsInitialTab = 0
-                            showFormatsDialog = true
-                        }
-                    }
-                    true
-                } else {
-                    val action = pedalActionForEvent(event, allowArrows = false, config = pedalConfig)
-                    if (action != null) {
-                        handlePedalAction(action, pedalKeyDisplayName(event.key))
                         true
-                    } else false
-                }
-            } else {
-                val allowArrows = readingMode || (!lyricsInputMode && !showSettingsDialog)
-                val action = pedalActionForEvent(event, allowArrows = allowArrows, config = pedalConfig)
-                if (action != null) {
-                    if (!showSettingsDialog) {
-                        handlePedalAction(action, pedalKeyDisplayName(event.key))
-                    } else {
-                        lastPedalDiagnostic = PedalDiagnostic(pedalKeyDisplayName(event.key), action, epochMillis())
                     }
-                    true
-                } else {
-                    false
+                    null -> false
                 }
             }
         }
@@ -1635,9 +1646,11 @@ fun FredonneApp(
                 player.playSingleNote(n.pitch.midi, timbre = ToneSynthesizer.timbreForInstrument(state.instrument), referenceA4Hz = state.tunerReferenceA4Hz)
             },
             onPreviewChord = { midis ->
-                midis.take(4).forEach { m ->
-                    player.playSingleNote(m, durationMs = 700, timbre = InstrumentTimbre.WARM_KEYS, referenceA4Hz = state.tunerReferenceA4Hz)
-                }
+                val pcm = ToneSynthesizer.synthesizeChord(
+                    midis = midis.take(5),
+                    referenceA4Hz = state.tunerReferenceA4Hz,
+                )
+                if (pcm.isNotEmpty()) player.playPcm16(pcm)
             },
             onDismiss = { showNoteActionsDialog = false },
         )

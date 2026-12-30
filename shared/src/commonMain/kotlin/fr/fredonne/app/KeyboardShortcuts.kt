@@ -36,7 +36,13 @@ internal sealed interface EditorShortcut {
     data object OpenExport : EditorShortcut
 }
 
-/** Traduit une frappe clavier matériel (sans conflit avec la saisie de paroles ni le pupitre). */
+/** Résolution ordonnée d'une touche : pédale Bluetooth prioritaire sur les raccourcis d'édition. */
+internal sealed interface KeyResolution {
+    data class Pedal(val action: PedalAction) : KeyResolution
+    data class Shortcut(val shortcut: EditorShortcut) : KeyResolution
+}
+
+/** Traduit une frappe clavier matériel (sans conflit avec la saisie de paroles ni la pédale). */
 internal fun editorShortcutForEvent(event: KeyEvent): EditorShortcut? = editorShortcutForKey(
     key = event.key,
     type = event.type,
@@ -45,6 +51,33 @@ internal fun editorShortcutForEvent(event: KeyEvent): EditorShortcut? = editorSh
     alt = event.isAltPressed,
     meta = event.isMetaPressed,
 )
+
+/**
+ * Donne la priorité à la pédale Bluetooth (`PageUp/PageDown`, flèches simples, `Espace`/`Entrée` en mode
+ * lecture/suivante) avant de consulter les raccourcis d'édition.
+ */
+internal fun resolveEditorOrPedalKey(
+    key: Key,
+    type: KeyEventType = KeyEventType.KeyDown,
+    ctrl: Boolean = false,
+    shift: Boolean = false,
+    alt: Boolean = false,
+    meta: Boolean = false,
+    allowArrows: Boolean,
+    allowEditorShortcuts: Boolean,
+    pedalConfig: PedalConfig,
+): KeyResolution? {
+    if (type != KeyEventType.KeyDown) return null
+    if (!ctrl && !alt && !meta && !shift) {
+        pedalActionForKey(key, allowArrows = allowArrows, config = pedalConfig)?.let {
+            return KeyResolution.Pedal(it)
+        }
+    }
+    if (!allowEditorShortcuts) return null
+    return editorShortcutForKey(key, type, ctrl, shift, alt, meta)?.let {
+        KeyResolution.Shortcut(it)
+    }
+}
 
 /** Logique pure de traduction des raccourcis clavier (testable sans dépendance Android). */
 internal fun editorShortcutForKey(
@@ -68,7 +101,24 @@ internal fun editorShortcutForKey(
             else -> null
         }
     }
+    if (alt && !mod && !shift) {
+        return when (key) {
+            Key.DirectionUp -> EditorShortcut.ShiftSemitone(1)
+            Key.DirectionDown -> EditorShortcut.ShiftSemitone(-1)
+            else -> null
+        }
+    }
     if (alt) return null
+
+    if (shift && !mod) {
+        return when (key) {
+            Key.DirectionLeft -> EditorShortcut.CursorLeft
+            Key.DirectionRight -> EditorShortcut.CursorRight
+            Key.DirectionUp -> EditorShortcut.ShiftOctave(1)
+            Key.DirectionDown -> EditorShortcut.ShiftOctave(-1)
+            else -> null
+        }
+    }
 
     return when (key) {
         Key.Spacebar -> EditorShortcut.TogglePlayPause
@@ -89,16 +139,6 @@ internal fun editorShortcutForKey(
         Key.T -> EditorShortcut.ToggleTuplet
         Key.V -> EditorShortcut.ToggleVoice
         Key.M -> EditorShortcut.AddMeasure
-        Key.DirectionLeft -> EditorShortcut.CursorLeft
-        Key.DirectionRight -> EditorShortcut.CursorRight
-        Key.DirectionUp -> when {
-            shift -> EditorShortcut.ShiftOctave(1)
-            else -> EditorShortcut.ShiftSemitone(1)
-        }
-        Key.DirectionDown -> when {
-            shift -> EditorShortcut.ShiftOctave(-1)
-            else -> EditorShortcut.ShiftSemitone(-1)
-        }
         Key.Equals -> EditorShortcut.ShiftStep(1)
         Key.Minus -> EditorShortcut.ShiftStep(-1)
         Key.Backspace, Key.Delete -> EditorShortcut.Delete

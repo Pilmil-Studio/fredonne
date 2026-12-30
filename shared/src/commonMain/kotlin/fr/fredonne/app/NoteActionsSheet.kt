@@ -56,7 +56,7 @@ internal fun NoteActionsDialog(
 ) {
     val palette = LocalFredonnePalette.current
     val mIdx = state.cursorMeasure.coerceIn(0, (state.activeMelody.measures.size - 1).coerceAtLeast(0))
-    val measure = state.activeMelody.measures.getOrNull(mIdx)
+    val measure = state.melody.measures.getOrNull(mIdx)
     val note = state.noteBeforeCursor
     var chordText by remember(note) { mutableStateOf(note?.chordSymbol.orEmpty()) }
     val diatonicChords = remember(state.melody.key) { diatonicChordsForKey(state.melody.key) }

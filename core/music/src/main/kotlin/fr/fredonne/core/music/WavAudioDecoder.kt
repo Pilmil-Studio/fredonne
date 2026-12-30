@@ -56,11 +56,12 @@ object WavAudioDecoder {
                     if (audioFormat == FORMAT_EXTENSIBLE && chunkSize >= 40) {
                         audioFormat = readUInt16LE(bytes, bodyStart + 24)
                     }
+                    if (dataOffset >= 0) break
                 }
                 "data" -> {
                     dataOffset = bodyStart
                     dataSize = chunkSize
-                    break
+                    if (audioFormat >= 0) break
                 }
             }
             val padded = rawSize + (rawSize and 1L)

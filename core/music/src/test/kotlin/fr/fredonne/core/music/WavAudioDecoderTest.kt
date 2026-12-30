@@ -96,4 +96,48 @@ class WavAudioDecoderTest {
         assertEquals(32_000, decoded.samples.size)
         assertFailsWith<IllegalArgumentException> { WavAudioDecoder.decodeToMono16k(ByteArray(12)) }
     }
+
+    @Test
+    fun `decode WAV avec bloc data avant fmt`() {
+        val sampleRate = 16_000
+        val frames = 8_000
+        val dataSize = frames * 2
+        val out = ByteArray(44 + dataSize)
+        fun putAscii(off: Int, s: String) = s.forEachIndexed { i, c -> out[off + i] = c.code.toByte() }
+        fun putU16(off: Int, v: Int) {
+            out[off] = (v and 0xFF).toByte()
+            out[off + 1] = ((v ushr 8) and 0xFF).toByte()
+        }
+        fun putU32(off: Int, v: Int) {
+            out[off] = (v and 0xFF).toByte()
+            out[off + 1] = ((v ushr 8) and 0xFF).toByte()
+            out[off + 2] = ((v ushr 16) and 0xFF).toByte()
+            out[off + 3] = ((v ushr 24) and 0xFF).toByte()
+        }
+        putAscii(0, "RIFF")
+        putU32(4, 36 + dataSize)
+        putAscii(8, "WAVE")
+        putAscii(12, "data")
+        putU32(16, dataSize)
+        var pos = 20
+        for (i in 0 until frames) {
+            val s = (0.5 * sin(2.0 * PI * 440.0 * i / sampleRate) * 32767.0).toInt().toShort().toInt()
+            out[pos++] = (s and 0xFF).toByte()
+            out[pos++] = ((s ushr 8) and 0xFF).toByte()
+        }
+        putAscii(pos, "fmt ")
+        putU32(pos + 4, 16)
+        putU16(pos + 8, 1)
+        putU16(pos + 10, 1)
+        putU32(pos + 12, sampleRate)
+        putU32(pos + 16, sampleRate * 2)
+        putU16(pos + 20, 2)
+        putU16(pos + 22, 16)
+
+        val decoded = WavAudioDecoder.decodeToMono16k(out, targetSampleRate = 16_000, maxSeconds = 60)
+        assertEquals(frames, decoded.samples.size)
+        val estimate = AudioPitchDetector(sampleRate = 16_000).estimate(decoded.samples.copyOfRange(1000, 3048))
+        assertTrue(estimate.isVoiced)
+        assertEquals(69, estimate.nearestMidi)
+    }
 }

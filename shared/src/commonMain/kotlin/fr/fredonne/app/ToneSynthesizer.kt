@@ -344,6 +344,32 @@ object ToneSynthesizer {
         return out
     }
 
+    /** Synthétise un accord polyphonique (léger arpège de 12 ms + réverbération) en PCM 16 bits. */
+    fun synthesizeChord(
+        midis: List<Int>,
+        durationMs: Int = 720,
+        tailMs: Int = 260,
+        timbre: InstrumentTimbre = InstrumentTimbre.WARM_KEYS,
+        referenceA4Hz: Double = 440.0,
+    ): ShortArray {
+        val unique = midis.distinct().take(6)
+        if (unique.isEmpty()) return ShortArray(0)
+        val staggerSamples = (SAMPLE_RATE * 12) / 1000
+        val voices = unique.map { midi ->
+            synthesizeNoteFloat(midiToFreq(midi, referenceA4Hz), durationMs, tailMs, timbre)
+        }
+        val totalSize = voices.indices.maxOf { idx -> idx * staggerSamples + voices[idx].size }
+        val mix = FloatArray(totalSize)
+        val gain = (0.72f / kotlin.math.sqrt(unique.size.toFloat())).coerceIn(0.24f, 0.72f)
+        voices.forEachIndexed { idx, v ->
+            val offset = idx * staggerSamples
+            for (i in v.indices) {
+                mix[offset + i] += v[i] * gain
+            }
+        }
+        return toPcm16(RoomReverb(SAMPLE_RATE).process(mix))
+    }
+
     fun synthesizeMelody(
         melody: Melody,
         bpm: Int,
@@ -353,6 +379,7 @@ object ToneSynthesizer {
         reverbMix: Float = DEFAULT_REVERB_MIX,
         humanize: Boolean = false,
         withAccompaniment: Boolean = false,
+        tempoMapSource: Melody = melody,
     ): Pair<ShortArray, List<MelodyEventTiming>> {
         val wholeMs = (4.0 * 60_000.0) / bpm.coerceAtLeast(30)
         val timings = mutableListOf<MelodyEventTiming>()
@@ -374,7 +401,7 @@ object ToneSynthesizer {
         var idx = 0
         while (idx < flatRefs.size) {
             val (mIdx, eIdx, event) = flatRefs[idx]
-            val localBpm = melody.effectiveTempoAt(mIdx, bpm).toDouble().coerceIn(20.0, 400.0)
+            val localBpm = tempoMapSource.effectiveTempoAt(mIdx, bpm).toDouble().coerceIn(20.0, 400.0)
             val localWholeMs = (4.0 * 60_000.0) / localBpm
             val eventMs = (event.length.toDouble() * localWholeMs).toInt().coerceAtLeast(60)
             val eventCount = (SAMPLE_RATE * eventMs) / 1000
@@ -390,7 +417,7 @@ object ToneSynthesizer {
                     val nextRef = flatRefs[idx + 1 + tieCount]
                     val nextEvent = nextRef.third
                     if (nextEvent is Note && nextEvent.pitch.midi == event.pitch.midi) {
-                        val nextWholeMs = (4.0 * 60_000.0) / melody.effectiveTempoAt(nextRef.first, bpm).toDouble().coerceIn(20.0, 400.0)
+                        val nextWholeMs = (4.0 * 60_000.0) / tempoMapSource.effectiveTempoAt(nextRef.first, bpm).toDouble().coerceIn(20.0, 400.0)
                         val nextMs = (nextEvent.length.toDouble() * nextWholeMs).toInt().coerceAtLeast(60)
                         timings += MelodyEventTiming(
                             nextRef.first,
@@ -468,18 +495,26 @@ object ToneSynthesizer {
             offset += slice.size
         }
         if (withAccompaniment) {
-            mixAccompaniment(total, melody, bpm, referenceA4Hz)
+            mixAccompaniment(total, melody, bpm, referenceA4Hz, tempoMapSource)
         }
         if (!click.isActive) return toPcm16(total) to timings
-        return mixClicks(total, timings, melody, bpm, click, (elapsedSamples * 1000L) / SAMPLE_RATE)
+        return mixClicks(total, timings, tempoMapSource, bpm, click, (elapsedSamples * 1000L) / SAMPLE_RATE)
     }
 
     /** Superpose un accompagnement discret respectant les chiffrages exacts (ou harmonisation auto). */
-    private fun mixAccompaniment(target: FloatArray, melody: Melody, bpm: Int, referenceA4Hz: Double) {
-        val autoChords = suggestAutoHarmonization(melody).toMap()
+    private fun mixAccompaniment(
+        target: FloatArray,
+        melody: Melody,
+        bpm: Int,
+        referenceA4Hz: Double,
+        tempoMapSource: Melody = melody,
+    ) {
+        val hasManualChords = melody.measures.any { m -> m.events.any { it is Note && !it.chordSymbol.isNullOrBlank() } }
+        val autoChords = if (hasManualChords) emptyMap() else suggestAutoHarmonization(melody).toMap()
+        var lastChord: String? = null
         var offsetSamples = 0
         melody.measures.forEachIndexed { mIdx, measure ->
-            val localBpm = melody.effectiveTempoAt(mIdx, bpm).toDouble().coerceIn(20.0, 400.0)
+            val localBpm = tempoMapSource.effectiveTempoAt(mIdx, bpm).toDouble().coerceIn(20.0, 400.0)
             val wholeMs = (4.0 * 60_000.0) / localBpm
             val measureEvents = measure.events
             val measureDur = measureEvents.fold(Fraction.ZERO) { acc, e -> acc + e.length }
@@ -497,12 +532,13 @@ object ToneSynthesizer {
             }
 
             val spans = if (explicitMarkers.isNotEmpty()) {
+                lastChord = explicitMarkers.last().second
                 explicitMarkers.mapIndexed { idx, (startMs, sym) ->
                     val endMs = explicitMarkers.getOrNull(idx + 1)?.first ?: measureMs
                     ChordSpan(sym, startMs, (endMs - startMs).coerceAtLeast(120))
                 }
             } else {
-                val fallback = autoChords[mIdx]
+                val fallback = if (hasManualChords) lastChord else autoChords[mIdx]
                 if (fallback != null) listOf(ChordSpan(fallback, 0, measureMs)) else emptyList()
             }
 
@@ -542,12 +578,14 @@ object ToneSynthesizer {
         val (upperPcm, timings) = synthesizeMelody(
             upper, bpm, timbre, referenceA4Hz, click,
             reverbMix = reverbMix, humanize = humanize, withAccompaniment = withAccompaniment,
+            tempoMapSource = upper,
         )
         val (lowerPcm, _) = synthesizeMelody(
             lower, bpm, timbre, referenceA4Hz,
             reverbMix = reverbMix, humanize = humanize, withAccompaniment = false,
+            tempoMapSource = upper,
         )
-        val countInMs = (click.countInBars.coerceAtLeast(0) * measureDurationMs(upper.time, bpm)).roundToLong()
+        val countInMs = (click.countInBars.coerceAtLeast(0) * measureDurationMs(upper.effectiveTimeAt(0), bpm)).roundToLong()
         val lowerOffset = ((countInMs * SAMPLE_RATE) / 1000L).toInt()
         val mixed = ShortArray(maxOf(upperPcm.size, lowerPcm.size + lowerOffset))
         for (i in mixed.indices) {
@@ -568,18 +606,39 @@ object ToneSynthesizer {
         click: ClickOptions,
         melodyMs: Long,
     ): Pair<ShortArray, List<MelodyEventTiming>> {
-        val time = melody.time
+        val countInTime = melody.effectiveTimeAt(0)
         val countInBars = click.countInBars.coerceAtLeast(0)
-        val barMs = measureDurationMs(time, bpm)
-        val countInMs = (countInBars * barMs).roundToLong()
+        val countInBarMs = measureDurationMs(countInTime, bpm)
+        val countInMs = (countInBars * countInBarMs).roundToLong()
         val offset = ((countInMs * SAMPLE_RATE) / 1000L).toInt()
-        val melodyBars = if (click.metronome) ceil(melodyMs / barMs).toInt() else 0
         val limitMs = countInMs + melodyMs
+
+        val clickEvents = mutableListOf<Pair<Double, Boolean>>()
+        if (countInBars > 0) {
+            clickTimesMs(countInTime, bpm, countInBars).forEach { (ms, acc) ->
+                clickEvents.add(ms.toDouble() to acc)
+            }
+        }
+        if (click.metronome) {
+            var cursorMs = countInMs.toDouble()
+            for (mIdx in melody.measures.indices) {
+                val mTime = melody.effectiveTimeAt(mIdx)
+                val mBpm = melody.effectiveTempoAt(mIdx, bpm).toDouble().coerceIn(20.0, 400.0)
+                val beatMs = (4.0 * 60_000.0) / (mBpm * mTime.unit)
+                for (b in 0 until mTime.beats) {
+                    val t = cursorMs + b * beatMs
+                    if (t >= limitMs) break
+                    clickEvents += t to (b == 0)
+                }
+                cursorMs += mTime.beats * beatMs
+                if (cursorMs >= limitMs) break
+            }
+        }
 
         val mixed = FloatArray(offset + total.size)
         total.copyInto(mixed, destinationOffset = offset)
         val sounds = mapOf(true to ClickSound.render(true), false to ClickSound.render(false))
-        for ((ms, accent) in clickTimesMs(time, bpm, countInBars + melodyBars)) {
+        for ((ms, accent) in clickEvents) {
             if (ms >= limitMs) break
             val start = ((ms * SAMPLE_RATE) / 1000L).toInt()
             val sound = sounds.getValue(accent)

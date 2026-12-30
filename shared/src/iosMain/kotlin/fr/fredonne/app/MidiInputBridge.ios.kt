@@ -10,13 +10,15 @@ import androidx.compose.runtime.setValue
 import fr.fredonne.core.music.MidiInputEvent
 import fr.fredonne.core.music.MidiInputParser
 
+/** Écouteur sans closure Kotlin Unit pour éviter les écarts Swift `Void` / `KotlinUnit`. */
+interface IosMidiPacketListener {
+    fun onPacket(bytes: ByteArray)
+    fun onDevicesChanged(names: List<String>)
+}
+
 /** Contrat Swift (`CoreMidiDriver.swift`) pour recevoir les flux CoreMIDI USB et Bluetooth. */
 interface IosMidiInputDriver {
-    fun start(
-        onPacket: (ByteArray) -> Unit,
-        onDevicesChanged: (List<String>) -> Unit,
-    ): Boolean
-
+    fun start(listener: IosMidiPacketListener): Boolean
     fun stop()
 }
 
@@ -40,11 +42,14 @@ actual fun rememberMidiInputBridge(
     DisposableEffect(driver, enabled) {
         val parser = MidiInputParser()
         val started = driver.start(
-            onPacket = { packet ->
-                parser.parse(packet).forEach { currentOnEvent(it) }
-            },
-            onDevicesChanged = { names ->
-                connectedDevices = names
+            object : IosMidiPacketListener {
+                override fun onPacket(bytes: ByteArray) {
+                    parser.parse(bytes).forEach { currentOnEvent(it) }
+                }
+
+                override fun onDevicesChanged(names: List<String>) {
+                    connectedDevices = names
+                }
             },
         )
         if (!started) connectedDevices = emptyList()
