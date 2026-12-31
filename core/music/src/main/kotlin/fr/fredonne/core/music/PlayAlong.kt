@@ -30,10 +30,43 @@ data class NoteResult(
 data class PlayAlongReport(
     val notes: List<NoteResult>,
     val measureCount: Int,
+    val pitchToleranceCents: Double = 35.0,
 ) {
     val justCount: Int get() = notes.count { it.verdict == PlayAlongVerdict.JUSTE }
     val wrongCount: Int get() = notes.count { it.verdict == PlayAlongVerdict.FAUSSE }
     val missedCount: Int get() = notes.count { it.verdict == PlayAlongVerdict.MANQUEE }
+
+    /** Nombre de notes effectivement jouées (non manquées) avec écart de hauteur mesuré. */
+    val voicedCount: Int get() = notes.count { it.centsError != null }
+
+    /**
+     * Écart médian global en cents sur les notes jouées (null s'il y a moins de 3 notes),
+     * utile pour distinguer un décalage d'accordage ou de tonique d'erreurs d'intervalles.
+     */
+    val medianCentsOffset: Double?
+        get() {
+            val values = notes.mapNotNull { it.centsError }.sorted()
+            if (values.size < 3) return null
+            return if (values.size % 2 == 1) {
+                values[values.size / 2]
+            } else {
+                (values[values.size / 2 - 1] + values[values.size / 2]) / 2.0
+            }
+        }
+
+    /** Nombre de notes qui seraient justes une fois [medianCentsOffset] soustrait (diagnostic seul). */
+    val driftCorrectedJustCount: Int
+        get() {
+            val offset = medianCentsOffset ?: return justCount
+            return notes.count { it.centsError != null && abs(it.centsError - offset) <= pitchToleranceCents }
+        }
+
+    /** Vrai si la médiane suggère une dérive d'accordage systématique (15 à 80 cents) qui dégrade le score. */
+    val hasSystematicTuningDrift: Boolean
+        get() {
+            val offset = medianCentsOffset ?: return false
+            return abs(offset) in 15.0..80.0 && driftCorrectedJustCount > justCount
+        }
 
     /** Pourcentage de notes justes en hauteur (0.0 s'il n'y a aucune note). */
     val justPercent: Double
@@ -156,6 +189,6 @@ class PlayAlongScorer(
                 position += event.length
             }
         }
-        return PlayAlongReport(results, expected.measures.size)
+        return PlayAlongReport(results, expected.measures.size, pitchToleranceCents)
     }
 }

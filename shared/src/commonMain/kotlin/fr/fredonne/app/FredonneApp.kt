@@ -1723,9 +1723,14 @@ fun FredonneApp(
             player = player,
             onStopMainPlayback = ::stopPlayback,
             onWorkLoop = { loop ->
-                val looped = state.setLoopRange(loop.startMeasure, loop.endMeasure).setPlaybackSpeed(loop.speedFactor)
+                val looped = state.clearPracticePlan().setLoopRange(loop.startMeasure, loop.endMeasure).setPlaybackSpeed(loop.speedFactor)
                 state = if (looped.loopEnabled) looped else looped.toggleLoop()
                 showPlayAlong = false
+            },
+            onStartPracticePlan = { plan ->
+                state = state.startPracticePlan(plan)
+                showPlayAlong = false
+                readingMode = true
             },
             onDismiss = { showPlayAlong = false },
         )

@@ -2,12 +2,15 @@ package fr.fredonne.app
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
@@ -23,18 +26,24 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 import fr.fredonne.core.music.Note
 import fr.fredonne.core.music.PlayAlongReport
 import fr.fredonne.core.music.PlayAlongScorer
 import fr.fredonne.core.music.PlayAlongVerdict
 import fr.fredonne.core.music.PracticeLoop
+import fr.fredonne.core.music.PracticeSessionPlan
+import fr.fredonne.core.music.PracticeSessionPlanner
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -54,6 +63,7 @@ internal fun PlayAlongDialog(
     player: TonePlayer,
     onStopMainPlayback: () -> Unit,
     onWorkLoop: (PracticeLoop) -> Unit,
+    onStartPracticePlan: (PracticeSessionPlan) -> Unit = {},
     onDismiss: () -> Unit,
 ) {
     val palette = LocalFredonnePalette.current
@@ -276,7 +286,11 @@ internal fun PlayAlongDialog(
                         color = palette.sage,
                     )
                     PlayAlongPhase.RESULT -> report?.let { r ->
-                        PlayAlongResult(r, onWorkLoop = { loop -> onWorkLoop(loop) })
+                        PlayAlongResult(
+                            report = r,
+                            onWorkLoop = { loop -> onWorkLoop(loop) },
+                            onStartPracticePlan = { plan -> onStartPracticePlan(plan) },
+                        )
                     }
                     PlayAlongPhase.IDLE -> Unit
                 }
@@ -336,30 +350,64 @@ internal fun PlayAlongDialog(
 }
 
 @Composable
-private fun PlayAlongResult(report: PlayAlongReport, onWorkLoop: (PracticeLoop) -> Unit) {
+private fun PlayAlongResult(
+    report: PlayAlongReport,
+    onWorkLoop: (PracticeLoop) -> Unit,
+    onStartPracticePlan: (PracticeSessionPlan) -> Unit,
+) {
     val palette = LocalFredonnePalette.current
+    val haptic = LocalHapticFeedback.current
     val percent = report.justPercent.roundToInt()
     Text(
         tr("$percent % de notes justes", "$percent % of notes correct"),
         fontSize = 24.sp,
         fontWeight = FontWeight.Bold,
+        fontFamily = FontFamily.Monospace,
         color = if (percent >= 80) palette.sage else palette.warnAmber,
     )
     Text(
         tr("${report.justCount} justes · ${report.wrongCount} fausses · ${report.missedCount} manquées sur ${report.notes.size}", "${report.justCount} correct · ${report.wrongCount} wrong · ${report.missedCount} missed out of ${report.notes.size}"),
-        fontSize = 14.sp,
+        fontSize = 13.sp,
+        fontFamily = FontFamily.Monospace,
         color = palette.muted,
     )
+    if (report.hasSystematicTuningDrift) {
+        val offset = report.medianCentsOffset?.roundToInt() ?: 0
+        val sign = if (offset > 0) "+" else "−"
+        HorizontalDivider(thickness = 1.dp, color = palette.border)
+        Text(
+            tr("DÉRIVE D’ACCORDAGE", "TUNING DRIFT"),
+            fontSize = 11.sp,
+            fontFamily = FontFamily.Monospace,
+            letterSpacing = 0.08.em,
+            color = palette.muted,
+        )
+        Text(
+            "${sign}${abs(offset)} cents · ${report.driftCorrectedJustCount}/${report.voicedCount}",
+            fontSize = 13.sp,
+            fontFamily = FontFamily.Monospace,
+            color = palette.scaleHint,
+        )
+        Text(
+            tr(
+                "Intervalles cohérents malgré le décalage : vérifiez l’accordage de référence ou la note de départ.",
+                "Consistent intervals despite the offset: check the reference tuning or your starting pitch.",
+            ),
+            fontSize = 13.sp,
+            color = palette.muted,
+        )
+    }
     val late = report.notes.count { it.verdict != PlayAlongVerdict.MANQUEE && it.onTime == false && (it.onsetErrorMs ?: 0L) > 0L }
     val early = report.notes.count { it.verdict != PlayAlongVerdict.MANQUEE && it.onTime == false && (it.onsetErrorMs ?: 0L) < 0L }
     if (late + early > 0) {
-        Text(tr("Rythme : $late en retard, $early en avance", "Rhythm: $late late, $early early"), fontSize = 14.sp, color = palette.muted)
+        Text(tr("Rythme : $late en retard, $early en avance", "Rhythm: $late late, $early early"), fontSize = 13.sp, fontFamily = FontFamily.Monospace, color = palette.muted)
     }
 
     val faulty = report.notes.filter { !it.isClean }.groupBy { it.measureIndex }
     if (faulty.isEmpty()) {
-        Text(tr("Aucune erreur : bravo !", "No mistakes: well done!"), color = palette.sage, fontWeight = FontWeight.SemiBold)
+        Text(tr("Aucune erreur.", "No mistakes."), color = palette.sage, fontWeight = FontWeight.SemiBold)
     } else {
+        HorizontalDivider(thickness = 1.dp, color = palette.border)
         faulty.forEach { (measure, notes) ->
             Text(tr("Mesure ${measure + 1}", "Measure ${measure + 1}"), fontWeight = FontWeight.SemiBold, color = palette.ink)
             notes.forEach { note ->
@@ -370,17 +418,72 @@ private fun PlayAlongResult(report: PlayAlongReport, onWorkLoop: (PracticeLoop) 
         }
     }
 
+    val plan = remember(report) { PracticeSessionPlanner.plan(report) }
     val loop = report.suggestedLoop()
-    if (loop != null) {
-        val label = tr("Travailler la mesure la plus difficile", "Practice the hardest measure")
-        Button(
-            onClick = { onWorkLoop(loop) },
-            modifier = Modifier
-                .fillMaxWidth()
-                .heightIn(min = 48.dp)
-                .semantics {
-                    contentDescription = tr("$label : mesure ${loop.startMeasure + 1}, vitesse ${(loop.speedFactor * 100).roundToInt()} %", "$label: measure ${loop.startMeasure + 1}, speed ${(loop.speedFactor * 100).roundToInt()} %")
+    if (!plan.isEmpty) {
+        HorizontalDivider(thickness = 1.dp, color = palette.border)
+        val planHeader = if (plan.isInterleaved) {
+            trf(
+                "SÉANCE ENTRELACÉE · {0} ÉTAPES",
+                "INTERLEAVED SESSION · {0} STEPS",
+                plan.steps.size,
+            )
+        } else {
+            trf(
+                "RAMPE DE TEMPO · {0} ÉTAPES",
+                "TEMPO RAMP · {0} STEPS",
+                plan.steps.size,
+            )
+        }
+        Text(
+            planHeader,
+            fontSize = 11.sp,
+            fontFamily = FontFamily.Monospace,
+            letterSpacing = 0.08.em,
+            color = palette.muted,
+        )
+        val targetsLabel = plan.targetMeasures.joinToString(", ") { "M.${it + 1}" }
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Button(
+                onClick = {
+                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    onStartPracticePlan(plan)
                 },
-        ) { Text(label) }
+                shape = RoundedCornerShape(4.dp),
+                modifier = Modifier
+                    .weight(1f)
+                    .heightIn(min = 48.dp)
+                    .semantics {
+                        contentDescription = trf(
+                            "Lancer la séance sur {0} ({1} étapes)",
+                            "Start the practice plan on {0} ({1} steps)",
+                            targetsLabel,
+                            plan.steps.size,
+                        )
+                    },
+            ) { Text(tr("Séance", "Session"), maxLines = 1) }
+            if (loop != null) {
+                OutlinedButton(
+                    onClick = {
+                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        onWorkLoop(loop)
+                    },
+                    shape = RoundedCornerShape(4.dp),
+                    modifier = Modifier
+                        .heightIn(min = 48.dp)
+                        .semantics {
+                            contentDescription = trf(
+                                "Boucler la mesure {0} à {1} %",
+                                "Loop measure {0} at {1} %",
+                                loop.startMeasure + 1,
+                                (loop.speedFactor * 100).roundToInt(),
+                            )
+                        },
+                ) { Text(tr("Boucle", "Loop"), maxLines = 1) }
+            }
+        }
     }
 }

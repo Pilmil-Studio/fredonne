@@ -9,8 +9,12 @@ import fr.fredonne.core.music.Measure
 import fr.fredonne.core.music.Melody
 import fr.fredonne.core.music.Mode
 import fr.fredonne.core.music.Note
+import fr.fredonne.core.music.NoteResult
 import fr.fredonne.core.music.PdfOptions
 import fr.fredonne.core.music.Pitch
+import fr.fredonne.core.music.PlayAlongReport
+import fr.fredonne.core.music.PlayAlongVerdict
+import fr.fredonne.core.music.PracticeSessionPlanner
 import fr.fredonne.core.music.Step
 import fr.fredonne.core.music.TimeSignature
 import org.junit.Before
@@ -293,6 +297,66 @@ class ScreenshotsTest {
                         onSave = {},
                         onShare = {},
                         onDismiss = {},
+                    )
+                }
+            }
+        } finally {
+            Locale.setDefault(Locale.FRENCH)
+            Strings.language = AppLanguage.FR
+        }
+    }
+
+    private fun interleavedPracticeState(): EditorState {
+        val melody = EditorState.sampleMelody()
+        val report = PlayAlongReport(
+            notes = listOf(
+                NoteResult(0, 60, PlayAlongVerdict.FAUSSE, -40.0, 0L, true),
+                NoteResult(0, 62, PlayAlongVerdict.FAUSSE, -38.0, 0L, true),
+                NoteResult(2.coerceAtMost(melody.measures.lastIndex), 64, PlayAlongVerdict.FAUSSE, -42.0, 0L, true),
+            ),
+            measureCount = melody.measures.size,
+        )
+        return EditorState(melody = melody).startPracticePlan(PracticeSessionPlanner.plan(report))
+    }
+
+    @Test
+    fun pupitre_seance_clair() {
+        paparazzi.snapshot {
+            FredonneTheme {
+                FredonneApp(
+                    initialOnboarded = true,
+                    initialReadingMode = true,
+                    initialEditorState = interleavedPracticeState(),
+                )
+            }
+        }
+    }
+
+    @Test
+    fun pupitre_seance_sombre() {
+        paparazzi.snapshot {
+            FredonneTheme(darkTheme = true) {
+                FredonneApp(
+                    initialOnboarded = true,
+                    initialReadingMode = true,
+                    initialEditorState = interleavedPracticeState(),
+                )
+            }
+        }
+    }
+
+    @Test
+    fun pupitre_seance_de_font2x() {
+        Locale.setDefault(Locale.GERMAN)
+        Strings.language = AppLanguage.DE
+        try {
+            paparazzi.unsafeUpdateConfig(deviceConfig = DeviceConfig.PIXEL_5.copy(locale = "de", fontScale = 2f))
+            paparazzi.snapshot {
+                FredonneTheme {
+                    FredonneApp(
+                        initialOnboarded = true,
+                        initialReadingMode = true,
+                        initialEditorState = interleavedPracticeState(),
                     )
                 }
             }
