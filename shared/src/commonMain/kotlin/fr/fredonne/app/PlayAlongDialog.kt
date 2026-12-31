@@ -1,5 +1,6 @@
 package fr.fredonne.app
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -350,7 +351,7 @@ internal fun PlayAlongDialog(
 }
 
 @Composable
-private fun PlayAlongResult(
+fun PlayAlongResult(
     report: PlayAlongReport,
     onWorkLoop: (PracticeLoop) -> Unit,
     onStartPracticePlan: (PracticeSessionPlan) -> Unit,
@@ -359,16 +360,22 @@ private fun PlayAlongResult(
     val haptic = LocalHapticFeedback.current
     val percent = report.justPercent.roundToInt()
     Text(
-        tr("$percent % de notes justes", "$percent % of notes correct"),
+        "$percent %",
         fontSize = 24.sp,
         fontWeight = FontWeight.Bold,
         fontFamily = FontFamily.Monospace,
-        color = if (percent >= 80) palette.sage else palette.warnAmber,
+        color = palette.ink,
     )
     Text(
-        tr("${report.justCount} justes · ${report.wrongCount} fausses · ${report.missedCount} manquées sur ${report.notes.size}", "${report.justCount} correct · ${report.wrongCount} wrong · ${report.missedCount} missed out of ${report.notes.size}"),
+        trf(
+            "Justes : {0} · Fausses : {1} · Manquées : {2} / {3}",
+            "Correct: {0} · Wrong: {1} · Missed: {2} / {3}",
+            report.justCount,
+            report.wrongCount,
+            report.missedCount,
+            report.notes.size,
+        ),
         fontSize = 13.sp,
-        fontFamily = FontFamily.Monospace,
         color = palette.muted,
     )
     if (report.hasSystematicTuningDrift) {
@@ -386,7 +393,7 @@ private fun PlayAlongResult(
             "${sign}${abs(offset)} cents · ${report.driftCorrectedJustCount}/${report.voicedCount}",
             fontSize = 13.sp,
             fontFamily = FontFamily.Monospace,
-            color = palette.scaleHint,
+            color = palette.ink,
         )
         Text(
             tr(
@@ -400,19 +407,23 @@ private fun PlayAlongResult(
     val late = report.notes.count { it.verdict != PlayAlongVerdict.MANQUEE && it.onTime == false && (it.onsetErrorMs ?: 0L) > 0L }
     val early = report.notes.count { it.verdict != PlayAlongVerdict.MANQUEE && it.onTime == false && (it.onsetErrorMs ?: 0L) < 0L }
     if (late + early > 0) {
-        Text(tr("Rythme : $late en retard, $early en avance", "Rhythm: $late late, $early early"), fontSize = 13.sp, fontFamily = FontFamily.Monospace, color = palette.muted)
+        Text(
+            trf("Rythme : {0} en retard, {1} en avance", "Rhythm: {0} late, {1} early", late, early),
+            fontSize = 13.sp,
+            color = palette.muted,
+        )
     }
 
     val faulty = report.notes.filter { !it.isClean }.groupBy { it.measureIndex }
     if (faulty.isEmpty()) {
-        Text(tr("Aucune erreur.", "No mistakes."), color = palette.sage, fontWeight = FontWeight.SemiBold)
+        Text(tr("Aucune erreur.", "No mistakes."), color = palette.ink, fontWeight = FontWeight.SemiBold)
     } else {
         HorizontalDivider(thickness = 1.dp, color = palette.border)
         faulty.forEach { (measure, notes) ->
-            Text(tr("Mesure ${measure + 1}", "Measure ${measure + 1}"), fontWeight = FontWeight.SemiBold, color = palette.ink)
+            Text(trf("Mesure {0}", "Measure {0}", measure + 1), fontWeight = FontWeight.SemiBold, color = palette.ink)
             notes.forEach { note ->
                 val line = playAlongNoteLine(note) ?: return@forEach
-                val color = if (note.verdict == PlayAlongVerdict.JUSTE) palette.muted else palette.warnRed
+                val color = if (note.verdict == PlayAlongVerdict.JUSTE) palette.muted else palette.ink
                 Text(line, fontSize = 14.sp, color = color)
             }
         }
@@ -472,6 +483,7 @@ private fun PlayAlongResult(
                         onWorkLoop(loop)
                     },
                     shape = RoundedCornerShape(4.dp),
+                    border = BorderStroke(1.dp, palette.borderStrong),
                     modifier = Modifier
                         .heightIn(min = 48.dp)
                         .semantics {
@@ -482,7 +494,7 @@ private fun PlayAlongResult(
                                 (loop.speedFactor * 100).roundToInt(),
                             )
                         },
-                ) { Text(tr("Boucle", "Loop"), maxLines = 1) }
+                ) { Text(tr("Boucle", "Loop"), color = palette.ink, maxLines = 1) }
             }
         }
     }

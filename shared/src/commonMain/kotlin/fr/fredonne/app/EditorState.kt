@@ -945,11 +945,17 @@ data class EditorState(
     fun setTempo(bpm: Int): EditorState = copy(tempoBpm = bpm.coerceIn(30, 240))
 
     fun toggleLoop(): EditorState {
-        if (melody.measures.isEmpty()) return copy(loopEnabled = false)
+        if (melody.measures.isEmpty()) return copy(loopEnabled = false, activePracticePlan = null, activePracticeStepIndex = 0)
         val maxIdx = melody.measures.lastIndex
         val start = loopStartMeasure.coerceIn(0, maxIdx)
         val end = if (!loopEnabled && loopEndMeasure < start) maxIdx else loopEndMeasure.coerceIn(start, maxIdx)
-        return copy(loopEnabled = !loopEnabled, loopStartMeasure = start, loopEndMeasure = end)
+        return copy(
+            loopEnabled = !loopEnabled,
+            loopStartMeasure = start,
+            loopEndMeasure = end,
+            activePracticePlan = null,
+            activePracticeStepIndex = 0,
+        )
     }
 
     fun setLoopRange(startMeasure: Int, endMeasure: Int): EditorState {
@@ -957,11 +963,20 @@ data class EditorState(
         val maxIdx = melody.measures.lastIndex
         val start = startMeasure.coerceIn(0, maxIdx)
         val end = endMeasure.coerceIn(start, maxIdx)
-        return copy(loopStartMeasure = start, loopEndMeasure = end)
+        return copy(
+            loopStartMeasure = start,
+            loopEndMeasure = end,
+            activePracticePlan = null,
+            activePracticeStepIndex = 0,
+        )
     }
 
     fun setPlaybackSpeed(speed: Double): EditorState =
-        copy(playbackSpeed = speed.coerceIn(0.25, 2.0))
+        copy(
+            playbackSpeed = speed.coerceIn(0.25, 2.0),
+            activePracticePlan = null,
+            activePracticeStepIndex = 0,
+        )
 
     fun startPracticePlan(plan: PracticeSessionPlan): EditorState {
         if (plan.isEmpty || melody.measures.isEmpty()) return this
@@ -997,7 +1012,12 @@ data class EditorState(
     }
 
     fun clearPracticePlan(): EditorState =
-        copy(activePracticePlan = null, activePracticeStepIndex = 0)
+        copy(
+            activePracticePlan = null,
+            activePracticeStepIndex = 0,
+            loopEnabled = false,
+            playbackSpeed = 1.0,
+        )
 
     fun toggleCountIn(): EditorState = copy(countInBeforePlayback = !countInBeforePlayback)
 

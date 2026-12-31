@@ -61,11 +61,21 @@ data class PlayAlongReport(
             return notes.count { it.centsError != null && abs(it.centsError - offset) <= pitchToleranceCents }
         }
 
-    /** Vrai si la médiane suggère une dérive d'accordage systématique (15 à 80 cents) qui dégrade le score. */
+    /**
+     * Vrai si au moins 3 notes sont jouées, que l'écart médian global est entre [pitchToleranceCents]
+     * et [MAX_TUNING_DRIFT_CENTS] (borne haute évitant de confondre une erreur d'un demi-ton à 100 cents
+     * avec une dérive d'accordage), que le recentrage améliore réellement le nombre de notes justes,
+     * et qu'au moins 75 % des notes jouées ont un écart résiduel cohérent (<= [pitchToleranceCents]).
+     */
     val hasSystematicTuningDrift: Boolean
         get() {
             val offset = medianCentsOffset ?: return false
-            return abs(offset) in 15.0..80.0 && driftCorrectedJustCount > justCount
+            val voiced = voicedCount
+            if (voiced < 3) return false
+            val coherentIntervals = 4 * driftCorrectedJustCount >= 3 * voiced
+            return abs(offset) in pitchToleranceCents..MAX_TUNING_DRIFT_CENTS &&
+                driftCorrectedJustCount > justCount &&
+                coherentIntervals
         }
 
     /** Pourcentage de notes justes en hauteur (0.0 s'il n'y a aucune note). */
@@ -75,8 +85,13 @@ data class PlayAlongReport(
     /** Indices de mesures ayant au moins une erreur (hauteur, note manquée ou rythme), les plus difficiles d'abord. */
     val hardestMeasures: List<Int>
         get() {
+            if (measureCount <= 0) return emptyList()
             val errors = IntArray(measureCount)
-            for (n in notes) if (!n.isClean) errors[n.measureIndex]++
+            for (n in notes) {
+                if (!n.isClean && n.measureIndex in 0 until measureCount) {
+                    errors[n.measureIndex]++
+                }
+            }
             return errors.indices.filter { errors[it] > 0 }
                 .sortedWith(compareByDescending<Int> { errors[it] }.thenBy { it })
         }
@@ -84,6 +99,10 @@ data class PlayAlongReport(
     /** Boucle de travail sur la mesure la plus difficile, ou `null` si tout est propre. */
     fun suggestedLoop(speedFactor: Double = 0.8): PracticeLoop? =
         hardestMeasures.firstOrNull()?.let { PracticeLoop(it, it, speedFactor) }
+
+    companion object {
+        const val MAX_TUNING_DRIFT_CENTS = 80.0
+    }
 }
 
 /**

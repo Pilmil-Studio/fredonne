@@ -129,6 +129,7 @@ internal fun PupitreScreen(
     onRetrySave: () -> Unit,
     onTogglePlay: () -> Unit,
     onUpdateState: (EditorState) -> Unit,
+    onStopPracticePlan: () -> Unit = { onUpdateState(state.clearPracticePlan()) },
     onPageTurn: (PageTurnDirection) -> Unit,
     onOpenTuner: () -> Unit,
     onOpenPlayAlong: () -> Unit,
@@ -186,7 +187,11 @@ internal fun PupitreScreen(
                 BoxWithConstraints(modifier = Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing)) {
                     val isNarrowOrLargeFont = maxWidth < 460.dp || fontScale >= 1.5f
                     val isShortScreen = maxHeight < 500.dp
-                    val controlsMaxHeight = maxHeight * if (isShortScreen) 0.50f else 0.42f
+                    val controlsMaxHeight = maxHeight * when {
+                        isShortScreen -> 0.50f
+                        fontScale >= 1.5f -> 0.56f
+                        else -> 0.42f
+                    }
 
                     Column(modifier = Modifier.fillMaxSize()) {
                         // Barre supérieure du pupitre
@@ -526,27 +531,17 @@ internal fun PupitreScreen(
                                             letterSpacing = 0.08.em,
                                             color = palette.muted,
                                         )
-                                        Row(
-                                            modifier = Modifier.fillMaxWidth(),
-                                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                            verticalAlignment = Alignment.CenterVertically,
-                                        ) {
-                                            Text(
-                                                "${stepIdx + 1}/${activePlan.steps.size} · $rangeLabel · $pct % · ${step.toLoop().effectiveBpm(state.tempoBpm)} BPM",
-                                                fontSize = 13.sp,
-                                                fontFamily = FontFamily.Monospace,
-                                                color = palette.ink,
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis,
-                                            )
-                                            Text(
-                                                kindLabel,
-                                                fontSize = 13.sp,
-                                                color = palette.muted,
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis,
-                                            )
-                                        }
+                                        Text(
+                                            "${stepIdx + 1}/${activePlan.steps.size} · $rangeLabel · $pct % · ${step.toLoop().effectiveBpm(state.tempoBpm)} BPM",
+                                            fontSize = 13.sp,
+                                            fontFamily = FontFamily.Monospace,
+                                            color = palette.ink,
+                                        )
+                                        Text(
+                                            kindLabel,
+                                            fontSize = 13.sp,
+                                            color = palette.muted,
+                                        )
                                         ControlRow(palette.paperTint) {
                                             OutlinedButton(
                                                 onClick = {
@@ -564,7 +559,7 @@ internal fun PupitreScreen(
                                                     if (stepIdx < activePlan.steps.lastIndex) {
                                                         onUpdateState(state.stepPracticePlan(1))
                                                     } else {
-                                                        onUpdateState(state.clearPracticePlan())
+                                                        onStopPracticePlan()
                                                     }
                                                 },
                                                 shape = RoundedCornerShape(4.dp),
@@ -582,7 +577,7 @@ internal fun PupitreScreen(
                                             OutlinedButton(
                                                 onClick = {
                                                     haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                                    onUpdateState(state.clearPracticePlan())
+                                                    onStopPracticePlan()
                                                 },
                                                 shape = RoundedCornerShape(4.dp),
                                                 modifier = Modifier.heightIn(min = TargetHeight),

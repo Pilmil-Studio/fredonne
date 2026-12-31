@@ -895,13 +895,18 @@ fun FredonneApp(
                         onRetrySave = ::persistAsync,
                         onTogglePlay = ::togglePlayback,
                         onUpdateState = { updated ->
-                            val restart = isPlaying
-                            if (restart) stopPlayback()
+                            val previous = state
+                            val wasPlaying = isPlaying
+                            if (wasPlaying) stopPlayback()
                             state = updated
-                            if (restart) {
+                            if (shouldRestartPlaybackOnPupitreUpdate(wasPlaying, previous, updated)) {
                                 isPlaying = true
                                 launchPlayback(firstPass = false)
                             }
+                        },
+                        onStopPracticePlan = {
+                            if (isPlaying) stopPlayback()
+                            state = state.clearPracticePlan()
                         },
                         onPageTurn = { dir -> pageTurnEvents.tryEmit(dir) },
                         onOpenTuner = {
@@ -1818,3 +1823,9 @@ fun FredonneApp(
         )
     }
 }
+
+internal fun shouldRestartPlaybackOnPupitreUpdate(
+    wasPlaying: Boolean,
+    previousState: EditorState,
+    updatedState: EditorState,
+): Boolean = wasPlaying && !(previousState.activePracticePlan != null && updatedState.activePracticePlan == null)

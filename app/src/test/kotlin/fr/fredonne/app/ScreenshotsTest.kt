@@ -365,4 +365,38 @@ class ScreenshotsTest {
             Strings.language = AppLanguage.FR
         }
     }
+
+    @Test
+    fun play_along_resultat_de_font2x() {
+        Locale.setDefault(Locale.GERMAN)
+        Strings.language = AppLanguage.DE
+        try {
+            val report = PlayAlongReport(
+                notes = listOf(
+                    NoteResult(0, 60, PlayAlongVerdict.FAUSSE, -42.0, 25L, false),
+                    NoteResult(0, 62, PlayAlongVerdict.FAUSSE, -40.0, 0L, true),
+                    NoteResult(1, 64, PlayAlongVerdict.FAUSSE, -44.0, -30L, false),
+                    NoteResult(2, 65, PlayAlongVerdict.FAUSSE, -41.0, 0L, true),
+                ),
+                measureCount = 4,
+            )
+            paparazzi.unsafeUpdateConfig(deviceConfig = DeviceConfig.PIXEL_5.copy(locale = "de", fontScale = 2f))
+            paparazzi.snapshot {
+                FredonneTheme {
+                    androidx.compose.material3.Surface {
+                        androidx.compose.foundation.layout.Column {
+                            PlayAlongResult(
+                                report = report,
+                                onWorkLoop = {},
+                                onStartPracticePlan = {},
+                            )
+                        }
+                    }
+                }
+            }
+        } finally {
+            Locale.setDefault(Locale.FRENCH)
+            Strings.language = AppLanguage.FR
+        }
+    }
 }

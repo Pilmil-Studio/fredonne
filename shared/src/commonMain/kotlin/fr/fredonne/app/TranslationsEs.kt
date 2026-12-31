@@ -701,6 +701,8 @@ internal val TRANSLATIONS_ES: Map<String, String> = mapOf(
     "−1 temps" to "−1 tiempo",
     "+1 temps" to "+1 tiempo",
     "Aucune erreur." to "Sin errores.",
+    "Justes : {0} · Fausses : {1} · Manquées : {2} / {3}" to "Afinadas: {0} · Desafinadas: {1} · Omitidas: {2} / {3}",
+    "Rythme : {0} en retard, {1} en avance" to "Ritmo: {0} tarde, {1} antes",
     "DÉRIVE D’ACCORDAGE" to "DESVIACIÓN DE AFINACIÓN",
     "Intervalles cohérents malgré le décalage : vérifiez l’accordage de référence ou la note de départ." to "Intervalos coherentes pese al desplazamiento: compruebe la afinación de referencia o la nota inicial.",
     "SÉANCE ENTRELACÉE · {0} ÉTAPES" to "SESIÓN INTERCALADA · {0} PASOS",

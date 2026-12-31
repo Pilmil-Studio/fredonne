@@ -49,6 +49,32 @@ class PracticePlanStateTest {
         val cleared = step1.clearPracticePlan()
         assertNull(cleared.activePracticePlan)
         assertEquals(0, cleared.activePracticeStepIndex)
+        assertFalse(cleared.loopEnabled)
+        assertEquals(1.0, cleared.playbackSpeed)
+        assertFalse(shouldRestartPlaybackOnPupitreUpdate(wasPlaying = true, previousState = step1, updatedState = cleared))
+        assertTrue(shouldRestartPlaybackOnPupitreUpdate(wasPlaying = true, previousState = started, updatedState = step1))
+    }
+
+    @Test
+    fun `modification manuelle de vitesse ou de boucle quitte le plan actif`() {
+        val base = EditorState(melody = EditorState.sampleMelody())
+        val report = PlayAlongReport(
+            notes = listOf(NoteResult(0, 60, PlayAlongVerdict.FAUSSE, -45.0, 0L, true)),
+            measureCount = base.melody.measures.size,
+        )
+        val started = base.startPracticePlan(PracticeSessionPlanner.plan(report))
+        assertNotNull(started.activePracticePlan)
+
+        val manualSpeed = started.setPlaybackSpeed(0.8)
+        assertNull(manualSpeed.activePracticePlan)
+        assertEquals(0.8, manualSpeed.playbackSpeed)
+
+        val manualRange = started.setLoopRange(0, base.melody.measures.lastIndex)
+        assertNull(manualRange.activePracticePlan)
+
+        val manualLoopOff = started.toggleLoop()
+        assertNull(manualLoopOff.activePracticePlan)
+        assertFalse(manualLoopOff.loopEnabled)
     }
 
     @Test

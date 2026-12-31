@@ -117,6 +117,11 @@ class PracticeSessionPlannerTest {
         assertFalse(report.hasSystematicTuningDrift)
     }
 
+    private fun noteWithCents(measure: Int, cents: Double, tolerance: Double = 35.0): NoteResult {
+        val verdict = if (abs(cents) <= tolerance) PlayAlongVerdict.JUSTE else PlayAlongVerdict.FAUSSE
+        return NoteResult(measure, 60, verdict, centsError = cents, onsetErrorMs = 0L, onTime = true)
+    }
+
     @Test
     fun `erreur aleatoire centree ou trop grande ne declenche pas de derive globale`() {
         val scattered = PlayAlongReport(
@@ -139,5 +144,75 @@ class PracticeSessionPlannerTest {
             measureCount = 2,
         )
         assertFalse(tooFar.hasSystematicTuningDrift)
+
+        // Contre-exemples de revue : médiane < 35 cents (+20) ou écarts résiduels incohérents (-100, +40, +150).
+        val belowThreshold = PlayAlongReport(
+            notes = listOf(
+                noteWithCents(0, 20.0),
+                noteWithCents(0, 20.0),
+                noteWithCents(0, 40.0),
+            ),
+            measureCount = 1,
+        )
+        assertFalse(belowThreshold.hasSystematicTuningDrift)
+
+        val incoherentResiduals = PlayAlongReport(
+            notes = listOf(
+                noteWithCents(0, -100.0),
+                noteWithCents(0, 40.0),
+                noteWithCents(0, 150.0),
+            ),
+            measureCount = 1,
+        )
+        assertFalse(incoherentResiduals.hasSystematicTuningDrift)
+
+        // Décalage uniforme exactement à +35 cents : déjà compté 100 % juste, aucun gain de score.
+        val uniformAtTolerance = PlayAlongReport(
+            notes = listOf(
+                noteWithCents(0, 35.0),
+                noteWithCents(0, 35.0),
+                noteWithCents(0, 35.0),
+            ),
+            measureCount = 1,
+        )
+        assertEquals(3, uniformAtTolerance.justCount)
+        assertFalse(uniformAtTolerance.hasSystematicTuningDrift)
+
+        // Bornes ±35 cents avec gain réel et cohérence >= 75 %.
+        val plusBoundary = PlayAlongReport(
+            notes = listOf(
+                noteWithCents(0, 32.0),
+                noteWithCents(0, 35.0),
+                noteWithCents(0, 38.0),
+            ),
+            measureCount = 1,
+        )
+        assertTrue(plusBoundary.hasSystematicTuningDrift)
+
+        val minusBoundary = PlayAlongReport(
+            notes = listOf(
+                noteWithCents(0, -32.0),
+                noteWithCents(0, -35.0),
+                noteWithCents(0, -38.0),
+            ),
+            measureCount = 1,
+        )
+        assertTrue(minusBoundary.hasSystematicTuningDrift)
+    }
+
+    @Test
+    fun `rapport avec indices de mesure hors bornes ignore les entrees invalides sans planter`() {
+        val invalidReport = PlayAlongReport(
+            notes = listOf(
+                wrongNote(-1, 60, 45.0),
+                wrongNote(99, 62, 45.0),
+                wrongNote(1, 64, 45.0),
+            ),
+            measureCount = 3,
+        )
+        assertEquals(listOf(1), invalidReport.hardestMeasures)
+        val plan = PracticeSessionPlanner.plan(invalidReport)
+        assertEquals(listOf(1), plan.targetMeasures)
+        assertTrue(PlayAlongReport(listOf(wrongNote(0)), measureCount = 0).hardestMeasures.isEmpty())
     }
 }
