@@ -64,7 +64,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -73,13 +75,16 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 import fr.fredonne.core.music.Note
 import fr.fredonne.core.music.PlaybackCursorState
 import fr.fredonne.core.music.PracticeLoop
+import fr.fredonne.core.music.PracticeStepKind
 import fr.fredonne.core.music.formatPlaybackTime
 import fr.fredonne.core.music.playbackCursorAt
 import fr.fredonne.core.music.playbackDurationMs
@@ -124,6 +129,7 @@ internal fun PupitreScreen(
     onRetrySave: () -> Unit,
     onTogglePlay: () -> Unit,
     onUpdateState: (EditorState) -> Unit,
+    onStopPracticePlan: () -> Unit = { onUpdateState(state.clearPracticePlan()) },
     onPageTurn: (PageTurnDirection) -> Unit,
     onOpenTuner: () -> Unit,
     onOpenPlayAlong: () -> Unit,
@@ -181,7 +187,11 @@ internal fun PupitreScreen(
                 BoxWithConstraints(modifier = Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing)) {
                     val isNarrowOrLargeFont = maxWidth < 460.dp || fontScale >= 1.5f
                     val isShortScreen = maxHeight < 500.dp
-                    val controlsMaxHeight = maxHeight * if (isShortScreen) 0.50f else 0.42f
+                    val controlsMaxHeight = maxHeight * when {
+                        isShortScreen -> 0.50f
+                        fontScale >= 1.5f -> 0.56f
+                        else -> 0.42f
+                    }
 
                     Column(modifier = Modifier.fillMaxSize()) {
                         // Barre supérieure du pupitre
@@ -481,6 +491,99 @@ internal fun PupitreScreen(
                                     ) {
                                         Icon(Icons.Default.Mic, contentDescription = null, modifier = Modifier.size(18.dp), tint = palette.ink)
                                         Text(tr("Joue avec moi", "Play along"), color = palette.ink, maxLines = 1)
+                                    }
+                                }
+
+                                val activePlan = state.activePracticePlan
+                                if (activePlan != null && !activePlan.isEmpty) {
+                                    val stepIdx = state.activePracticeStepIndex.coerceIn(0, activePlan.steps.lastIndex)
+                                    val step = activePlan.steps[stepIdx]
+                                    val haptic = LocalHapticFeedback.current
+                                    val pct = (step.speedFactor * 100).toInt()
+                                    val rangeLabel = if (step.startMeasure == step.endMeasure) {
+                                        "M.${step.startMeasure + 1}"
+                                    } else {
+                                        "M.${step.startMeasure + 1}–${step.endMeasure + 1}"
+                                    }
+                                    val kindLabel = when (step.kind) {
+                                        PracticeStepKind.SLOW_ISOLATED -> tr("Passage lent", "Slow pass")
+                                        PracticeStepKind.INTERLEAVED_RETURN -> tr("Retour entrelacé", "Interleaved return")
+                                        PracticeStepKind.TEMPO_STEP -> tr("Palier tempo", "Tempo step")
+                                        PracticeStepKind.CONTEXT_RUN -> tr("En contexte", "In context")
+                                    }
+                                    val sectionTitle = if (activePlan.isInterleaved) {
+                                        tr("SÉANCE ENTRELACÉE", "INTERLEAVED SESSION")
+                                    } else {
+                                        tr("RAMPE DE TEMPO", "TEMPO RAMP")
+                                    }
+                                    HorizontalDivider(thickness = 1.dp, color = palette.border)
+                                    Column(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(vertical = 4.dp)
+                                            .semantics { liveRegion = LiveRegionMode.Polite },
+                                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                                    ) {
+                                        Text(
+                                            sectionTitle,
+                                            fontSize = 11.sp,
+                                            fontFamily = FontFamily.Monospace,
+                                            letterSpacing = 0.08.em,
+                                            color = palette.muted,
+                                        )
+                                        Text(
+                                            "${stepIdx + 1}/${activePlan.steps.size} · $rangeLabel · $pct % · ${step.toLoop().effectiveBpm(state.tempoBpm)} BPM",
+                                            fontSize = 13.sp,
+                                            fontFamily = FontFamily.Monospace,
+                                            color = palette.ink,
+                                        )
+                                        Text(
+                                            kindLabel,
+                                            fontSize = 13.sp,
+                                            color = palette.muted,
+                                        )
+                                        ControlRow(palette.paperTint) {
+                                            OutlinedButton(
+                                                onClick = {
+                                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                    onUpdateState(state.stepPracticePlan(-1))
+                                                },
+                                                enabled = stepIdx > 0,
+                                                shape = RoundedCornerShape(4.dp),
+                                                modifier = Modifier.heightIn(min = TargetHeight),
+                                                border = BorderStroke(1.dp, palette.borderStrong),
+                                            ) { Text(tr("Précédent", "Previous"), color = palette.ink, maxLines = 1) }
+                                            Button(
+                                                onClick = {
+                                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                    if (stepIdx < activePlan.steps.lastIndex) {
+                                                        onUpdateState(state.stepPracticePlan(1))
+                                                    } else {
+                                                        onStopPracticePlan()
+                                                    }
+                                                },
+                                                shape = RoundedCornerShape(4.dp),
+                                                modifier = Modifier.heightIn(min = TargetHeight),
+                                                colors = ButtonDefaults.buttonColors(
+                                                    containerColor = palette.sage,
+                                                    contentColor = palette.onSage,
+                                                ),
+                                            ) {
+                                                Text(
+                                                    if (stepIdx < activePlan.steps.lastIndex) tr("Suivant", "Next") else tr("Terminer", "Finish"),
+                                                    maxLines = 1,
+                                                )
+                                            }
+                                            OutlinedButton(
+                                                onClick = {
+                                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                    onStopPracticePlan()
+                                                },
+                                                shape = RoundedCornerShape(4.dp),
+                                                modifier = Modifier.heightIn(min = TargetHeight),
+                                                border = BorderStroke(1.dp, palette.borderStrong),
+                                            ) { Text(tr("Arrêter", "Stop"), color = palette.muted, maxLines = 1) }
+                                        }
                                     }
                                 }
 

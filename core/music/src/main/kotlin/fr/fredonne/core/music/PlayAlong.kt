@@ -30,10 +30,53 @@ data class NoteResult(
 data class PlayAlongReport(
     val notes: List<NoteResult>,
     val measureCount: Int,
+    val pitchToleranceCents: Double = 35.0,
 ) {
     val justCount: Int get() = notes.count { it.verdict == PlayAlongVerdict.JUSTE }
     val wrongCount: Int get() = notes.count { it.verdict == PlayAlongVerdict.FAUSSE }
     val missedCount: Int get() = notes.count { it.verdict == PlayAlongVerdict.MANQUEE }
+
+    /** Nombre de notes effectivement jouées (non manquées) avec écart de hauteur mesuré. */
+    val voicedCount: Int get() = notes.count { it.centsError != null }
+
+    /**
+     * Écart médian global en cents sur les notes jouées (null s'il y a moins de 3 notes),
+     * utile pour distinguer un décalage d'accordage ou de tonique d'erreurs d'intervalles.
+     */
+    val medianCentsOffset: Double?
+        get() {
+            val values = notes.mapNotNull { it.centsError }.sorted()
+            if (values.size < 3) return null
+            return if (values.size % 2 == 1) {
+                values[values.size / 2]
+            } else {
+                (values[values.size / 2 - 1] + values[values.size / 2]) / 2.0
+            }
+        }
+
+    /** Nombre de notes qui seraient justes une fois [medianCentsOffset] soustrait (diagnostic seul). */
+    val driftCorrectedJustCount: Int
+        get() {
+            val offset = medianCentsOffset ?: return justCount
+            return notes.count { it.centsError != null && abs(it.centsError - offset) <= pitchToleranceCents }
+        }
+
+    /**
+     * Vrai si au moins 3 notes sont jouées, que l'écart médian global est entre [pitchToleranceCents]
+     * et [MAX_TUNING_DRIFT_CENTS] (borne haute évitant de confondre une erreur d'un demi-ton à 100 cents
+     * avec une dérive d'accordage), que le recentrage améliore réellement le nombre de notes justes,
+     * et qu'au moins 75 % des notes jouées ont un écart résiduel cohérent (<= [pitchToleranceCents]).
+     */
+    val hasSystematicTuningDrift: Boolean
+        get() {
+            val offset = medianCentsOffset ?: return false
+            val voiced = voicedCount
+            if (voiced < 3) return false
+            val coherentIntervals = 4 * driftCorrectedJustCount >= 3 * voiced
+            return abs(offset) in pitchToleranceCents..MAX_TUNING_DRIFT_CENTS &&
+                driftCorrectedJustCount > justCount &&
+                coherentIntervals
+        }
 
     /** Pourcentage de notes justes en hauteur (0.0 s'il n'y a aucune note). */
     val justPercent: Double
@@ -42,8 +85,13 @@ data class PlayAlongReport(
     /** Indices de mesures ayant au moins une erreur (hauteur, note manquée ou rythme), les plus difficiles d'abord. */
     val hardestMeasures: List<Int>
         get() {
+            if (measureCount <= 0) return emptyList()
             val errors = IntArray(measureCount)
-            for (n in notes) if (!n.isClean) errors[n.measureIndex]++
+            for (n in notes) {
+                if (!n.isClean && n.measureIndex in 0 until measureCount) {
+                    errors[n.measureIndex]++
+                }
+            }
             return errors.indices.filter { errors[it] > 0 }
                 .sortedWith(compareByDescending<Int> { errors[it] }.thenBy { it })
         }
@@ -51,6 +99,10 @@ data class PlayAlongReport(
     /** Boucle de travail sur la mesure la plus difficile, ou `null` si tout est propre. */
     fun suggestedLoop(speedFactor: Double = 0.8): PracticeLoop? =
         hardestMeasures.firstOrNull()?.let { PracticeLoop(it, it, speedFactor) }
+
+    companion object {
+        const val MAX_TUNING_DRIFT_CENTS = 80.0
+    }
 }
 
 /**
@@ -156,6 +208,6 @@ class PlayAlongScorer(
                 position += event.length
             }
         }
-        return PlayAlongReport(results, expected.measures.size)
+        return PlayAlongReport(results, expected.measures.size, pitchToleranceCents)
     }
 }

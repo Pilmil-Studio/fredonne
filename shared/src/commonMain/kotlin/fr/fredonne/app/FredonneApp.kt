@@ -895,13 +895,18 @@ fun FredonneApp(
                         onRetrySave = ::persistAsync,
                         onTogglePlay = ::togglePlayback,
                         onUpdateState = { updated ->
-                            val restart = isPlaying
-                            if (restart) stopPlayback()
+                            val previous = state
+                            val wasPlaying = isPlaying
+                            if (wasPlaying) stopPlayback()
                             state = updated
-                            if (restart) {
+                            if (shouldRestartPlaybackOnPupitreUpdate(wasPlaying, previous, updated)) {
                                 isPlaying = true
                                 launchPlayback(firstPass = false)
                             }
+                        },
+                        onStopPracticePlan = {
+                            if (isPlaying) stopPlayback()
+                            state = state.clearPracticePlan()
                         },
                         onPageTurn = { dir -> pageTurnEvents.tryEmit(dir) },
                         onOpenTuner = {
@@ -1723,9 +1728,14 @@ fun FredonneApp(
             player = player,
             onStopMainPlayback = ::stopPlayback,
             onWorkLoop = { loop ->
-                val looped = state.setLoopRange(loop.startMeasure, loop.endMeasure).setPlaybackSpeed(loop.speedFactor)
+                val looped = state.clearPracticePlan().setLoopRange(loop.startMeasure, loop.endMeasure).setPlaybackSpeed(loop.speedFactor)
                 state = if (looped.loopEnabled) looped else looped.toggleLoop()
                 showPlayAlong = false
+            },
+            onStartPracticePlan = { plan ->
+                state = state.startPracticePlan(plan)
+                showPlayAlong = false
+                readingMode = true
             },
             onDismiss = { showPlayAlong = false },
         )
@@ -1813,3 +1823,9 @@ fun FredonneApp(
         )
     }
 }
+
+internal fun shouldRestartPlaybackOnPupitreUpdate(
+    wasPlaying: Boolean,
+    previousState: EditorState,
+    updatedState: EditorState,
+): Boolean = wasPlaying && !(previousState.activePracticePlan != null && updatedState.activePracticePlan == null)
