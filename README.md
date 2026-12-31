@@ -33,3 +33,7 @@ git submodule update --init --recursive
 ```
 
 iOS tests (`:core:music:iosSimulatorArm64Test`) run on macOS CI.
+
+## Guides
+
+[Mode d’emploi](https://fredonne.pilmil.org/guides.html) · [User guides](https://fredonne.pilmil.org/en/guides.html)
