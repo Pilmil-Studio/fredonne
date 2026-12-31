@@ -56,17 +56,25 @@ internal fun playAlongNoteLine(note: NoteResult): String? {
     if (note.isClean) return null
     val name = humLiveNoteLabel(note.expectedMidi)
     val pitch = when (note.verdict) {
-        PlayAlongVerdict.MANQUEE -> return tr("$name : manquée", "$name: missed")
+        PlayAlongVerdict.MANQUEE -> return trf("{0} : manquée", "{0}: missed", name)
         PlayAlongVerdict.FAUSSE -> {
             val cents = note.centsError ?: 0.0
             val rounded = abs(cents).roundToInt()
-            if (cents >= 0) tr("trop haut de $rounded cents", "$rounded cents too high") else tr("trop bas de $rounded cents", "$rounded cents too low")
+            if (cents >= 0) {
+                trf("trop haut de {0} cents", "{0} cents too high", rounded)
+            } else {
+                trf("trop bas de {0} cents", "{0} cents too low", rounded)
+            }
         }
         PlayAlongVerdict.JUSTE -> null
     }
     val onset = note.onsetErrorMs
     val timing = if (note.onTime == false && onset != null) {
-        if (onset > 0) tr("en retard de $onset ms", "$onset ms late") else tr("en avance de ${-onset} ms", "${-onset} ms early")
+        if (onset > 0) {
+            trf("en retard de {0} ms", "{0} ms late", onset)
+        } else {
+            trf("en avance de {0} ms", "{0} ms early", -onset)
+        }
     } else {
         null
     }

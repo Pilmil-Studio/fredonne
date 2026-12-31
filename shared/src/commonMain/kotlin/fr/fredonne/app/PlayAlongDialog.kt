@@ -28,6 +28,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.contentDescription
@@ -454,47 +455,95 @@ fun PlayAlongResult(
             color = palette.muted,
         )
         val targetsLabel = plan.targetMeasures.joinToString(", ") { "M.${it + 1}" }
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            Button(
-                onClick = {
-                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                    onStartPracticePlan(plan)
-                },
-                shape = RoundedCornerShape(4.dp),
-                modifier = Modifier
-                    .weight(1f)
-                    .heightIn(min = 48.dp)
-                    .semantics {
-                        contentDescription = trf(
-                            "Lancer la séance sur {0} ({1} étapes)",
-                            "Start the practice plan on {0} ({1} steps)",
-                            targetsLabel,
-                            plan.steps.size,
-                        )
-                    },
-            ) { Text(tr("Séance", "Session"), maxLines = 1) }
-            if (loop != null) {
-                OutlinedButton(
+        val stackButtons = LocalDensity.current.fontScale >= 1.5f
+        if (stackButtons) {
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Button(
                     onClick = {
                         haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                        onWorkLoop(loop)
+                        onStartPracticePlan(plan)
                     },
                     shape = RoundedCornerShape(4.dp),
-                    border = BorderStroke(1.dp, palette.borderStrong),
                     modifier = Modifier
+                        .fillMaxWidth()
                         .heightIn(min = 48.dp)
                         .semantics {
                             contentDescription = trf(
-                                "Boucler la mesure {0} à {1} %",
-                                "Loop measure {0} at {1} %",
-                                loop.startMeasure + 1,
-                                (loop.speedFactor * 100).roundToInt(),
+                                "Lancer la séance sur {0} ({1} étapes)",
+                                "Start the practice plan on {0} ({1} steps)",
+                                targetsLabel,
+                                plan.steps.size,
                             )
                         },
-                ) { Text(tr("Boucle", "Loop"), color = palette.ink, maxLines = 1) }
+                ) { Text(tr("Séance", "Session"), maxLines = 1) }
+                if (loop != null) {
+                    OutlinedButton(
+                        onClick = {
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            onWorkLoop(loop)
+                        },
+                        shape = RoundedCornerShape(4.dp),
+                        border = BorderStroke(1.dp, palette.borderStrong),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 48.dp)
+                            .semantics {
+                                contentDescription = trf(
+                                    "Boucler la mesure {0} à {1} %",
+                                    "Loop measure {0} at {1} %",
+                                    loop.startMeasure + 1,
+                                    (loop.speedFactor * 100).roundToInt(),
+                                )
+                            },
+                    ) { Text(tr("Boucle", "Loop"), color = palette.ink, maxLines = 1) }
+                }
+            }
+        } else {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Button(
+                    onClick = {
+                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        onStartPracticePlan(plan)
+                    },
+                    shape = RoundedCornerShape(4.dp),
+                    modifier = Modifier
+                        .weight(1f)
+                        .heightIn(min = 48.dp)
+                        .semantics {
+                            contentDescription = trf(
+                                "Lancer la séance sur {0} ({1} étapes)",
+                                "Start the practice plan on {0} ({1} steps)",
+                                targetsLabel,
+                                plan.steps.size,
+                            )
+                        },
+                ) { Text(tr("Séance", "Session"), maxLines = 1) }
+                if (loop != null) {
+                    OutlinedButton(
+                        onClick = {
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            onWorkLoop(loop)
+                        },
+                        shape = RoundedCornerShape(4.dp),
+                        border = BorderStroke(1.dp, palette.borderStrong),
+                        modifier = Modifier
+                            .heightIn(min = 48.dp)
+                            .semantics {
+                                contentDescription = trf(
+                                    "Boucler la mesure {0} à {1} %",
+                                    "Loop measure {0} at {1} %",
+                                    loop.startMeasure + 1,
+                                    (loop.speedFactor * 100).roundToInt(),
+                                )
+                            },
+                    ) { Text(tr("Boucle", "Loop"), color = palette.ink, maxLines = 1) }
+                }
             }
         }
     }
