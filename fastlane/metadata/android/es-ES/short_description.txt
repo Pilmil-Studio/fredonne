@@ -1,0 +1,1 @@
+Escribe 1 o 2 voces, transpone en Sib/Mib/Fa y exporta MusicXML. Offline.

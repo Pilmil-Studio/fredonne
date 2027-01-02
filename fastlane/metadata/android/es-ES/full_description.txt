@@ -1,0 +1,23 @@
+Anota una melodía a 1 o 2 voces en segundos, escúchala, transpónla para tu instrumento y compártela sin cuenta ni conexión a Internet. Pensada para coros, bandas de música, grupos tradicionales, estudiantes y profesores.
+
+ESCRIBIR, ESCUCHAR Y TRANSPONER
+
+• Editor a 1 o 2 voces: notas, silencios, alteraciones, puntillos, armadura, compás, tempo, letra bajo las notas, marcas de respiración, deshacer/rehacer y guardado automático.
+• 20 instrumentos y transposición inmediata: flauta, oboe, clarinete (Sib), saxofones (Sib/Mib), trompeta (Sib), trompa (Fa), trombón, violín, arpas, guitarra, bajo, contrabajo y cuatro voces. Aviso de tesitura y cambio de octava en un gesto.
+• Ensayar y tocar: reproducción con sonidos acústicos integrados, bucle en un pasaje, velocidad ajustable, metrónomo, tap tempo, afinador cromático (440/442 Hz), modo atril nocturno y pedales pasapáginas.
+• Entrada rápida: dictado local tarareando, teclado integrado y lectura de partituras por foto en el dispositivo.
+
+COMPARTIR SIN ATADURAS
+
+• Importación y exportación abiertas: MusicXML (.musicxml y .mxl comprimido), MIDI, ABC y PDF vectorial (A4/Letter, sin marca de agua).
+• Para grupos y ensayos: libro PDF multipartes, archivo .zip o código QR impreso en la partitura para compartir una melodía sin conexión.
+• Disponible en 6 idiomas: español, francés, inglés, alemán, italiano y portugués.
+
+PRIVACIDAD
+
+• Gratis, sin anuncios, sin rastreadores y sin cuenta.
+• Sin permiso de Internet: nada sale de tu teléfono.
+• Micrófono (afinador, dictado) y cámara (QR, foto) opcionales, procesados localmente y nunca grabados.
+
+Software libre (MPL-2.0) de Pilmil Studio.
+Código fuente: https://github.com/Pilmil-Studio/fredonne

@@ -1,0 +1,1 @@
+Scrivi 1–2 voci, trasponi in Sib/Mib/Fa, esporta MusicXML e ABC. Offline.
