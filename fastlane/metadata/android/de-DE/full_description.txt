@@ -1,0 +1,23 @@
+Notieren Sie eine ein- oder zweistimmige Melodie in Sekunden, hören Sie sie an, transponieren Sie sie für Ihr Instrument und teilen Sie sie ohne Konto und ohne Internetverbindung. Entwickelt für Chorsänger, Blas- und Volksmusikgruppen, Schüler und Musiklehrer.
+
+SCHREIBEN, HÖREN UND TRANSPONIEREN
+
+• Editor für 1 oder 2 Stimmen: Noten, Pausen, Vorzeichen, punktierte Noten, Tonart, Taktart, Tempo, Liedtext unter den Noten, Atemzeichen, Rückgängig/Wiederherstellen und automatisches Speichern.
+• 20 Instrumente und sofortige Transposition: Flöte, Oboe, Klarinette (Bb), Saxophone (Bb/Eb), Trompete (Bb), Horn (F), Posaune, Violine, Harfen, Gitarre, Bass, Kontrabass und vier Singstimmen. Tonumfangswarnung und Oktavwechsel mit einem Tipp.
+• Proben und Spielen: Wiedergabe mit eingebauten akustischen Klängen, Schleife, einstellbare Geschwindigkeit, Metronom, Tap-Tempo, chromatisches Stimmgerät (440/442 Hz), Nachtmodus und Unterstützung für Umblätterpedale.
+• Schnelle Eingabe: lokale Melodiediktat-Erkennung durch Summen, Bildschirmtastatur und Notenerkennung per Foto auf dem Gerät.
+
+OHNE BINDUNG TEILEN
+
+• Offene Formate für Import und Export: MusicXML (.musicxml und .mxl), MIDI, ABC und Vektor-PDF (A4/Letter, ohne Wasserzeichen).
+• Teilen im Ensemble: mehrstimmiges PDF-Heft, .zip-Archiv oder gedruckter QR-Code auf der Partitur zum Weitergeben ohne Netz.
+• In 6 Sprachen verfügbar: Deutsch, Französisch, Englisch, Spanisch, Italienisch, Portugiesisch.
+
+DATENSCHUTZ
+
+• Kostenlos, werbefrei, ohne Tracker und ohne Konto.
+• Keine Internetberechtigung: nichts verlässt Ihr Telefon.
+• Mikrofon (Stimmgerät, Diktat) und Kamera (QR-Code, Foto) sind optional, werden lokal ausgewertet und nie gespeichert.
+
+Freie Software (MPL-2.0) von Pilmil Studio.
+Quellcode: https://github.com/Pilmil-Studio/fredonne

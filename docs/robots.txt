@@ -1,0 +1,6 @@
+User-agent: *
+Allow: /
+
+# https://fredonne.pilmil.org/llms.txt
+
+Sitemap: https://fredonne.pilmil.org/sitemap.xml

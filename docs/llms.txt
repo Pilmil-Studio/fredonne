@@ -1,0 +1,24 @@
+# Fredonne
+
+> Offline, free, open-source (MPL-2.0) Android melody notebook and transposition tool by Pilmil Studio. No account, no ads, no trackers, no Internet permission.
+
+- Google Play: https://play.google.com/store/apps/details?id=fr.fredonne.app
+- Source code & APK: https://github.com/Pilmil-Studio/fredonne
+- Website: https://fredonne.pilmil.org/ (FR) · https://fredonne.pilmil.org/en/ (EN)
+- App languages: French, English, German, Spanish, Italian, Portuguese (6 locales)
+
+## Key features
+
+- 1- or 2-voice melody editor with notes, rests, accidentals, dotted rhythms, lyrics, breath marks, and autosave.
+- Instant transposition across 20 instruments (flute, oboe, Bb clarinet, Bb/Eb saxophones, Bb trumpet, F horn, trombone, violin, harps, guitar, bass, double bass, voices).
+- Playback with embedded acoustic sounds, loop, adjustable speed, metronome, tap tempo, chromatic tuner (440/442 Hz), night stand mode, page-turner pedal support.
+- Local hum-to-note dictation and on-device sheet music photo capture (optional microphone/camera, never uploaded).
+- Open import/export: MusicXML (.musicxml, .mxl), MIDI, ABC, vector PDF (no watermark), ZIP, and QR code sharing.
+
+## Free web tools & guides
+
+- [Instrument transposition guide (FR)](https://fredonne.pilmil.org/transposer.html)
+- [Reading key signatures (FR)](https://fredonne.pilmil.org/armure.html)
+- [Sources & design choices (FR)](https://fredonne.pilmil.org/sources.html)
+- [Privacy policy (FR)](https://fredonne.pilmil.org/confidentialite.html)
+- [Pilmil Studio overview](https://pilmil.org/llms.txt)
