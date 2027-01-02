@@ -35,13 +35,13 @@ L'appli fonctionne sans permission Internet : le micro (accordeur, dictée) et l
 
 ---
 
-## Script 2 — Transposer pour clarinette si♭, saxo ou cor en un geste (19 s)
+## Script 2 — Transposer pour son instrument en un geste (19 s)
 
 **Accroche `0–2 s`** : partition en do à l'écran, appui instantané -> l'armure et les notes se mettent en si♭ / mi♭. Phrase d'ouverture : *« Finis les calculs de transposition à la main avant la répétition. »*
 
 | Temps | Plan et cadrage | Geste dans l'appli | Texte à l'écran (zone sûre) | Voix parlée naturelle |
 | --- | --- | --- | --- | --- |
-| `0–2 s` | Gros plan portée en do | Ouvrir le menu instrument | `Transposer en 1 seconde` | « Finis les calculs de transposition à la main avant la répétition. » |
+| `0–2 s` | Gros plan portée en do | Ouvrir le menu instrument | `Transposer pour son instrument` | « Finis les calculs de transposition à la main avant la répétition. » |
 | `2–7 s` | Liste des instruments | Choisir clarinette si♭, puis cor en fa | `20 instruments inclus` | « Tu choisis ton instrument parmi vingt et la portée s'adapte immédiatement. » |
 | `7–12 s` | Alerte tessiture / décalage d'octave | Montrer l'indication de tessiture | `Tessiture vérifiée` | « Si une note dépasse la tessiture de l'instrument, Fredonne te le signale tout de suite. » |
 | `12–16 s` | Écran mode pupitre sombre | Basculer en mode sombre lisible en concert | `Mode pupitre sombre` | « Mode pupitre sombre, pédale Bluetooth compatible et partage d'ensemble par QR code. » |
@@ -60,13 +60,13 @@ Un mémo gratuit pour retrouver les règles de transposition et lire l'armure es
 
 ---
 
-## Script 3 — Ce que Fredonne ne fait pas (et pourquoi c'est mieux) (18 s)
+## Script 3 — Travailler une mélodie hors ligne (18 s)
 
-**Accroche `0–2 s`** : écran Paramètres Android > Autorisations. Phrase d'ouverture : *« Une appli de musique qui n'a même pas accès à Internet, voilà pourquoi. »*
+**Accroche `0–2 s`** : mode avion activé puis manifeste de l'APK fusionné (sur ordinateur ou dépôt GitHub). Phrase d'ouverture : *« Une appli de musique qui n'a même pas accès à Internet, voilà comment travailler hors ligne. »*
 
 | Temps | Plan et cadrage | Geste dans l'appli | Texte à l'écran (zone sûre) | Voix parlée naturelle |
 | --- | --- | --- | --- | --- |
-| `0–2 s` | Plan serré écran Autorisations | Montrer aucune permission Internet | `Zéro accès Internet` | « Une appli de musique qui n'a même pas accès à Internet, voilà pourquoi. » |
+| `0–2 s` | Mode avion puis manifeste de l'APK fusionné | Montrer l'absence de `android.permission.INTERNET` | `Zéro accès Internet` | « Une appli de musique qui ne déclare pas la permission Internet dans son manifeste. » |
 | `2–7 s` | Écran d'accueil Fredonne | Ouvrir un morceau sans connexion | `Pas de compte ni de cloud` | « Pas de compte à créer, pas de partition bloquée derrière un abonnement. » |
 | `7–12 s` | Export `.musicxml` / `.mid` / `.pdf` | Montrer les formats ouverts | `Tes fichiers restent ouverts` | « Tu exportes en MusicXML, MIDI, ABC ou PDF : tes mélodies t'appartiennent. » |
 | `12–16 s` | Écran répétition en boucle | Lancer une boucle ralentie | `Boucle + tempo réglable` | « Tu ralentis et tu boucles juste les mesures difficiles en répétition. » |

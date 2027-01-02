@@ -6,7 +6,7 @@ Objectif : faire de Fredonne le carnet musical de poche évident pour les musici
 
 - Atouts vérifiables : éditeur 1 ou 2 voix, **20 instruments** (flûte, clarinette en si♭, saxophones, trompette, cor en fa, harpes, guitare, basse, contrebasse, 4 voix), transposition immédiate avec contrôle de tessiture, mode pupitre sombre avec pédale Bluetooth de tourne-page, boucle de répétition, métronome, accordeur (440/442 Hz), dictée fredonnée et scan de portée **locaux**, export MusicXML / `.mxl` / MIDI / PDF / ABC, partage d'ensemble par QR code ou `.zip`, 6 langues (`fr, en, es, de, it, pt`).
 - Zéro compte, zéro pub, zéro permission Internet, code ouvert (MPL-2.0).
-- Frein à l'adoption : les musiciens connaissent MuseScore ou Flat, mais paient ou subissent des comptes obligatoires sur mobile pour une simple idée rapide ou une transposition de pupitre.
+- Besoin visé : noter une idée rapide en répétition ou en déplacement, transposer immédiatement pour son instrument et exporter un fichier ouvert, sans compte ni connexion.
 
 ## Positionnement et mots-clés ASO
 
