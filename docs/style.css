@@ -105,5 +105,23 @@ code { overflow-wrap: anywhere; font-size: .88em; }
 @media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
 @media print {
   body { background: #fff; color: #000; }
-  .top, .skip, .pm-actions, .hero .pm-phone, #simulateur { display: none; }
+  .top, .skip, .pm-actions, .hero .pm-phone, #simulateur, .video-frame { display: none; }
 }
+
+/* Section vidéo de présentation */
+.video-showcase { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1.5rem; align-items: center; }
+@media (min-width: 780px) { .video-showcase { grid-template-columns: minmax(0, 1fr) auto; gap: 2.5rem; } }
+.video-copy { min-width: 0; }
+.video-kicker { margin: 0 0 0.5rem; font-size: 0.85rem; font-weight: 700; letter-spacing: 0.12em; text-transform: uppercase; color: var(--pm-accent); }
+.video-copy h2 { margin: 0 0 0.75rem; }
+.video-copy p { margin: 0 0 1rem; color: var(--pm-muted); max-width: 44ch; }
+.video-points { list-style: none; padding: 0; margin: 0 0 1.25rem; border-top: 1px solid var(--pm-line); }
+.video-points li { padding: 0.6rem 0; border-bottom: 1px solid var(--pm-line); font-weight: 700; font-size: 0.98rem; }
+.video-points li::before { content: "✓ "; color: var(--pm-accent); }
+.video-meta { margin: 0.75rem 0 0; font-size: 0.9rem; color: var(--pm-muted); }
+.video-frame { margin: 0; justify-self: center; width: 100%; max-width: 300px; padding: 8px; border-radius: 26px; background: #141920; box-shadow: 0 22px 48px -18px rgb(0 0 0 / 0.44), 0 0 0 1px rgb(255 255 255 / 0.14) inset; }
+.video-frame video { display: block; width: 100%; height: auto; aspect-ratio: 9 / 16; object-fit: cover; border-radius: 19px; background: #141920; }
+.video-transcript { margin-top: 0.75rem; border-top: 1px solid var(--pm-line); padding-top: 0.5rem; font-size: 0.92rem; color: var(--pm-muted); max-width: 50ch; }
+.video-transcript summary { cursor: pointer; font-weight: 700; color: var(--pm-fg); min-height: 44px; display: flex; align-items: center; }
+.video-transcript ol { margin: 0.25rem 0 0; padding-left: 1.25rem; }
+.video-transcript li { margin-bottom: 0.3rem; }
