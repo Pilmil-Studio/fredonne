@@ -51,7 +51,19 @@ jobs:
             tag="$GITHUB_REF_NAME"
           fi
           echo "RELEASE_TAG=$tag" >> "$GITHUB_ENV"
-          bash scripts/version-from-tag.sh "$tag" | tee -a "$GITHUB_ENV"
+          versions=$(bash scripts/version-from-tag.sh "$tag")
+          echo "$versions" >> "$GITHUB_ENV"
+          while IFS='=' read -r key value; do
+            case "$key" in
+              VERSION_NAME) property=versionName ;;
+              VERSION_CODE) property=versionCode ;;
+              *) continue ;;
+            esac
+            grep -Fxq "$property=$value" version.properties || {
+              echo "::error::Synchroniser $property dans version.properties avec $tag."
+              exit 1
+            }
+          done <<< "$versions"
 
       - name: Tests unitaires
         run: ./gradlew :core:music:jvmTest :app:testReleaseUnitTest --no-daemon
